@@ -83,6 +83,19 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /MATCHING_REFRESH_QUEUE/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_REFRESH_ACTIVE/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_REFRESH_CONTROL/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_REFRESH_EVIDENCE/{document=**} {
+      allow read, write: if false;
+    }
+
     match /MATCH_ACCEPTANCE_NOTIFICATION_OUTBOX/{document=**} {
       allow read, write: if false;
     }
