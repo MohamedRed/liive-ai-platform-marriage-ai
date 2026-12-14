@@ -75,6 +75,11 @@ jobs:
           python3 -m unittest dataflow.pipelines.streaming.tests.test_matching_evaluation -v
           python3 -m dataflow.pipelines.streaming.scripts.evaluate_matching dataflow/pipelines/streaming/tests/fixtures/matching_evaluation.json
 
+      - name: Exercise production matching stages on fictional profiles
+        run: |
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_compatibility_benchmark -v
+          python3 -m dataflow.pipelines.streaming.scripts.run_compatibility_benchmark
+
       - name: Run Python Functions unit tests
         run: PYTHONPATH=$PWD/functions-python python3 -m unittest discover -s functions-python/tests -v
 
