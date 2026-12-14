@@ -102,9 +102,31 @@ def inference_resource_gate(candidate, reference):
             and candidate["rerank_request_seconds"] <= reference["rerank_request_seconds"] * MAX_LATENCY_RATIO)
 
 
+def measured_resources_ok(candidate, reference):
+    if not inference_resource_gate(candidate, reference):
+        return False
+    if not all(row["embedding_measurements_complete"] for row in (candidate, reference)):
+        return False
+    return (total_estimated_cost(candidate) <= total_estimated_cost(reference) * MAX_COST_RATIO
+            and candidate["embedding_request_seconds"]
+            <= reference["embedding_request_seconds"] * MAX_LATENCY_RATIO)
+
+
+def total_estimated_cost(row):
+    return row["embedding_estimated_usd"] + row["rerank_estimated_usd"]
+
+
 def measured_gain(candidate, reference):
     if meaningful_gain(candidate, reference):
         return True
+    # Switching vector spaces requires rebuilding the active catalogue. A
+    # resource-only win for that arm needs a meaningful embedding saving and
+    # must also reduce the combined measured embedding and reranking cost.
+    settings, baseline = candidate.get("configuration", {}), reference.get("configuration", {})
+    if settings.get("embedding_model") != baseline.get("embedding_model"):
+        return (total_estimated_cost(candidate) < total_estimated_cost(reference)
+                and candidate["embedding_estimated_usd"]
+                <= reference["embedding_estimated_usd"] * (1 - MIN_RESOURCE_SAVING))
     for key in ("rerank_estimated_usd", "rerank_request_seconds"):
         old, new = reference.get(key), candidate.get(key)
         if old is not None and new is not None and old > 0 and new <= old * (1 - MIN_RESOURCE_SAVING):
@@ -117,11 +139,11 @@ def choose(results, *, require_measurements=False):
     if any(row["hard_violations"] for row in results):
         return reference
     feasible = [row for row in results[1:] if per_case_nonregressing(row, reference)
-                and (inference_resource_gate(row, reference) if require_measurements else True)
+                and (measured_resources_ok(row, reference) if require_measurements else True)
                 and (measured_gain(row, reference) if require_measurements else meaningful_gain(row, reference))]
     return min(feasible, key=lambda row: (row["conflicts_at_1"], -row["ndcg"],
                -row["recall"], -row["retrieval_recall"],
-               row.get("rerank_estimated_usd") if row.get("rerank_estimated_usd") is not None else float("inf"),
+               total_estimated_cost(row) if require_measurements else 0,
                row.get("rerank_request_seconds") if row.get("rerank_request_seconds") is not None else float("inf"),
                row["reranked_pairs"],
                row["vector_queries"], row["configuration"]["name"])) if feasible else reference
@@ -165,11 +187,11 @@ def evaluate_neighbours(development, holdout, models, incumbent, max_model_calls
             failed_arms.append("holdout:" + chosen["configuration"]["name"])
     hard_failure = any(row["hard_violations"] for row in
                        [*development_results, reference, comparison])
-    measured_incumbent = (development_results[0]["rerank_measurements_complete"]
-                          and reference["rerank_measurements_complete"])
+    measured_incumbent = all(row["rerank_measurements_complete"] and row["embedding_measurements_complete"]
+                             for row in (development_results[0], reference))
     safe = (not hard_failure and not holdout_failed and measured_incumbent
             and per_case_nonregressing(comparison, reference)
-            and inference_resource_gate(comparison, reference))
+            and measured_resources_ok(comparison, reference))
     changed = (chosen is not development_results[0] and safe
                and measured_gain(comparison, reference))
     # Fresh evaluation of the incumbent can extend its lifetime even when no
@@ -193,6 +215,10 @@ def evaluate_neighbours(development, holdout, models, incumbent, max_model_calls
         "holdout_candidate_estimated_usd": comparison["rerank_estimated_usd"],
         "holdout_baseline_request_seconds": reference["rerank_request_seconds"],
         "holdout_candidate_request_seconds": comparison["rerank_request_seconds"],
+        "holdout_baseline_embedding_usd": reference["embedding_estimated_usd"],
+        "holdout_candidate_embedding_usd": comparison["embedding_estimated_usd"],
+        "holdout_baseline_embedding_model": reference["configuration"]["embedding_model"],
+        "holdout_candidate_embedding_model": comparison["configuration"]["embedding_model"],
         "holdout_baseline_models": reference["served_models"],
         "holdout_candidate_models": comparison["served_models"],
         **budget.report(),

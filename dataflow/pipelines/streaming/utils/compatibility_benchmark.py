@@ -11,109 +11,23 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-import struct
 import time
 from types import SimpleNamespace
 
+from .embedding_models import STATEMENT_EMBEDDING_MODEL_NAME
+from .benchmark_index import ExactCosineIndex, LocalStore, cosine, matches_filter
 from .matching_evaluation import evaluate_case, evaluate_dataset
 from .matching_policy import CROSS_ENCODER_MODEL
 from .model_inference import DEFAULT_RERANK_MODEL, DEFAULT_EFFORT, DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS
 from ..transforms.eligibility import is_profile_matchable, verification_is_verified
-from ..transforms.live_refresh_worker import LiveRefreshWorker, NAMESPACE
+from ..transforms.live_refresh_worker import LiveRefreshWorker
 
 
-def _float32(values):
-    return list(struct.unpack(f"<{len(values)}f", struct.pack(f"<{len(values)}f", *values)))
+__all__ = ["ExactCosineIndex", "LocalStore", "cosine", "matches_filter", "lexical_vector", "smoke_models",
+           "provider_models", "source_snapshot", "validate_fixture", "run_benchmark"]
 
 
-def cosine(left, right):
-    if len(left) != len(right) or not left:
-        raise ValueError("Vector dimensions differ or are empty")
-    norm = math.sqrt(sum(x*x for x in left) * sum(y*y for y in right))
-    return sum(x*y for x, y in zip(left, right)) / norm if norm else 0.0
-
-
-def matches_filter(metadata, filters):
-    """Support only the operators used by the live matching code; fail closed."""
-    for key, expected in filters.items():
-        actual = metadata.get(key)
-        if isinstance(expected, dict):
-            if len(expected) != 1:
-                raise ValueError("Unexpected vector filter")
-            operator, value = next(iter(expected.items()))
-            if operator == "$ne":
-                if actual == value:
-                    return False
-            elif operator == "$in":
-                if not isinstance(value, list):
-                    raise ValueError("Expected a list in $in")
-                actual_values = actual if isinstance(actual, list) else [actual]
-                if not any(item in value for item in actual_values):
-                    return False
-            else:
-                raise ValueError(f"Unsupported vector filter operator: {operator}")
-        elif actual != expected:
-            return False
-    return True
-
-
-class ExactCosineIndex:
-    """Minimal local vector-service adapter for the real retrieval method."""
-
-    def __init__(self):
-        self.vectors = {}
-        self.query_count = 0
-
-    def upsert(self, *, vectors, namespace, timeout=None):
-        if namespace != NAMESPACE:
-            raise ValueError("Unexpected benchmark namespace")
-        for identifier, values, metadata in vectors:
-            packed = _float32(values)
-            if not packed or any(not math.isfinite(v) for v in packed):
-                raise ValueError("Invalid vector")
-            if identifier in self.vectors:
-                raise ValueError("Unexpected duplicate generation ID")
-            self.vectors[identifier] = SimpleNamespace(
-                values=packed, metadata=dict(metadata)
-            )
-
-    def fetch(self, *, ids, namespace):
-        if namespace != NAMESPACE:
-            raise ValueError("Unexpected benchmark namespace")
-        return SimpleNamespace(vectors={
-            identifier: self.vectors[identifier] for identifier in ids if identifier in self.vectors
-        })
-
-    def query(self, *, namespace, vector, filter, top_k, include_metadata):
-        if namespace != NAMESPACE or not include_metadata or top_k < 1:
-            raise ValueError("Unexpected query parameters")
-        self.query_count += 1
-        scored = [
-            SimpleNamespace(id=identifier, score=cosine(vector, item.values),
-                            metadata=dict(item.metadata))
-            for identifier, item in self.vectors.items()
-            if matches_filter(item.metadata, filter)
-        ]
-        return SimpleNamespace(matches=sorted(scored, key=lambda m: (-m.score, m.id))[:top_k])
-
-
-class LocalStore:
-    """No Firestore credentials, writes, retries or shared cache in this harness."""
-
-    def __init__(self):
-        self.registered = {}
-
-    def register_vectors(self, claim, ids):
-        key = claim["attempt_id"]
-        if key in self.registered or len(ids) != len(set(ids)):
-            raise ValueError("Duplicate vector registration")
-        self.registered[key] = list(ids)
-
-    def read_query_cache(self, user, context, now_seconds):
-        return {}
-
-
-def lexical_vector(text):
+def lexical_vector(text, *, model=STATEMENT_EMBEDDING_MODEL_NAME):
     """Deterministic hashed bag of words, deliberately not a compatibility model."""
     result = [0.0] * 256
     for token in re.findall(r"\w+", text.lower()):
@@ -212,7 +126,8 @@ def validate_fixture(fixture):
 def run_benchmark(fixture, models, *, k=3, top_k=20, rerank_top_n=10,
                   preference_weight=1.0, attribute_weight=0.4,
                   rerank_model=None, rerank_effort=DEFAULT_EFFORT,
-                  rerank_temperature=DEFAULT_TEMPERATURE, rerank_max_tokens=DEFAULT_MAX_TOKENS):
+                  rerank_temperature=DEFAULT_TEMPERATURE, rerank_max_tokens=DEFAULT_MAX_TOKENS,
+                  rerank_context_answers=0, embedding_model=STATEMENT_EMBEDDING_MODEL_NAME):
     """Run build_vectors, retrieve and rank without supplying relevance labels."""
     validate_fixture(fixture)
     if any(type(v) is not int or v <= 0 for v in (k, top_k, rerank_top_n)):
@@ -229,7 +144,8 @@ def run_benchmark(fixture, models, *, k=3, top_k=20, rerank_top_n=10,
             weight_attribute_similarity=attribute_weight,
             adaptive_rerank_model=rerank_model or models.model_info.get("reranker", DEFAULT_RERANK_MODEL),
             adaptive_rerank_effort=rerank_effort, adaptive_rerank_temperature=rerank_temperature,
-            adaptive_rerank_max_tokens=rerank_max_tokens)
+            adaptive_rerank_max_tokens=rerank_max_tokens, rerank_context_answers=rerank_context_answers,
+            embedding_model=embedding_model)
         worker = LiveRefreshWorker(args, None)
         worker.store, worker.index = LocalStore(), ExactCosineIndex()
         worker.heartbeat = lambda *args, **kwargs: None
@@ -238,14 +154,17 @@ def run_benchmark(fixture, models, *, k=3, top_k=20, rerank_top_n=10,
         records = [case["source"], *case["candidates"]]
         active = {}
         claims = {}
+        embedding_measurements = []
         for record in records:
             source = source_snapshot(record)
             user = source["user"]
-            claim = {"user": user, "attempt_id": f"fixture-{user}", "source": source}
+            claim = {"user": user, "attempt_id": f"fixture-{user}", "source": source,
+                     "embedding_measurements": embedding_measurements}
             rows = worker.build_vectors(claim)
             ids = [row[0] for row in rows]
             manifest = {"generationId": claim["attempt_id"], "vectorIds": ids,
-                        "sourceVersions": source["versions"], "eligible": source["eligible"]}
+                        "sourceVersions": source["versions"], "eligible": source["eligible"],
+                        "answerCache": claim["answer_cache"]}
             active[user] = {"active": manifest, "source": source}
             claims[user] = claim
 
@@ -279,20 +198,25 @@ def run_benchmark(fixture, models, *, k=3, top_k=20, rerank_top_n=10,
             "final_metrics": evaluate_case(final_case, k),
             "scoreboard_conflict_at_1": bool(baseline and baseline[0] in conflicts),
             "final_conflict_at_1": bool(final and final[0] in conflicts),
+            "embedding_measurements": embedding_measurements,
             "statement_vectors": len(worker.index.vectors),
             "vector_queries": worker.index.query_count,
             "reranked_pairs": len(matches),
             "rerank_measurements": claim.get("rerank_measurements", []),
             "elapsed_seconds": round(time.perf_counter() - started, 3),
         })
+    model_info = dict(models.model_info)
+    if model_info["mode"] == "provider_models":
+        model_info["embedding"] = embedding_model
     return {
         "label_kind": fixture["label_kind"], "fixture_version": fixture["fixture_version"],
-        "models": models.model_info, "vector_backend": "in_memory_exact_cosine",
+        "models": model_info, "vector_backend": "in_memory_exact_cosine",
         "configuration": {"k": k, "top_k": top_k, "rerank_top_n": rerank_top_n,
                           "preference_weight": preference_weight, "attribute_weight": attribute_weight,
                           "rerank_model": rerank_model or models.model_info.get("reranker", DEFAULT_RERANK_MODEL),
                           "rerank_effort": rerank_effort, "rerank_temperature": rerank_temperature,
-                          "rerank_max_tokens": rerank_max_tokens},
+                          "rerank_max_tokens": rerank_max_tokens, "embedding_model": embedding_model,
+                          "rerank_context_answers": rerank_context_answers},
         "scoreboard": evaluate_dataset(baseline_cases, k),
         "final": evaluate_dataset(final_cases, k),
         "scoreboard_conflict_at_1_cases": sum(r["scoreboard_conflict_at_1"] for r in results),

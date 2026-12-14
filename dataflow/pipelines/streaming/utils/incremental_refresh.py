@@ -24,21 +24,21 @@ def digest(value):
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def embedding_recipe():
+def embedding_recipe(model=config.STATEMENT_EMBEDDING_MODEL_NAME):
     return digest([
         ANSWER_PIPELINE_REVISION, config.ANSWER_PARSING_MODEL_NAME,
         config.ANSWER_PARSING_REASONING_EFFORT, config.ANSWER_PARSING_TEMPERATURE,
-        config.ANSWER_PARSING_MAX_COMPLETION_TOKENS, config.STATEMENT_EMBEDDING_MODEL_NAME,
+        config.ANSWER_PARSING_MAX_COMPLETION_TOKENS, model,
     ])
 
 
-def answer_fingerprint(user, question_id, question, answer):
-    return digest([embedding_recipe(), user, question_id, question, answer])
+def answer_fingerprint(user, question_id, question, answer, *, model=config.STATEMENT_EMBEDDING_MODEL_NAME):
+    return digest([embedding_recipe(model), user, question_id, question, answer])
 
 
-def previous_answer_entries(manifest):
+def previous_answer_entries(manifest, *, model=config.STATEMENT_EMBEDDING_MODEL_NAME):
     """Index only a complete compatible manifest; old schemas are cache misses."""
-    if not manifest.get("eligible") or manifest.get("embeddingRecipe") != embedding_recipe():
+    if not manifest.get("eligible") or manifest.get("embeddingRecipe") != embedding_recipe(model):
         return {}
     entries = manifest.get("answerCache")
     manifest_ids = manifest.get("vectorIds")
@@ -68,14 +68,15 @@ QUERY_CACHE_TTL_SECONDS = 300
 QUERY_PIPELINE_REVISION = "statement-top-k-v1"
 
 
-def retrieval_context(candidates, *, index, namespace, top_k, preference_weight, attribute_weight):
+def retrieval_context(candidates, *, index, namespace, top_k, preference_weight, attribute_weight,
+                      model=config.STATEMENT_EMBEDDING_MODEL_NAME):
     """Fingerprint the entire eligible search pool, not just previous hits."""
     pool = [
         [user, item["active"]["generationId"], item["source"]["versions"],
          sorted(item["active"]["vectorIds"])]
         for user, item in sorted(candidates.items())
     ]
-    return digest([QUERY_PIPELINE_REVISION, embedding_recipe(), index, namespace,
+    return digest([QUERY_PIPELINE_REVISION, embedding_recipe(model), index, namespace,
                    top_k, preference_weight, attribute_weight, pool])
 
 

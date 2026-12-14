@@ -68,8 +68,9 @@ def memoized_models(models, budget):
     variance. Exceptions and unsuccessful reranker responses are not cached.
     """
     reranker_proxy = SimpleNamespace(last_request_metrics=None)
+    embedder_proxy = SimpleNamespace(last_request_metrics=None)
 
-    def wrap(stage, fn, validate=None):
+    def wrap(stage, fn, validate=None, *, meter=None, proxy=None):
         cache = {}
 
         def call(*args, **kwargs):
@@ -77,18 +78,17 @@ def memoized_models(models, budget):
             if key in cache:
                 budget.cache_hits[stage] += 1
                 value, measured = deepcopy(cache[key])
-                if stage == "reranker":
-                    reranker_proxy.last_request_metrics = measured
+                if proxy is not None:
+                    proxy.last_request_metrics = measured
                 return value
             budget.consume(stage)
             value = fn(*args, **kwargs)
             if validate is not None:
                 validate(value)
-            measured = (getattr(models.reranker, "last_request_metrics", None)
-                        if stage == "reranker" else None)
+            measured = getattr(meter, "last_request_metrics", None)
             cache[key] = deepcopy((value, measured))
-            if stage == "reranker":
-                reranker_proxy.last_request_metrics = deepcopy(measured)
+            if proxy is not None:
+                proxy.last_request_metrics = deepcopy(measured)
             return value
         return call
 
@@ -97,12 +97,14 @@ def memoized_models(models, budget):
             raise RerankingExperimentError("Reranking failed during experiment")
 
     reranker_proxy._get_compatibility_score_and_questions = wrap(
-        "reranker", models.reranker._get_compatibility_score_and_questions, validate_rank)
+        "reranker", models.reranker._get_compatibility_score_and_questions, validate_rank,
+        meter=models.reranker, proxy=reranker_proxy)
+    embedder_proxy._get_embedding = wrap("embedding", models.embedder._get_embedding,
+                                         meter=models.embedder, proxy=embedder_proxy)
     return SimpleNamespace(
         parser=SimpleNamespace(_get_statements_from_llm=wrap(
             "parser", models.parser._get_statements_from_llm)),
-        embedder=SimpleNamespace(_get_embedding=wrap(
-            "embedding", models.embedder._get_embedding)),
+        embedder=embedder_proxy,
         cross=models.cross,
         reranker=reranker_proxy,
         model_info=models.model_info,
@@ -127,6 +129,9 @@ def validate_splits(development, holdout):
 def summarize(report, configuration):
     metrics = report["final"]["metrics"]
     measured = [item for case in report["cases"] for item in case.get("rerank_measurements", [])]
+    embedding_rows = [row for case in report["cases"] for row in case.get("embedding_measurements", [])]
+    vectors = sum(case["statement_vectors"] for case in report["cases"])
+    embeddings_complete = vectors > 0 and len(embedding_rows) == vectors
     pairs = sum(row["reranked_pairs"] for row in report["cases"])
     complete = pairs > 0 and len(measured) == pairs
     return {
@@ -140,6 +145,10 @@ def summarize(report, configuration):
         "hard_violations": metrics["retrieval_hard_violations"] + metrics["ranking_hard_violations"],
         "conflicts_at_1": report["final_conflict_at_1_cases"],
         "reranked_pairs": pairs,
+        "embedding_measurements_complete": embeddings_complete,
+        "embedding_estimated_usd": sum(row["estimated_usd"] for row in embedding_rows) if embeddings_complete else None,
+        "embedding_request_seconds": sum(row["elapsed_seconds"] for row in embedding_rows) if embeddings_complete else None,
+        "embedding_input_tokens": sum(row["input_tokens"] for row in embedding_rows) if embeddings_complete else None,
         "rerank_measurements_complete": complete,
         "rerank_input_tokens": sum(row["input_tokens"] for row in measured) if complete else None,
         "rerank_output_tokens": sum(row["output_tokens"] for row in measured) if complete else None,

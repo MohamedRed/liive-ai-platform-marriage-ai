@@ -8,65 +8,34 @@ wakeups, not answer snapshots. Do not run this and the legacy consumer together.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from uuid import uuid4
 
 from google.cloud import firestore
-from google.cloud.firestore_v1.base_query import FieldFilter
+from .live_refresh_records import (LEASE_SECONDS, SupersededRefresh, owns_attempt,
+                                   snapshot_data, snapshot_version, utcnow)
+from .live_vector_registry import VectorRegistry
 
 from ..common.definitions import COLLECTIONS
 from .eligibility import is_profile_matchable, verification_is_verified
 from ..utils.incremental_refresh import embedding_recipe, restore_query_cache
-from ..utils.matching_policy import defaults_from_args, runtime_recipe, resolve_policy
+from ..utils.matching_policy import defaults_from_args, runtime_recipe, legacy_runtime_recipe, resolve_policy
 
 QUEUE = "MATCHING_REFRESH_QUEUE"
-ACTIVE = "MATCHING_REFRESH_ACTIVE"
 CONTROL = "MATCHING_REFRESH_CONTROL"
 EVIDENCE = "MATCHING_REFRESH_EVIDENCE"
-VECTOR_LEDGER = "MATCHING_REFRESH_VECTOR_LEDGER"
-CLEANUP_GRACE_SECONDS = 900
-LEASE_SECONDS = 300
 RECONCILE_SECONDS = 900
-MAX_ACTIVE_USERS = 200
 
 
-class SupersededRefresh(RuntimeError):
-    """The source or candidate version changed; rebuild from current state."""
-
-
-def utcnow():
-    return datetime.now(timezone.utc)
-
-
-def snapshot_version(snapshot):
-    return snapshot.update_time.isoformat() if snapshot.exists else None
-
-
-def snapshot_data(snapshot):
-    return (snapshot.to_dict() or {}) if snapshot.exists else {}
-
-
-def owns_attempt(queue, claim, now):
-    return (
-        queue.get("pending") is True
-        and queue.get("requestId") == claim["request_id"]
-        and queue.get("attemptId") == claim["attempt_id"]
-        and queue.get("leaseUntil") is not None
-        and queue["leaseUntil"] > now
-    )
-
-
-class RefreshStore:
+class RefreshStore(VectorRegistry):
     def __init__(self, db, args=None):
         self.db = db
         self.matching_defaults = defaults_from_args(args)
         self.matching_recipe = runtime_recipe(args)
+        self.legacy_recipe = legacy_runtime_recipe(args)
 
     def queue_ref(self, user):
         return self.db.collection(QUEUE).document(user)
-
-    def active_ref(self, user):
-        return self.db.collection(ACTIVE).document(user)
 
     def catalog_ref(self):
         return self.db.collection(CONTROL).document("catalog")
@@ -80,7 +49,7 @@ class RefreshStore:
     def matching_policy(self, transaction=None, now=None):
         document = snapshot_data(self.matching_policy_ref().get(transaction=transaction))
         return resolve_policy(document, int((now or utcnow()).timestamp() * 1_000_000),
-                              defaults=self.matching_defaults, recipe=self.matching_recipe)
+                              defaults=self.matching_defaults, recipe=self.matching_recipe, legacy_recipe=self.legacy_recipe)
 
     def invalidate_matching_policy(self, claim):
         """Only revoke the exact incompatible revision, never a newer policy."""
@@ -143,7 +112,7 @@ class RefreshStore:
             if (
                 data.get("completedVersions") == source["versions"]
                 and data.get("completedCatalogRevision") == catalog
-                and data.get("completedEmbeddingRecipe") == embedding_recipe()
+                and data.get("completedEmbeddingRecipe") == embedding_recipe(policy["parameters"]["embedding_model"])
                 and data.get("completedMatchingPolicy") == policy["key"]
             ):
                 # Periodic reconciliation stays enrolled without rerunning AI.
@@ -203,121 +172,6 @@ class RefreshStore:
             return until
 
         return apply(self.db.transaction())
-
-    def vector_ref(self, generation):
-        return self.db.collection(VECTOR_LEDGER).document(generation)
-
-    def register_vectors(self, claim, vector_ids):
-        """Record immutable IDs before any external upsert for crash recovery."""
-        ref = self.vector_ref(claim["attempt_id"])
-
-        @firestore.transactional
-        def apply(tx):
-            self.assert_claim(tx, claim)
-            existing = snapshot_data(ref.get(transaction=tx))
-            if existing and (existing.get("state") != "staged" or existing.get("vectorIds") != vector_ids):
-                raise SupersededRefresh("Vector attempt has already been fenced")
-            tx.set(ref, {
-                "userId": claim["user"], "vectorIds": vector_ids, "state": "staged",
-                "cleanupAfter": utcnow() + timedelta(seconds=LEASE_SECONDS + CLEANUP_GRACE_SECONDS),
-            })
-
-        apply(self.db.transaction())
-
-    def activate_vectors(self, claim, vector_ids):
-        """Only a complete, current vector generation becomes queryable."""
-        user = claim["user"]
-        ref = self.active_ref(user)
-        generation = claim["attempt_id"]
-
-        @firestore.transactional
-        def apply(tx):
-            self.assert_claim(tx, claim)
-            previous = snapshot_data(ref.get(transaction=tx))
-            catalog = snapshot_data(self.catalog_ref().get(transaction=tx))
-            if (previous.get("sourceVersions") == claim["source"]["versions"]
-                    and previous.get("embeddingRecipe") == embedding_recipe()):
-                return previous, []
-            ledger_ref = self.vector_ref(generation)
-            ledger = snapshot_data(ledger_ref.get(transaction=tx))
-            if ledger.get("state") != "staged" or ledger.get("vectorIds") != vector_ids:
-                raise SupersededRefresh("Vector generation not registered or fenced")
-            active = {
-                "generationId": generation,
-                "sourceVersions": claim["source"]["versions"],
-                "vectorIds": list(vector_ids),
-                "eligible": claim["source"]["eligible"],
-                "embeddingRecipe": embedding_recipe(),
-                "answerCache": claim["answer_cache"],
-            }
-            tx.set(ref, active)
-            tx.set(ledger_ref, {"state": "active", "cleanupAfter": firestore.DELETE_FIELD}, merge=True)
-            if previous.get("generationId"):
-                tx.set(self.vector_ref(previous["generationId"]), {
-                    "userId": user, "vectorIds": previous.get("vectorIds", []),
-                    "state": "retired",
-                    "cleanupAfter": utcnow() + timedelta(seconds=CLEANUP_GRACE_SECONDS),
-                }, merge=True)
-            tx.set(self.catalog_ref(), {"revision": int(catalog.get("revision", 0)) + 1}, merge=True)
-            return active, previous.get("vectorIds", [])
-
-        return apply(self.db.transaction())
-
-    def cleanup_candidates(self):
-        return self.db.collection(VECTOR_LEDGER).where(
-            filter=FieldFilter("cleanupAfter", "<=", utcnow())
-        ).order_by("cleanupAfter").limit(10).stream()
-
-    def fence_cleanup(self, generation):
-        """Never delete IDs of an active generation or a still-owned attempt."""
-        ref = self.vector_ref(generation)
-
-        @firestore.transactional
-        def apply(tx):
-            entry = snapshot_data(ref.get(transaction=tx))
-            if not entry or entry.get("state") == "cleaned":
-                return None
-            active = snapshot_data(self.active_ref(entry["userId"]).get(transaction=tx))
-            queue = snapshot_data(self.queue_ref(entry["userId"]).get(transaction=tx))
-            if active.get("generationId") == generation:
-                tx.set(ref, {"state": "active", "cleanupAfter": firestore.DELETE_FIELD}, merge=True)
-                return None
-            if (queue.get("attemptId") == generation and queue.get("leaseUntil")
-                    and queue["leaseUntil"] > utcnow()):
-                tx.set(ref, {"cleanupAfter": queue["leaseUntil"] + timedelta(seconds=CLEANUP_GRACE_SECONDS)}, merge=True)
-                return None
-            # Activation only accepts a staged record; this fence is permanent.
-            tx.set(ref, {"state": "deleting",
-                         "cleanupAfter": utcnow() + timedelta(seconds=CLEANUP_GRACE_SECONDS)}, merge=True)
-            return entry.get("vectorIds", [])
-
-        return apply(self.db.transaction())
-
-    def mark_cleaned(self, generation):
-        self.vector_ref(generation).set({
-            "state": "cleaned", "cleanupAfter": firestore.DELETE_FIELD,
-            "cleanedAt": firestore.SERVER_TIMESTAMP,
-        }, merge=True)
-
-    def candidate_snapshot(self, user):
-        """Bound the initial pilot; fail closed rather than silently truncate."""
-        revision = snapshot_data(self.catalog_ref().get()).get("revision", 0)
-        docs = list(self.db.collection(ACTIVE).limit(MAX_ACTIVE_USERS + 1).stream())
-        if len(docs) > MAX_ACTIVE_USERS:
-            raise RuntimeError("Adaptive pilot active-user limit exceeded")
-        candidates = {}
-        for doc in docs:
-            if doc.id == user:
-                continue
-            active = snapshot_data(doc)
-            if (not active.get("eligible") or not active.get("vectorIds")
-                    or active.get("embeddingRecipe") != embedding_recipe()):
-                continue
-            source = self.source(doc.id)
-            if not source["eligible"] or source["versions"] != active.get("sourceVersions"):
-                continue
-            candidates[doc.id] = {"active": active, "source": source}
-        return revision, candidates
 
     def read_query_cache(self, user, context, now_seconds):
         """Only read evidence referenced by a successfully published pointer."""
@@ -399,7 +253,7 @@ class RefreshStore:
                 "pending": False, "attemptId": None, "leaseUntil": None,
                 "completedVersions": claim["source"]["versions"],
                 "completedCatalogRevision": catalog_revision,
-                "completedEmbeddingRecipe": embedding_recipe(),
+                "completedEmbeddingRecipe": active["embeddingRecipe"],
                 "completedMatchingPolicy": policy["key"],
                 "nextRecoveryAt": utcnow() + timedelta(seconds=RECONCILE_SECONDS),
                 "updatedAt": firestore.SERVER_TIMESTAMP,

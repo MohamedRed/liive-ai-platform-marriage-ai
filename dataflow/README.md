@@ -566,6 +566,32 @@ must match the Dataflow configuration. The updated defaults are a migration
 decision, not an empirically validated optimum. Actual provider access,
 usage, output contracts and cloud rollout still require staging testing.
 
+### Adaptive interview context and embedding spaces
+
+Schema v3 keeps the learned values from an unexpired compatible v2 policy.
+The initial embedding model is `text-embedding-3-large`. The initial reranker
+sees all answered questions. On reviewed fictional data the tuner compares
+full context with 2, 4, 8, 16 or 32 complete answers per participant. It ranks
+questions separately for each side by the strongest absolute retrieval
+evidence for that pair. The cross-encoder always receives the full interviews.
+
+The same evaluation compares `text-embedding-3-small` and `text-embedding-3-large`
+under the existing call budget. Each arm builds its fictional catalogue in its
+own model space. Reports estimate embedding and reranking charges from
+provider token counts. These estimates exclude parser charges, vector
+storage, service retries and the one-time cost of rebuilding the live catalogue.
+
+Deploy the v3 worker and retire older consumers before enabling the v3 tuner.
+A promoted embedding change makes enrolled profiles due for reconciliation.
+The worker rebuilds vectors from the authoritative answers and reuses only
+generations with the same embedding recipe. The small model's 1,536 components
+are zero-padded for the existing 3,072-dimensional index. During migration,
+an eligible user's refresh retries while a current candidate still uses the
+previous space. Existing published rankings can therefore remain visible
+until reconciliation finishes. Eligibility revocations can still clear a
+user's matches during migration. Policy expiration or revocation uses the
+same rebuild path back to the deployment model.
+
 ### DLQ persistence contract
 
 Tagged streaming error branches are wired to `WriteToDLQFn`, which writes a
