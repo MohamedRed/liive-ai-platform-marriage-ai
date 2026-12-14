@@ -15,6 +15,9 @@ def main():
     parser.add_argument("--instructions-file", type=Path,
                         help="Local text copy of the production ranking instructions")
     parser.add_argument("--rerank-model", default="gpt-6-luna")
+    parser.add_argument("--rerank-effort", default="none", choices=("none", "low", "medium"))
+    parser.add_argument("--rerank-temperature", type=float, default=0.3)
+    parser.add_argument("--rerank-max-tokens", type=int, default=4096)
     parser.add_argument("--k", type=int, default=3)
     parser.add_argument("--top-k", type=int, default=20)
     parser.add_argument("--rerank-top-n", type=int, default=10)
@@ -30,7 +33,9 @@ def main():
               if args.provider_models else smoke_models())
     result = run_benchmark(fixture, models, k=args.k, top_k=args.top_k,
                            rerank_top_n=args.rerank_top_n, preference_weight=args.preference_weight,
-                           attribute_weight=args.attribute_weight)
+                           attribute_weight=args.attribute_weight, rerank_model=args.rerank_model,
+                           rerank_effort=args.rerank_effort, rerank_temperature=args.rerank_temperature,
+                           rerank_max_tokens=args.rerank_max_tokens)
     print(json.dumps(result, indent=2, allow_nan=False))
     metrics = result["final"]["metrics"]
     return int(bool(metrics["retrieval_hard_violations"] or metrics["ranking_hard_violations"]))

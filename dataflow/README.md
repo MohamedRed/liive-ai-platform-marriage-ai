@@ -410,7 +410,7 @@ Q&A snapshots for cross-encoding and LLM ranking, not stale profile summaries
 or inferred truthfulness scores. It uses the existing adaptive question
 layers, with optional question-stage errors preserving a suggestion when
 selection cannot safely proceed. The reranking model is configurable
-(default gpt-4o-mini; provider availability must be tested). It deliberately
+(default gpt-6-luna; provider availability must be tested). It deliberately
 does not release notification or voice-call Cloud Tasks; a transactional
 notification outbox and consumer idempotency are required before enabling
 those production side effects. Changes that occur after a successful commit
@@ -428,9 +428,10 @@ with normal answer/recovery wakeups before comparing coverage.
 
 In addition to the automatic interval controller, the adaptive consumer now
 reads `MATCHING_REFRESH_CONTROL/matching_parameters` and pins one validated
-policy to each attempt. The four currently learned ranking parameters are
+policy to each attempt. The eight currently learned ranking parameters are
 AP/PA preference weight, AA attribute similarity weight, statement retrieval
-depth and reranking shortlist size. The initial values are the deployment
+depth, reranking shortlist size, approved LLM model ID, reasoning effort,
+non-reasoning temperature and completion-token budget. The initial values are the deployment
 CLI settings. A missing, revoked, incompatible or expired policy falls back
 to those settings. A policy update does not require a new Dataflow job.
 Final publication transactionally checks the policy key; reconciliation
@@ -516,15 +517,54 @@ restarts); batch-size distributions and failure counters are exported to
 Beam metrics. These are throughput heuristics, not measured global optima.
 
 **Scope of learnable parameters:** current automatic controls cover refresh
-interval, four ranking parameters and three online vector-operation batch
-sizes. The remaining model identities, temperature, question prioritization,
-cache TTLs and match confidence curve require distinct evaluators or operational telemetry
+interval, eight ranking/inference parameters and three online vector-operation
+batch sizes. Remaining parser/embedding/cross-encoder model selection,
+question prioritization, context length, cache TTLs and confidence calibration
+require distinct evaluators or operational telemetry
 before automatic changes are justified. Derive structural counts from
 authoritative question definitions rather than optimize them. Verification,
 consent, privacy, age/reciprocity, lease/transaction correctness, capacity
 and spending caps, and promotion safety bounds must not be relaxed by the
 optimizer. Review these with the privacy and safety owners. The current
 percentage is a heuristic, not an outcome probability.
+
+### Adaptive model selection and inference
+
+Policy schema v2 pins the model, reasoning effort, temperature and completion
+limit along with the four scoring parameters. Approved rerankers are
+gpt-6-luna and gpt-6.1-terra. Effort can be none/low/medium, temperature is
+varied only for effort none (0–0.7), and completion tokens are bounded
+to 1024–8192. The parser and bootstrap reranker now use gpt-6-luna,
+since GPT-3.5 Turbo was retired October 23, 2026 and GPT-4o mini is
+scheduled to shut down January 14, 2027
+(https://developers.openai.com/api/docs/deprecations).
+The new extraction recipe invalidates old embeddings/caches on reconciliation;
+the v1 policy falls back to the v2 bootstrap until revalidated. This does
+not migrate unrelated legacy summarization or Gemini question models.
+
+The daily tuner evaluates adjacent configurations on a fresh reviewed
+fictional development/holdout split. Its memoization keys include inference
+settings and replay usage metadata. Provider failures/truncated/invalid
+results cannot count as valid scores. Failed challengers cannot replace
+the incumbent; budget exhaustion or incumbent failure aborts the experiment.
+Promotion and revalidation require complete reranker usage measurements.
+A candidate may qualify with a 20% reduction in measured request time or
+estimated uncached cost without quality regression. Both splits must satisfy
+the ranking gates and a maximum of twice the reference estimated reranker
+cost and 1.5 times its summed request duration. These are initial safeguards,
+not optimized limits. The standard uncached rate catalogue is dated
+2026-12-14; estimates omit retry costs and cache, region and tier adjustments.
+No customer data is used for experiments; provider selection remains within
+the explicit same-provider catalogue. Ranking labels do not establish the
+quality or privacy of generated follow-up questions. These require separate
+validation before customer rollout.
+
+The scheduled job and runtime use aligned bootstrap settings. Optional
+MATCHING_TUNER_RERANK_MODEL, MATCHING_TUNER_RERANK_EFFORT,
+MATCHING_TUNER_RERANK_TEMPERATURE and MATCHING_TUNER_RERANK_MAX_TOKENS
+must match the Dataflow configuration. The updated defaults are a migration
+decision, not an empirically validated optimum. Actual provider access,
+usage, output contracts and cloud rollout still require staging testing.
 
 ### DLQ persistence contract
 

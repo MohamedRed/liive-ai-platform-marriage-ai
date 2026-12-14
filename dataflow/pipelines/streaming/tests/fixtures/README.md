@@ -54,7 +54,7 @@ and provide a local UTF-8 text copy of the production ranking instructions:
 
 This mode invokes the configured production parsing and embedding methods,
 loads the production cross-encoder locally, and uses the selected JSON-capable
-reranking model (default gpt-4o-mini). It incurs API costs and may download
+reranking model (default gpt-6-luna). It incurs API costs and may download
 model weights. The only profile content sent is the bundled fictional
 fixture. Keep credentials and real user content out of the repository.
 The instructions hash and model identifiers are included in the report.
@@ -107,3 +107,5 @@ authorize a live parameter update. The job evaluates real models against
 fresh, approved, independently reviewed fictional profiles and compares
 bounded neighbors of the currently effective configuration. No customer
 answers are loaded from Firestore by the evaluator.
+
+The scheduled v2 optimiser additionally compares approved model IDs, reasoning effort, non-reasoning temperature and completion-token limits, using real provider usage metadata. The committed synthetic smoke fixtures cannot authorize promotion.
