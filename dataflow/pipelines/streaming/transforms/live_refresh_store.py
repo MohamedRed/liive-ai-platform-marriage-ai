@@ -16,6 +16,7 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 
 from ..common.definitions import COLLECTIONS
 from .eligibility import is_profile_matchable, verification_is_verified
+from ..utils.incremental_refresh import embedding_recipe
 
 QUEUE = "MATCHING_REFRESH_QUEUE"
 ACTIVE = "MATCHING_REFRESH_ACTIVE"
@@ -117,6 +118,7 @@ class RefreshStore:
             if (
                 data.get("completedVersions") == source["versions"]
                 and data.get("completedCatalogRevision") == catalog
+                and data.get("completedEmbeddingRecipe") == embedding_recipe()
             ):
                 # Periodic reconciliation stays enrolled without rerunning AI.
                 tx.set(ref, {"nextRecoveryAt": utcnow() + timedelta(seconds=RECONCILE_SECONDS)}, merge=True)
@@ -206,7 +208,8 @@ class RefreshStore:
             self.assert_claim(tx, claim)
             previous = snapshot_data(ref.get(transaction=tx))
             catalog = snapshot_data(self.catalog_ref().get(transaction=tx))
-            if previous.get("sourceVersions") == claim["source"]["versions"]:
+            if (previous.get("sourceVersions") == claim["source"]["versions"]
+                    and previous.get("embeddingRecipe") == embedding_recipe()):
                 return previous, []
             ledger_ref = self.vector_ref(generation)
             ledger = snapshot_data(ledger_ref.get(transaction=tx))
@@ -217,6 +220,8 @@ class RefreshStore:
                 "sourceVersions": claim["source"]["versions"],
                 "vectorIds": list(vector_ids),
                 "eligible": claim["source"]["eligible"],
+                "embeddingRecipe": embedding_recipe(),
+                "answerCache": claim["answer_cache"],
             }
             tx.set(ref, active)
             tx.set(ledger_ref, {"state": "active", "cleanupAfter": firestore.DELETE_FIELD}, merge=True)
@@ -278,7 +283,8 @@ class RefreshStore:
             if doc.id == user:
                 continue
             active = snapshot_data(doc)
-            if not active.get("eligible") or not active.get("vectorIds"):
+            if (not active.get("eligible") or not active.get("vectorIds")
+                    or active.get("embeddingRecipe") != embedding_recipe()):
                 continue
             source = self.source(doc.id)
             if not source["eligible"] or source["versions"] != active.get("sourceVersions"):
@@ -339,6 +345,7 @@ class RefreshStore:
                 "pending": False, "attemptId": None, "leaseUntil": None,
                 "completedVersions": claim["source"]["versions"],
                 "completedCatalogRevision": catalog_revision,
+                "completedEmbeddingRecipe": embedding_recipe(),
                 "nextRecoveryAt": utcnow() + timedelta(seconds=RECONCILE_SECONDS),
                 "updatedAt": firestore.SERVER_TIMESTAMP,
             }, merge=True)

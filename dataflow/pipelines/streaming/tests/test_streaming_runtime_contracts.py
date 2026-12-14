@@ -634,5 +634,95 @@ class ActiveStreamingContractTests(unittest.TestCase):
         self.assertNotIn("statement_text", rows[0][2])
 
 
+    def test_incremental_answer_cache_reuses_unchanged_answers_and_empty_parses(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from dataflow.pipelines.streaming.transforms.live_refresh_worker import LiveRefreshWorker
+        from dataflow.pipelines.streaming.utils.incremental_refresh import answer_fingerprint, embedding_recipe
+
+        worker = LiveRefreshWorker(SimpleNamespace(project="synthetic"), MagicMock())
+        worker.store, worker.index = MagicMock(), MagicMock()
+        worker.heartbeat = MagicMock()
+        worker.parser, worker.embedder = MagicMock(), MagicMock()
+        worker.parser._get_statements_from_llm.return_value = [
+            {"facet": "preference", "statement_text": "Fictional changed preference"},
+        ]
+        worker.embedder._get_embedding.return_value = [0.3, 0.4]
+        previous = {
+            "eligible": True, "generationId": "old-generation",
+            "embeddingRecipe": embedding_recipe(), "vectorIds": ["old-q1", "old-q2", "deleted-q4"],
+            "answerCache": [
+                {"questionId": "q1", "fingerprint": answer_fingerprint("u", "q1", "Q1", "same"),
+                 "vectorIds": ["old-q1"]},
+                {"questionId": "q2", "fingerprint": answer_fingerprint("u", "q2", "Q2", "old"),
+                 "vectorIds": ["old-q2"]},
+                {"questionId": "q3", "fingerprint": answer_fingerprint("u", "q3", "Q3", "vague"),
+                 "vectorIds": []},
+                {"questionId": "q4", "fingerprint": answer_fingerprint("u", "q4", "Q4", "deleted"),
+                 "vectorIds": ["deleted-q4"]},
+            ],
+        }
+        worker.load_vectors = MagicMock(return_value=[
+            ("old-q1", [0.1, 0.2], {"user_id": "u", "original_question_id": "q1",
+                                   "facet": "attribute", "generation_id": "old-generation"}),
+        ])
+        claim = {"user": "u", "attempt_id": "new-generation", "source": {
+            "eligible": True, "profile": {"id": "u"},
+            "questions": {
+                "q1": {"question": "Q1", "answer": "same"},
+                "q2": {"question": "Q2", "answer": "edited"},
+                "q3": {"question": "Q3", "answer": "vague"},
+            },
+        }}
+        rows = worker.build_vectors(claim, previous)
+        worker.parser._get_statements_from_llm.assert_called_once_with("Q2", "edited")
+        worker.embedder._get_embedding.assert_called_once()
+        worker.load_vectors.assert_called_once_with({"generationId": "old-generation", "vectorIds": ["old-q1"]})
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0][1], [0.1, 0.2])
+        self.assertEqual(rows[0][2]["generation_id"], "new-generation")
+        self.assertNotIn(rows[0][0], previous["vectorIds"])
+        self.assertEqual([entry["questionId"] for entry in claim["answer_cache"]], ["q1", "q2", "q3"])
+        self.assertEqual(claim["answer_cache"][2]["vectorIds"], [])
+        self.assertNotIn("edited", str(claim["answer_cache"]))
+
+    def test_incremental_cache_is_invalidated_by_recipe_or_corrupt_manifest(self):
+        from dataflow.pipelines.streaming.utils.incremental_refresh import (
+            answer_fingerprint, embedding_recipe, previous_answer_entries,
+        )
+        fingerprint = answer_fingerprint("u", "q", "Question", "Answer")
+        self.assertNotEqual(fingerprint, answer_fingerprint("other", "q", "Question", "Answer"))
+        self.assertNotEqual(fingerprint, answer_fingerprint("u", "q", "Edited question", "Answer"))
+        manifest = {"eligible": True, "embeddingRecipe": embedding_recipe(), "vectorIds": ["v"],
+                    "answerCache": [{"questionId": "q", "fingerprint": fingerprint, "vectorIds": ["v"]}]}
+        self.assertIn("q", previous_answer_entries(manifest))
+        self.assertEqual(previous_answer_entries({**manifest, "embeddingRecipe": "old"}), {})
+        self.assertEqual(previous_answer_entries({**manifest, "vectorIds": ["different"]}), {})
+        self.assertEqual(previous_answer_entries({**manifest, "eligible": False}), {})
+
+    def test_missing_cached_vector_is_recomputed_not_treated_as_empty(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from dataflow.pipelines.streaming.transforms.live_refresh_worker import LiveRefreshWorker
+        from dataflow.pipelines.streaming.utils.incremental_refresh import answer_fingerprint, embedding_recipe
+
+        worker = LiveRefreshWorker(SimpleNamespace(project="synthetic"), MagicMock())
+        worker.store, worker.index, worker.heartbeat = MagicMock(), MagicMock(), MagicMock()
+        worker.parser, worker.embedder = MagicMock(), MagicMock()
+        worker.parser._get_statements_from_llm.return_value = [{"facet": "attribute", "statement_text": "fictional"}]
+        worker.embedder._get_embedding.return_value = [0.1, 0.2]
+        worker.load_vectors = MagicMock(side_effect=RuntimeError("missing cached vector"))
+        previous = {"eligible": True, "generationId": "old", "embeddingRecipe": embedding_recipe(),
+                    "vectorIds": ["missing"], "answerCache": [
+                        {"questionId": "q", "fingerprint": answer_fingerprint("u", "q", "Q", "A"), "vectorIds": ["missing"]},
+                    ]}
+        claim = {"user": "u", "attempt_id": "new", "source": {
+            "eligible": True, "profile": {"id": "u"}, "questions": {"q": {"question": "Q", "answer": "A"}},
+        }}
+        self.assertEqual(len(worker.build_vectors(claim, previous)), 1)
+        worker.parser._get_statements_from_llm.assert_called_once_with("Q", "A")
+        worker.embedder._get_embedding.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

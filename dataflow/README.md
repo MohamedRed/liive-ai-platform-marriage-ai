@@ -357,6 +357,25 @@ cannot affect retrieval even before physical deletion. Cleanup when there
 is no refresh activity, old evidence retention, and account-deletion
 requirements still require operational lifecycle work.
 
+**Incremental answer processing (JM-02).** Compatible active vector manifests
+now contain a server-only per-answer fingerprint and the associated vector IDs.
+The fingerprint covers user, question ID, exact question/answer text, parsing
+recipe and both model identifiers. Unchanged answers (including valid empty
+parses) reuse existing embeddings; edited questions and answers are recomputed;
+deleted answers are omitted. Missing cache entries fall back to fresh parsing.
+Changing the recipe forces a rebuild during reconciliation; incompatible old
+candidate manifests are temporarily excluded until refreshed. Bump the recipe
+revision when editing parser instructions or embedding input formatting.
+
+The worker still upserts a complete new generation with unique IDs and current
+eligibility metadata. This preserves the existing atomic activation and cleanup
+fences; no vectors are shared between generations. The optimization reduces
+model calls, not necessarily vector-store writes. The server-only manifest
+stores no raw Q&A or duplicate embeddings, but fingerprints are not anonymous
+data and follow the profile retention/deletion policy. Added counters:
+answer_cache_hits, answer_cache_misses, statement_embedding_calls,
+answer_cache_fetch_errors. Maximum 2,048 nonempty answer records per refresh.
+
 **Automatic policy.** A shared learner uses verified answer arrival timings
 (not recovery messages) and automatically writes the latest report to
 `MATCHING_REFRESH_CONTROL/interval`. New batches read that policy: 2, 5, 10,

@@ -31,10 +31,12 @@ from .next_question import (
 from .reranking import CrossEncodeDoFn, RerankMatchesDoFn
 from .scoring import calculate_weighted_match_score, calculate_candidate_compatibility_score
 from ..utils.question_helpers import answered_question_ids
+from ..utils.incremental_refresh import answer_fingerprint, embedding_recipe, previous_answer_entries
 
 logger = logging.getLogger(__name__)
 NAMESPACE = "adaptive-marriage-v1"
 MAX_STATEMENTS = 512
+MAX_ANSWER_CACHE_ENTRIES = 2048
 MAX_HITS_PER_CANDIDATE = 1000
 MAX_TOTAL_HITS = 10000
 
@@ -139,6 +141,10 @@ class LiveRefreshWorker:
         self.last_renewal = 0.0
         self.optional_question_errors = Metrics.counter("adaptive_refresh_live", "question_stage_errors")
         self.statement_count = Metrics.distribution("adaptive_refresh_live", "statement_count")
+        self.answer_cache_hits = Metrics.counter("adaptive_refresh_live", "answer_cache_hits")
+        self.answer_cache_misses = Metrics.counter("adaptive_refresh_live", "answer_cache_misses")
+        self.embedding_calls = Metrics.counter("adaptive_refresh_live", "statement_embedding_calls")
+        self.answer_cache_fetch_errors = Metrics.counter("adaptive_refresh_live", "answer_cache_fetch_errors")
         self.queries = Metrics.counter("adaptive_refresh_live", "vector_queries")
         self.orphan_cleanup_errors = Metrics.counter("adaptive_refresh_live", "retired_vector_cleanup_errors")
 
@@ -182,14 +188,17 @@ class LiveRefreshWorker:
             self.store.renew(claim)
             self.last_renewal = time.monotonic()
 
-    def build_vectors(self, claim):
+    def build_vectors(self, claim, previous=None):
         source = claim["source"]
+        # The cache manifest is published atomically with its vector generation.
+        # Each new generation owns its IDs even if values came from an older one.
+        claim["answer_cache"] = []
         if not source["eligible"]:
             self.store.register_vectors(claim, [])
             return []
-        rows = []
+        entries = previous_answer_entries(previous or {})
+        work = []
         for question_id, qa in sorted(source["questions"].items()):
-            self.heartbeat(claim)
             if not isinstance(qa, dict):
                 raise ValueError("Invalid answer record")
             answer = qa.get("answer")
@@ -198,31 +207,90 @@ class LiveRefreshWorker:
             if not isinstance(answer, str):
                 raise ValueError("Non-text answer record")
             question = qa.get("question") or question_id
-            statements = self.parser._get_statements_from_llm(question, answer)
-            if not isinstance(statements, list):
-                raise RuntimeError("Answer parsing did not produce statements")
-            for index, statement in enumerate(statements):
-                self.heartbeat(claim)
-                facet = statement.get("facet")
-                text = statement.get("statement_text")
-                if facet not in ("attribute", "preference") or not isinstance(text, str) or not text.strip():
-                    raise RuntimeError("Malformed parsed statement")
-                if len(rows) >= MAX_STATEMENTS:
+            if not isinstance(question, str):
+                raise ValueError("Non-text question record")
+            if len(work) >= MAX_ANSWER_CACHE_ENTRIES:
+                raise RuntimeError("Adaptive pilot answer-cache limit exceeded")
+            fingerprint = answer_fingerprint(claim["user"], question_id, question, answer)
+            cached = entries.get(question_id)
+            if cached and cached["fingerprint"] != fingerprint:
+                cached = None
+            work.append((question_id, question, answer, fingerprint, cached))
+
+        # Fetch only vectors for unchanged answers, in batches. A cache read
+        # failure is a miss, never a reason to treat missing data as empty.
+        reused = {}
+        reuse_ids = [identifier for _, _, _, _, cached in work if cached
+                     for identifier in cached["vectorIds"]]
+        if reuse_ids:
+            try:
+                reused = {row[0]: row for row in self.load_vectors({
+                    "generationId": previous["generationId"], "vectorIds": reuse_ids,
+                })}
+            except Exception:
+                self.answer_cache_fetch_errors.inc()
+
+        rows = []
+        profile_metadata = build_match_metadata(source["profile"])
+        for question_id, question, answer, fingerprint, cached in work:
+            self.heartbeat(claim)
+            prepared = []
+            if cached is not None:
+                for identifier in cached["vectorIds"]:
+                    row = reused.get(identifier)
+                    if row is None:
+                        break
+                    _, vector, metadata = row
+                    if (metadata.get("user_id") != claim["user"]
+                            or metadata.get("original_question_id") != question_id
+                            or metadata.get("facet") not in ("attribute", "preference")):
+                        break
+                    prepared.append((metadata["facet"], vector))
+                else:
+                    # A valid empty parse is reusable too.
+                    self.answer_cache_hits.inc()
+                    cached = True
+                if cached is not True:
+                    cached = None
+                    prepared = []
+            if cached is None:
+                self.answer_cache_misses.inc()
+                statements = self.parser._get_statements_from_llm(question, answer)
+                if not isinstance(statements, list):
+                    raise RuntimeError("Answer parsing did not produce statements")
+                if len(rows) + len(statements) > MAX_STATEMENTS:
                     raise RuntimeError("Adaptive pilot statement limit exceeded")
+                for statement in statements:
+                    self.heartbeat(claim)
+                    facet = statement.get("facet")
+                    text = statement.get("statement_text")
+                    if facet not in ("attribute", "preference") or not isinstance(text, str) or not text.strip():
+                        raise RuntimeError("Malformed parsed statement")
+                    self.embedding_calls.inc()
+                    embedding = self.embedder._get_embedding(f"Question: {question} [SEP] Statement: {text}")
+                    if not embedding or any(not math.isfinite(x) for x in embedding):
+                        raise RuntimeError("Invalid statement embedding")
+                    prepared.append((facet, embedding))
+
+            if len(rows) + len(prepared) > MAX_STATEMENTS:
+                raise RuntimeError("Adaptive pilot statement limit exceeded")
+            ids = []
+            for index, (facet, embedding) in enumerate(prepared):
                 identifier = vector_id(claim["user"], claim["attempt_id"], question_id, index)
-                embedding = self.embedder._get_embedding(f"Question: {question} [SEP] Statement: {text}")
-                if not embedding or any(not math.isfinite(x) for x in embedding):
-                    raise RuntimeError("Invalid statement embedding")
                 metadata = {
-                    **build_match_metadata(source["profile"]),
+                    **profile_metadata,
                     "user_id": claim["user"], "original_question_id": question_id,
                     "facet": facet, "generation_id": claim["attempt_id"],
                 }
+                ids.append(identifier)
                 rows.append((identifier, embedding, metadata))
+            claim["answer_cache"].append({
+                "questionId": question_id, "fingerprint": fingerprint, "vectorIds": ids,
+            })
+
         self.statement_count.update(len(rows))
         # Persist the ID list before writing, even if a later batch fails.
         self.store.register_vectors(claim, [row[0] for row in rows])
-        # No broad deletes: each new generation has unique immutable IDs.
         for batch in chunks(rows, 50):
             self.heartbeat(claim)
             self.index.upsert(vectors=batch, namespace=NAMESPACE, timeout=30)
@@ -247,9 +315,10 @@ class LiveRefreshWorker:
 
     def current_vectors(self, claim):
         previous = snapshot_data(self.store.active_ref(claim["user"]).get())
-        if previous.get("sourceVersions") == claim["source"]["versions"]:
+        if (previous.get("sourceVersions") == claim["source"]["versions"]
+                and previous.get("embeddingRecipe") == embedding_recipe()):
             return previous, self.load_vectors(previous)
-        rows = self.build_vectors(claim)
+        rows = self.build_vectors(claim, previous)
         ids = [row[0] for row in rows]
         # Verify visibility before making this generation eligible for retrieval.
         if ids:

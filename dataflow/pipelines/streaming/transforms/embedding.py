@@ -11,6 +11,7 @@ from typing import Dict, Any, Tuple, List
 # Import constants and metrics from common
 # from .common import MetricNames # Assuming MetricNames might be defined elsewhere if needed globally
 from ..utils import access_secret
+from ..common import config
 from .eligibility import build_match_metadata
 
 logger = logging.getLogger(__name__)
@@ -51,7 +52,7 @@ class GenerateStatementEmbeddingsDoFn(beam.DoFn): # Renamed class
             raise RuntimeError(error_message)
         try:
             response = self.client.embeddings.create(
-                model="text-embedding-3-large", # Consider making model configurable via config.py
+                model=config.STATEMENT_EMBEDDING_MODEL_NAME,
                 input=text,
                 encoding_format="float"
             )
