@@ -1,0 +1,174 @@
+"""Credential-free regression tests for the active streaming backend.
+
+Unlike dependency-only smoke checks, these tests import the application module,
+exercise real candidate selection, and run a bounded Beam grouping pipeline.
+They never initialize cloud clients or invoke an external model.
+"""
+
+from __future__ import annotations
+
+import importlib
+import logging
+import unittest
+from unittest.mock import patch
+
+from dataflow.pipelines.streaming.utils.llm_helpers import (
+    construct_vertex_prompt,
+    parse_llm_json_output,
+)
+from dataflow.pipelines.streaming.utils.question_helpers import (
+    answered_question_ids,
+    grouped_candidates,
+    grouped_history,
+    top_match_question,
+)
+
+
+def synthetic_reranking():
+    return {
+        "user_id": "synthetic-user",
+        "matches": [{
+            "id": "synthetic-partner",
+            "ai_score": 80,
+            "suggested_questions": [
+                {"question": "", "rationale": "ignore invalid question"},
+                {
+                    "question": "How would you discuss household expenses?",
+                    "rationale": "Private fictional candidate detail",
+                    "section": "finances",
+                },
+            ],
+        }],
+    }
+
+
+class QuestionHelperTests(unittest.TestCase):
+    def test_json_response_parser_distinguishes_invalid_from_empty(self):
+        logger = logging.getLogger("synthetic-question-test")
+        self.assertEqual(parse_llm_json_output("[]", logger), [])
+        self.assertEqual(
+            parse_llm_json_output('```json\n["A question?"]\n```', logger),
+            ["A question?"],
+        )
+        with self.assertLogs(logger, level="WARNING") as captured:
+            self.assertIsNone(parse_llm_json_output("private malformed text", logger))
+        self.assertNotIn("private malformed text", " ".join(captured.output))
+
+    def test_legacy_prompt_shape(self):
+        prompt = construct_vertex_prompt("instruction", "fictional input")
+        self.assertEqual(
+            [entry["role"] for entry in prompt["contents"]],
+            ["user", "model", "user"],
+        )
+        self.assertEqual(prompt["contents"][-1]["parts"][0]["text"], "fictional input")
+
+    def test_grouped_candidates_are_not_discarded(self):
+        first = {"text": "First question?", "layer": 2}
+        second = {"question_text": "Second question?", "layer": 3}
+        self.assertEqual(
+            grouped_candidates([[first], [], [second, {"text": ""}, None]]),
+            [first, second],
+        )
+
+    def test_history_map_preserves_ids_without_mutating_source(self):
+        history = {"assessment-1": {"answer": "fictional answer"}}
+        self.assertEqual(
+            grouped_history([history]),
+            [{"id": "assessment-1", "answer": "fictional answer"}],
+        )
+        self.assertEqual(answered_question_ids(history), {"assessment-1"})
+        self.assertNotIn("id", history["assessment-1"])
+        self.assertEqual(answered_question_ids([{"questionId": "legacy-1"}]), {"legacy-1"})
+
+    def test_structured_layer5_suggestion_and_stable_id(self):
+        payload = synthetic_reranking()
+        question = top_match_question("synthetic-user", payload)
+        self.assertEqual(question["layer"], 5)
+        self.assertEqual(question["text"], "How would you discuss household expenses?")
+        self.assertEqual(question["section"], "finances")
+        self.assertEqual(question, top_match_question("synthetic-user", payload))
+        self.assertNotIn("synthetic-partner", question["id"])
+        self.assertNotIn("Private fictional candidate detail", question["reasoning"])
+        self.assertNotEqual(question["id"], top_match_question("other-user", payload)["id"])
+
+    def test_legacy_layer5_and_no_match(self):
+        payload = {"matches": [{"match_id": "legacy-match", "suggested_questions": ["Legacy?"]}]}
+        self.assertEqual(top_match_question("user", payload)["text"], "Legacy?")
+        self.assertIsNone(top_match_question("user", {"matches": []}))
+        self.assertIsNone(top_match_question("user", {"matches": [{"suggested_questions": ["No ID?"]}]}))
+
+
+class ActiveStreamingContractTests(unittest.TestCase):
+    def test_active_pipeline_imports(self):
+        module = importlib.import_module("dataflow.pipelines.streaming.streaming")
+        self.assertTrue(callable(module.run_streaming_pipeline))
+        from dataflow.pipelines.streaming.utils import access_secret
+        self.assertTrue(callable(access_secret))
+
+    def test_selector_uses_actual_grouped_data_and_structured_layer5(self):
+        from dataflow.pipelines.streaming.transforms.next_question import SelectBestQuestionDoFn
+
+        selector = SelectBestQuestionDoFn(project_id="synthetic", location="us-central1")
+        data = {
+            selector.LAYER1_TAG: [[{"layer": 1, "question_text": "Could you clarify?"}]],
+            selector.LAYER2_TAG: [[{"layer": 2, "text": "What are your goals?", "priority": 1}]],
+            selector.LAYER3_TAG: [[{"layer": 3, "question_text": "How do you resolve conflict?"}]],
+            selector.LAYER4_TAG: [[{"layer": 4, "text": "How do you handle stress?", "priority": 1}]],
+            selector.HISTORY_TAG: [{"q1": {"question": "Where?", "answer": "Sweden"}}],
+            selector.reranking_results_tag: [synthetic_reranking()],
+        }
+        with patch.object(
+            selector, "_call_llm_selector",
+            return_value="How would you discuss household expenses?",
+        ) as choose:
+            output = list(selector.process(("synthetic-user", data)))
+        self.assertEqual(len(output), 1)
+        self.assertEqual(output[0]["candidate_count"], 5)
+        self.assertEqual(output[0]["selected_question"]["layer"], 5)
+        self.assertIn("Sweden", choose.call_args.args[1])
+
+    def test_selector_fallback_respects_lower_numeric_priority(self):
+        from dataflow.pipelines.streaming.transforms.next_question import SelectBestQuestionDoFn
+
+        selector = SelectBestQuestionDoFn(project_id="synthetic", location="us-central1")
+        data = {selector.LAYER2_TAG: [[
+            {"layer": 2, "text": "Later?", "priority": 20},
+            {"layer": 2, "text": "First?", "priority": 1},
+        ]]}
+        with patch.object(selector, "_call_llm_selector", return_value=None):
+            output = list(selector.process(("synthetic-user", data)))
+        main = [value for value in output if isinstance(value, dict)]
+        self.assertEqual(main[0]["selected_question"]["text"], "First?")
+
+    def test_layer4_understands_firestore_history_map(self):
+        from dataflow.pipelines.streaming.transforms.next_question import Layer4CandidateDoFn
+
+        layer = Layer4CandidateDoFn(project_id="synthetic")
+        self.assertEqual(layer._get_answered_ids({"a1": {"answer": "yes"}}), {"a1"})
+
+    def test_bounded_beam_group_contract(self):
+        import apache_beam as beam
+        from apache_beam.testing.util import assert_that, equal_to
+
+        candidate = {"layer": 2, "text": "What are your goals?"}
+        history = {"q1": {"answer": "Fictional answer"}}
+        with beam.Pipeline(runner="DirectRunner") as pipeline:
+            grouped = {
+                "questions": pipeline | "Questions" >> beam.Create([("u", [candidate])]),
+                "history": pipeline | "History" >> beam.Create([("u", history)]),
+            } | "GroupByUser" >> beam.CoGroupByKey()
+            normalized = grouped | "Normalize" >> beam.Map(
+                lambda item: (
+                    item[0],
+                    grouped_candidates(item[1]["questions"]),
+                    grouped_history(item[1]["history"]),
+                )
+            )
+            assert_that(
+                normalized,
+                equal_to([("u", [candidate], [{"id": "q1", "answer": "Fictional answer"}])]),
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

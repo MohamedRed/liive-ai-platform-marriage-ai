@@ -67,6 +67,9 @@ jobs:
       - name: Run backend production-readiness tests
         run: python3 -m unittest dataflow.pipelines.streaming.tests.test_backend_production_readiness -v
 
+      - name: Test streaming imports and real Beam data contracts
+        run: python3 -m unittest dataflow.pipelines.streaming.tests.test_streaming_runtime_contracts -v
+
       - name: Run Python Functions unit tests
         run: PYTHONPATH=$PWD/functions-python python3 -m unittest discover -s functions-python/tests -v
 
