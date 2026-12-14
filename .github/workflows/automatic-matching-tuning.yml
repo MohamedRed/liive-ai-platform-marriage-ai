@@ -38,7 +38,10 @@ jobs:
           TUNER_DATASET: ${{ vars.MATCHING_TUNER_DATASET_URI }}
           TUNER_PDF_BUCKET: ${{ vars.MATCHING_TUNER_PDF_BUCKET }}
           TUNER_PDF_PATH: ${{ vars.MATCHING_TUNER_PDF_PATH || 'agent-instructions-1.0.pdf' }}
-          TUNER_MODEL: ${{ vars.MATCHING_TUNER_RERANK_MODEL || 'gpt-4o-mini' }}
+          TUNER_MODEL: ${{ vars.MATCHING_TUNER_RERANK_MODEL || 'gpt-6-luna' }}
+          TUNER_EFFORT: ${{ vars.MATCHING_TUNER_RERANK_EFFORT || 'none' }}
+          TUNER_TEMPERATURE: ${{ vars.MATCHING_TUNER_RERANK_TEMPERATURE || '0.3' }}
+          TUNER_TOKENS: ${{ vars.MATCHING_TUNER_RERANK_MAX_TOKENS || '4096' }}
           TUNER_TOP_K: ${{ vars.MATCHING_TUNER_TOP_K || '20' }}
           TUNER_SHORTLIST: ${{ vars.MATCHING_TUNER_SHORTLIST || '10' }}
           TUNER_PREFERENCE: ${{ vars.MATCHING_TUNER_PREFERENCE_WEIGHT || '1.0' }}
@@ -48,6 +51,8 @@ jobs:
           python -m dataflow.pipelines.streaming.scripts.tune_matching_policy \
             --project "$TUNER_PROJECT" --dataset-uri "$TUNER_DATASET" \
             --pdf-bucket "$TUNER_PDF_BUCKET" --pdf-instructions-path "$TUNER_PDF_PATH" \
-            --adaptive-rerank-model "$TUNER_MODEL" --top-k "$TUNER_TOP_K" \
+            --adaptive-rerank-model "$TUNER_MODEL" --adaptive-rerank-effort "$TUNER_EFFORT" \
+            --adaptive-rerank-temperature "$TUNER_TEMPERATURE" --adaptive-rerank-max-tokens "$TUNER_TOKENS" \
+            --top-k "$TUNER_TOP_K" \
             --rerank-top-n "$TUNER_SHORTLIST" --weight-preference-fulfillment "$TUNER_PREFERENCE" \
             --weight-attribute-similarity "$TUNER_ATTRIBUTE" --max-model-calls "$TUNER_BUDGET"
