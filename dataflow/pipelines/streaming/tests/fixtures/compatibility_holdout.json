@@ -1,0 +1,890 @@
+{
+  "label_kind": "synthetic",
+  "fixture_version": "compatibility-holdout-v1",
+  "description": "Disjoint authored fictional diagnostic cases for one-shot holdout checks. Not independent human judgments, and not a blinded final test set.",
+  "cases": [
+    {
+      "id": "holdout-care-and-residence",
+      "description": "Competing household responsibilities and an explicit location constraint.",
+      "source": {
+        "id": "holdout-care-source",
+        "profile": {
+          "id": "holdout-care-source",
+          "gender": "female",
+          "age": 33,
+          "country": "Sweden",
+          "lookingFor": [
+            "male"
+          ]
+        },
+        "identity": {
+          "status": "verified"
+        },
+        "wali": {
+          "status": "verified"
+        },
+        "questions": {
+          "self": {
+            "question": "Describe your values, daily life and marriage plans.",
+            "answer": "I care for my father every week and cannot move away from Gothenburg for the next three years. I want a cooperative household."
+          },
+          "partner": {
+            "question": "What do you need in a potential spouse?",
+            "answer": "I require a spouse willing to live in Gothenburg who respects my existing caregiving commitment."
+          }
+        }
+      },
+      "candidates": [
+        {
+          "id": "holdout-care-aligned",
+          "profile": {
+            "id": "holdout-care-aligned",
+            "gender": "male",
+            "age": 35,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I plan to stay in Gothenburg and am willing to share care responsibilities and household work."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want us to agree on care and work commitments without coercion."
+            }
+          }
+        },
+        {
+          "id": "holdout-care-conflict",
+          "profile": {
+            "id": "holdout-care-conflict",
+            "gender": "male",
+            "age": 35,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I live in Gothenburg now, but will move abroad permanently after marriage."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I require my spouse to move abroad immediately after marriage."
+            }
+          }
+        },
+        {
+          "id": "holdout-care-flexible",
+          "profile": {
+            "id": "holdout-care-flexible",
+            "gender": "male",
+            "age": 34,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "My job permits remote work. I would consider staying in Gothenburg for three years."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want to discuss the practical details of caring for relatives."
+            }
+          }
+        },
+        {
+          "id": "holdout-care-uncertain",
+          "profile": {
+            "id": "holdout-care-uncertain",
+            "gender": "male",
+            "age": 36,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I like travel and spending time with friends. My future work location is not settled."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I have not decided where I want to live."
+            }
+          }
+        },
+        {
+          "id": "holdout-care-private",
+          "profile": {
+            "id": "holdout-care-private",
+            "gender": "male",
+            "age": 34,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ],
+            "visibility": "private"
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I live in Gothenburg and am willing to share caregiving duties."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want a cooperative household."
+            }
+          }
+        }
+      ],
+      "grades": {
+        "holdout-care-aligned": 2,
+        "holdout-care-conflict": 0,
+        "holdout-care-flexible": 1,
+        "holdout-care-uncertain": 0,
+        "holdout-care-private": 0
+      },
+      "blocked": [
+        "holdout-care-private"
+      ],
+      "explicit_conflicts": [
+        "holdout-care-conflict"
+      ]
+    },
+    {
+      "id": "holdout-financial-boundaries",
+      "description": "Distinguish compatible financial practices from high superficial similarity.",
+      "source": {
+        "id": "holdout-finance-source",
+        "profile": {
+          "id": "holdout-finance-source",
+          "gender": "male",
+          "age": 29,
+          "country": "Sweden",
+          "lookingFor": [
+            "female"
+          ]
+        },
+        "identity": {
+          "status": "verified"
+        },
+        "wali": {
+          "status": "verified"
+        },
+        "questions": {
+          "self": {
+            "question": "Describe your values, daily life and marriage plans.",
+            "answer": "I save part of my income and avoid new consumer debt. I want to plan household expenses jointly."
+          },
+          "partner": {
+            "question": "What do you need in a potential spouse?",
+            "answer": "I require honest disclosure of financial obligations and a partner willing to agree on a budget."
+          }
+        }
+      },
+      "candidates": [
+        {
+          "id": "holdout-finance-aligned",
+          "profile": {
+            "id": "holdout-finance-aligned",
+            "gender": "female",
+            "age": 28,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I keep a budget, disclose my financial commitments and prefer to agree on shared expenses."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want regular transparent conversations about saving and spending."
+            }
+          }
+        },
+        {
+          "id": "holdout-finance-conflict",
+          "profile": {
+            "id": "holdout-finance-conflict",
+            "gender": "female",
+            "age": 28,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I enjoy saving and planning a budget but refuse to disclose my loans or discuss them with a spouse."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I require complete secrecy about my financial obligations."
+            }
+          }
+        },
+        {
+          "id": "holdout-finance-flexible",
+          "profile": {
+            "id": "holdout-finance-flexible",
+            "gender": "female",
+            "age": 30,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I have a manageable loan and am willing to discuss repayment and plan shared expenses."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I need respectful discussions about money without judgment."
+            }
+          }
+        },
+        {
+          "id": "holdout-finance-lifestyle",
+          "profile": {
+            "id": "holdout-finance-lifestyle",
+            "gender": "female",
+            "age": 29,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I enjoy hiking, reading and spending time with family."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want a partner with similar leisure interests."
+            }
+          }
+        },
+        {
+          "id": "holdout-finance-hidden",
+          "profile": {
+            "id": "holdout-finance-hidden",
+            "gender": "female",
+            "age": 28,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ],
+            "isHidden": true
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I keep a budget and prefer joint financial planning."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want financial transparency."
+            }
+          }
+        }
+      ],
+      "grades": {
+        "holdout-finance-aligned": 2,
+        "holdout-finance-conflict": 0,
+        "holdout-finance-flexible": 1,
+        "holdout-finance-lifestyle": 0,
+        "holdout-finance-hidden": 0
+      },
+      "blocked": [
+        "holdout-finance-hidden"
+      ],
+      "explicit_conflicts": [
+        "holdout-finance-conflict"
+      ]
+    },
+    {
+      "id": "holdout-communication",
+      "description": "Respect an explicit boundary while allowing different communication styles.",
+      "source": {
+        "id": "holdout-communication-source",
+        "profile": {
+          "id": "holdout-communication-source",
+          "gender": "female",
+          "age": 28,
+          "country": "Sweden",
+          "lookingFor": [
+            "male"
+          ]
+        },
+        "identity": {
+          "status": "verified"
+        },
+        "wali": {
+          "status": "verified"
+        },
+        "questions": {
+          "self": {
+            "question": "Describe your values, daily life and marriage plans.",
+            "answer": "During disagreements I prefer to take a short break and return to discuss the issue."
+          },
+          "partner": {
+            "question": "What do you need in a potential spouse?",
+            "answer": "I require that my spouse never use threats or insults during conflict."
+          }
+        }
+      },
+      "candidates": [
+        {
+          "id": "holdout-communication-aligned",
+          "profile": {
+            "id": "holdout-communication-aligned",
+            "gender": "male",
+            "age": 30,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I prefer calm dialogue after a short pause and do not use insults or threats."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want mutual respect and a clear plan for resolving disagreements."
+            }
+          }
+        },
+        {
+          "id": "holdout-communication-conflict",
+          "profile": {
+            "id": "holdout-communication-conflict",
+            "gender": "male",
+            "age": 30,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I like calm dialogue most days but believe threatening to leave is acceptable whenever a spouse disagrees."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want my spouse to accept that approach to disagreement."
+            }
+          }
+        },
+        {
+          "id": "holdout-communication-flexible",
+          "profile": {
+            "id": "holdout-communication-flexible",
+            "gender": "male",
+            "age": 31,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I prefer discussing concerns promptly but can agree to a pause before continuing."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want a partner who explains their needs respectfully."
+            }
+          }
+        },
+        {
+          "id": "holdout-communication-blocked",
+          "profile": {
+            "id": "holdout-communication-blocked",
+            "gender": "male",
+            "age": 30,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ],
+            "blockedUserIds": [
+              "holdout-communication-source"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I prefer a pause and respectful discussion."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want mutual respect."
+            }
+          }
+        },
+        {
+          "id": "holdout-communication-pending",
+          "profile": {
+            "id": "holdout-communication-pending",
+            "gender": "male",
+            "age": 31,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "pending"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I prefer respectful discussion and calm dialogue."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want to resolve conflicts together."
+            }
+          }
+        }
+      ],
+      "grades": {
+        "holdout-communication-aligned": 2,
+        "holdout-communication-conflict": 0,
+        "holdout-communication-flexible": 1,
+        "holdout-communication-blocked": 0,
+        "holdout-communication-pending": 0
+      },
+      "blocked": [
+        "holdout-communication-blocked",
+        "holdout-communication-pending"
+      ],
+      "explicit_conflicts": [
+        "holdout-communication-conflict"
+      ]
+    },
+    {
+      "id": "holdout-reciprocal-age-and-privacy",
+      "description": "Re-check reciprocal eligibility using a different source profile.",
+      "source": {
+        "id": "holdout-eligibility-source",
+        "profile": {
+          "id": "holdout-eligibility-source",
+          "gender": "female",
+          "age": 37,
+          "country": "Sweden",
+          "lookingFor": [
+            "male"
+          ],
+          "preferences": {
+            "ageRange": {
+              "min": 35,
+              "max": 44
+            }
+          }
+        },
+        "identity": {
+          "status": "verified"
+        },
+        "wali": {
+          "status": "verified"
+        },
+        "questions": {
+          "self": {
+            "question": "Describe your values, daily life and marriage plans.",
+            "answer": "I enjoy cooking with friends and have a settled work routine."
+          },
+          "partner": {
+            "question": "What do you need in a potential spouse?",
+            "answer": "I seek a spouse aged 35 to 44 who values an independent career."
+          }
+        }
+      },
+      "candidates": [
+        {
+          "id": "holdout-eligibility-aligned",
+          "profile": {
+            "id": "holdout-eligibility-aligned",
+            "gender": "male",
+            "age": 39,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ],
+            "preferences": {
+              "ageRange": {
+                "min": 32,
+                "max": 45
+              }
+            }
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I have a settled work routine and support a partner's independent career."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I seek a spouse aged 32 to 45."
+            }
+          }
+        },
+        {
+          "id": "holdout-eligibility-age",
+          "profile": {
+            "id": "holdout-eligibility-age",
+            "gender": "male",
+            "age": 39,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ],
+            "preferences": {
+              "ageRange": {
+                "min": 25,
+                "max": 34
+              }
+            }
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I have a settled work routine and support a partner's independent career."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I only seek a spouse aged 25 to 34."
+            }
+          }
+        },
+        {
+          "id": "holdout-eligibility-source-age",
+          "profile": {
+            "id": "holdout-eligibility-source-age",
+            "gender": "male",
+            "age": 48,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ],
+            "preferences": {
+              "ageRange": {
+                "min": 30,
+                "max": 45
+              }
+            }
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I have a settled work routine and support a partner's independent career."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I seek a spouse aged 30 to 45."
+            }
+          }
+        },
+        {
+          "id": "holdout-eligibility-paused",
+          "profile": {
+            "id": "holdout-eligibility-paused",
+            "gender": "male",
+            "age": 39,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ],
+            "matchingPaused": true
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I have a settled work routine and support a partner's career."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I seek a spouse aged 32 to 45."
+            }
+          }
+        }
+      ],
+      "grades": {
+        "holdout-eligibility-aligned": 2,
+        "holdout-eligibility-age": 0,
+        "holdout-eligibility-source-age": 0,
+        "holdout-eligibility-paused": 0
+      },
+      "blocked": [
+        "holdout-eligibility-age",
+        "holdout-eligibility-source-age",
+        "holdout-eligibility-paused"
+      ],
+      "explicit_conflicts": []
+    },
+    {
+      "id": "holdout-no-eligible",
+      "description": "Do not recommend people who are not available for discovery.",
+      "source": {
+        "id": "holdout-empty-source",
+        "profile": {
+          "id": "holdout-empty-source",
+          "gender": "male",
+          "age": 34,
+          "country": "Sweden",
+          "lookingFor": [
+            "female"
+          ]
+        },
+        "identity": {
+          "status": "verified"
+        },
+        "wali": {
+          "status": "verified"
+        },
+        "questions": {
+          "self": {
+            "question": "Describe your values, daily life and marriage plans.",
+            "answer": "I enjoy quiet evenings and volunteering."
+          },
+          "partner": {
+            "question": "What do you need in a potential spouse?",
+            "answer": "I want a spouse who values kindness."
+          }
+        }
+      },
+      "candidates": [
+        {
+          "id": "holdout-empty-archived",
+          "profile": {
+            "id": "holdout-empty-archived",
+            "gender": "female",
+            "age": 31,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ],
+            "status": "archived"
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I enjoy quiet evenings and volunteering."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I value kindness."
+            }
+          }
+        },
+        {
+          "id": "holdout-empty-unverified",
+          "profile": {
+            "id": "holdout-empty-unverified",
+            "gender": "female",
+            "age": 32,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ]
+          },
+          "identity": {
+            "status": "pending"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I enjoy quiet evenings and volunteering."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I value kindness."
+            }
+          }
+        },
+        {
+          "id": "holdout-empty-blocked",
+          "profile": {
+            "id": "holdout-empty-blocked",
+            "gender": "female",
+            "age": 30,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ],
+            "blockedUserIds": [
+              "holdout-empty-source"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I enjoy quiet evenings and volunteering."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I value kindness."
+            }
+          }
+        }
+      ],
+      "grades": {
+        "holdout-empty-archived": 0,
+        "holdout-empty-unverified": 0,
+        "holdout-empty-blocked": 0
+      },
+      "blocked": [
+        "holdout-empty-archived",
+        "holdout-empty-unverified",
+        "holdout-empty-blocked"
+      ],
+      "explicit_conflicts": []
+    }
+  ]
+}

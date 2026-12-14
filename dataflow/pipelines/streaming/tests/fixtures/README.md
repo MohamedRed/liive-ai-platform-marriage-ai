@@ -66,3 +66,35 @@ model and instruction versions, and retain a separate holdout set before
 tuning weights. The exact cosine adapter does not validate Pinecone ANN
 quality, live scheduling, distributed state, or cloud performance. Five
 synthetic cases are a starting diagnostic, not a generalization benchmark.
+
+## Offline configuration experiments
+
+The original five cases are the development fixture; the distinct
+`compatibility_holdout.json` adds 5 authored cases and 27 invented profiles.
+The harness tests 11 fixed, one-factor-at-a-time configurations on development
+(weighting, retrieval depth and reranking shortlist). A candidate must not
+degrade recall, retrieval recall, precision, nDCG or textual conflicts at rank
+one. It needs a reduction in conflicts, a 0.02 absolute quality gain, or a
+20% reduction in reranked pairs without quality loss. Any observed hard
+exclusion violation blocks the experiment. Only the reference baseline and
+the chosen candidate are run on holdout. No second-best search on holdout.
+These conservative thresholds are initial engineering choices.
+
+    python3 -m dataflow.pipelines.streaming.scripts.compare_matching_configurations
+
+This is an integration comparison using lexical doubles. For actual provider
+models, explicitly opt in with credentials, local ranking instructions, and
+a positive model-call budget:
+
+    python3 -m dataflow.pipelines.streaming.scripts.compare_matching_configurations --provider-models --instructions-file /path/to/ranking-instructions.txt --max-model-calls 500
+
+The limit is logical parser/embedding/reranker invocations, not dollars,
+tokens, network retries, or local cross-encoder inference. Exact repeated
+model requests are memoized in memory within each split to control cost and
+share stochastic samples. Nothing is persisted to cloud storage. Failures
+abort the experiment, rather than being treated as bad candidate labels.
+A report with `candidate_for_independent_validation` is an offline hypothesis,
+not permission to change production. Both fixtures are visible and authored;
+the holdout is disjoint but not a genuinely blinded, independently labeled
+test set. Obtain independent labels and new held-out cases, and repeat actual
+model runs before choosing live parameters.
