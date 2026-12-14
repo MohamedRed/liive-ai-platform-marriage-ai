@@ -165,6 +165,13 @@ def parse_pipeline_options(argv=None):
     if known_args.adaptive_refresh_live == 'true' and known_args.adaptive_refresh_shadow == 'true':
         parser.error('Shadow-only analysis requires --adaptive_refresh_live=false; live adaptive mode already learns automatically')
 
+    if known_args.adaptive_refresh_live == "true":
+        from .utils.matching_policy import defaults_from_args
+        try:
+            defaults_from_args(known_args)
+        except ValueError as exc:
+            parser.error(str(exc))
+
     # Log if deprecated args are used
     if known_args.profiles_collection_arg:
         logger.warning("Argument --profiles_collection_arg is deprecated. Collection name is now sourced from common/definitions.py (COLLECTIONS['USERS']['USER_INFO']).")

@@ -31,6 +31,7 @@ from .next_question import (
 from .reranking import CrossEncodeDoFn, RerankMatchesDoFn
 from .scoring import calculate_weighted_match_score, calculate_candidate_compatibility_score
 from ..utils.question_helpers import answered_question_ids
+from ..utils.matching_policy import parameters_for_claim
 from ..utils.incremental_refresh import (
     answer_fingerprint, embedding_recipe, previous_answer_entries,
     retrieval_context, query_vector_and_key, QUERY_CACHE_TTL_SECONDS,
@@ -136,7 +137,7 @@ class LiveRefreshWorker:
 
     def __init__(self, args, db):
         self.args = args
-        self.store = RefreshStore(db)
+        self.store = RefreshStore(db, args)
         self.db = db
         self.index = None
         self.stages_initialized = False
@@ -362,6 +363,7 @@ class LiveRefreshWorker:
 
     def retrieve(self, claim, rows, candidates):
         source = claim["source"]
+        parameters = parameters_for_claim(claim, self.args)
         eligible = {
             user: candidate for user, candidate in candidates.items()
             if is_candidate_hard_eligible(source["profile"], candidate["source"]["profile"],
@@ -370,8 +372,8 @@ class LiveRefreshWorker:
         generations = sorted(c["active"]["generationId"] for c in eligible.values())
         context = retrieval_context(
             eligible, index=self.args.pinecone_index, namespace=NAMESPACE,
-            top_k=self.args.top_k, preference_weight=self.args.weight_preference_fulfillment,
-            attribute_weight=self.args.weight_attribute_similarity,
+            top_k=parameters["top_k"], preference_weight=parameters["preference_weight"],
+            attribute_weight=parameters["attribute_weight"],
         )
         claim["retrieval_context"] = context
         claim["query_cache"] = []
@@ -422,7 +424,7 @@ class LiveRefreshWorker:
                 for match_type, query_filter in filters:
                     response = self.index.query(
                         namespace=NAMESPACE, vector=query_vector, filter=query_filter,
-                        top_k=self.args.top_k, include_metadata=True,
+                        top_k=parameters["top_k"], include_metadata=True,
                     )
                     self.queries.inc()
                     for match in response.matches or []:
@@ -435,7 +437,7 @@ class LiveRefreshWorker:
                             continue
                         weight = calculate_weighted_match_score(
                             match.score, match_type,
-                            self.args.weight_preference_fulfillment, self.args.weight_attribute_similarity,
+                            parameters["preference_weight"], parameters["attribute_weight"],
                         )
                         if weight is None or not math.isfinite(weight):
                             raise RuntimeError("Invalid vector evidence score")
@@ -470,7 +472,8 @@ class LiveRefreshWorker:
 
     def rank(self, claim, evidence, candidates):
         source = claim["source"]
-        ordered = sorted(evidence, key=lambda u: (-evidence[u]["score"], u))[:self.args.rerank_top_n]
+        parameters = parameters_for_claim(claim, self.args)
+        ordered = sorted(evidence, key=lambda u: (-evidence[u]["score"], u))[:parameters["rerank_top_n"]]
         if not ordered:
             return []
         source_text = profile_text(source)
@@ -552,6 +555,9 @@ class LiveRefreshWorker:
         # No new vectors are needed for a non-discoverable profile.
         if source["eligible"]:
             self.ensure_models()
+            expected_instructions = claim.get("matching_policy", {}).get("instructions_sha256")
+            if expected_instructions is not None and hashlib.sha256(self.reranker.ai_instructions.encode()).hexdigest() != expected_instructions:
+                raise SupersededRefresh("Ranking instructions do not match the validated policy")
         active, rows = self.current_vectors(claim)
         catalog_revision, candidates = self.store.candidate_snapshot(user)
         self.heartbeat(claim)

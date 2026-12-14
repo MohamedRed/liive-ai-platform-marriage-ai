@@ -93,7 +93,7 @@ class AdaptiveUserRefreshDoFn(beam.DoFn):
 
     def setup(self):
         db = firestore.Client(project=self.args.project)
-        self.store = RefreshStore(db)
+        self.store = RefreshStore(db, self.args)
         self.worker = LiveRefreshWorker(self.args, db)
 
     @staticmethod

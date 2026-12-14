@@ -16,6 +16,7 @@ import time
 from types import SimpleNamespace
 
 from .matching_evaluation import evaluate_case, evaluate_dataset
+from .matching_policy import CROSS_ENCODER_MODEL
 from ..transforms.eligibility import is_profile_matchable, verification_is_verified
 from ..transforms.live_refresh_worker import LiveRefreshWorker, NAMESPACE
 
@@ -154,7 +155,7 @@ def provider_models(instructions, rerank_model):
     parser.client = client
     embedder = GenerateStatementEmbeddingsDoFn("offline-benchmark")
     embedder.client = client
-    model = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    model = CROSS_ENCODER_MODEL
     cross = SimpleNamespace(cross_encoder_model=CrossEncoder(model))
     reranker = RerankMatchesDoFn("offline-benchmark", "", "", "", model_name=rerank_model)
     reranker.openai_client = client
@@ -180,8 +181,8 @@ def source_snapshot(record):
 
 
 def validate_fixture(fixture):
-    if fixture.get("label_kind") != "synthetic" or not fixture.get("fixture_version"):
-        raise ValueError("This runner requires explicitly synthetic fixtures")
+    if fixture.get("label_kind") not in ("synthetic", "reviewed_fictional") or not fixture.get("fixture_version"):
+        raise ValueError("This runner requires explicitly fictional fixtures")
     cases = fixture["cases"]
     if not isinstance(cases, list) or not cases:
         raise ValueError("Expected nonempty case list")
@@ -278,7 +279,7 @@ def run_benchmark(fixture, models, *, k=3, top_k=20, rerank_top_n=10,
             "elapsed_seconds": round(time.perf_counter() - started, 3),
         })
     return {
-        "label_kind": "synthetic", "fixture_version": fixture["fixture_version"],
+        "label_kind": fixture["label_kind"], "fixture_version": fixture["fixture_version"],
         "models": models.model_info, "vector_backend": "in_memory_exact_cosine",
         "configuration": {"k": k, "top_k": top_k, "rerank_top_n": rerank_top_n,
                           "preference_weight": preference_weight, "attribute_weight": attribute_weight},

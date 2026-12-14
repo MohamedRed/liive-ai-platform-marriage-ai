@@ -17,6 +17,7 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 from ..common.definitions import COLLECTIONS
 from .eligibility import is_profile_matchable, verification_is_verified
 from ..utils.incremental_refresh import embedding_recipe, restore_query_cache
+from ..utils.matching_policy import defaults_from_args, runtime_recipe, resolve_policy
 
 QUEUE = "MATCHING_REFRESH_QUEUE"
 ACTIVE = "MATCHING_REFRESH_ACTIVE"
@@ -56,8 +57,10 @@ def owns_attempt(queue, claim, now):
 
 
 class RefreshStore:
-    def __init__(self, db):
+    def __init__(self, db, args=None):
         self.db = db
+        self.matching_defaults = defaults_from_args(args)
+        self.matching_recipe = runtime_recipe(args)
 
     def queue_ref(self, user):
         return self.db.collection(QUEUE).document(user)
@@ -70,6 +73,14 @@ class RefreshStore:
 
     def policy_ref(self):
         return self.db.collection(CONTROL).document("interval")
+
+    def matching_policy_ref(self):
+        return self.db.collection(CONTROL).document("matching_parameters")
+
+    def matching_policy(self, transaction=None, now=None):
+        document = snapshot_data(self.matching_policy_ref().get(transaction=transaction))
+        return resolve_policy(document, int((now or utcnow()).timestamp() * 1_000_000),
+                              defaults=self.matching_defaults, recipe=self.matching_recipe)
 
     def source(self, user, transaction=None):
         names = (
@@ -115,10 +126,12 @@ class RefreshStore:
                 return False
             source = self.source(user, tx)
             catalog = snapshot_data(self.catalog_ref().get(transaction=tx)).get("revision", 0)
+            policy = self.matching_policy(tx)
             if (
                 data.get("completedVersions") == source["versions"]
                 and data.get("completedCatalogRevision") == catalog
                 and data.get("completedEmbeddingRecipe") == embedding_recipe()
+                and data.get("completedMatchingPolicy") == policy["key"]
             ):
                 # Periodic reconciliation stays enrolled without rerunning AI.
                 tx.set(ref, {"nextRecoveryAt": utcnow() + timedelta(seconds=RECONCILE_SECONDS)}, merge=True)
@@ -149,6 +162,7 @@ class RefreshStore:
             claim = {
                 "user": user, "request_id": data["requestId"],
                 "attempt_id": attempt, "source": source,
+                "matching_policy": self.matching_policy(tx, now),
             }
             until = now + timedelta(seconds=LEASE_SECONDS)
             tx.set(ref, {"attemptId": attempt, "leaseUntil": until, "nextRecoveryAt": until}, merge=True)
@@ -317,7 +331,8 @@ class RefreshStore:
         batch.set(ref, {"generationId": generation, "createdAt": firestore.SERVER_TIMESTAMP,
                         "sourceVersions": claim["source"]["versions"],
                         "retrievalContext": claim.get("retrieval_context"),
-                        "queryCache": claim.get("query_cache", [])})
+                        "queryCache": claim.get("query_cache", []),
+                        "matchingPolicyKey": claim.get("matching_policy", {}).get("key")})
         for candidate_id, data in candidates.items():
             batch.set(ref.collection("candidate_scores").document(candidate_id), data)
         batch.commit()
@@ -344,11 +359,19 @@ class RefreshStore:
                 if not source["eligible"] or source["versions"] != expected["versions"] or manifest.get("generationId") != expected["generation_id"]:
                     raise SupersededRefresh("Candidate evidence changed during refresh")
 
+            # Reject work evaluated with a superseded or expired scoring policy.
+            policy = claim["matching_policy"]
+            if self.matching_policy(tx)["key"] != policy["key"]:
+                raise SupersededRefresh("Matching policy changed during refresh")
             # All reads precede writes, including the current match document.
             existing = snapshot_data(match_ref.get(transaction=tx))
             changed = existing.get("matchWriteFingerprint") != match_payload.get("matchWriteFingerprint")
+            policy_fields = {"matchingPolicyKey": policy["key"],
+                             "matchingPolicyRevision": policy["revision"]}
             if changed:
-                tx.set(match_ref, match_payload, merge=True)
+                tx.set(match_ref, {**match_payload, **policy_fields}, merge=True)
+            elif existing.get("matchingPolicyKey") != policy["key"]:
+                tx.set(match_ref, policy_fields, merge=True)
             if suggestion_payload is not None:
                 tx.set(suggestion_ref, suggestion_payload, merge=True)
             tx.set(evidence_pointer, {
@@ -356,6 +379,7 @@ class RefreshStore:
                 "sourceVersions": claim["source"]["versions"],
                 "vectorGenerationId": active["generationId"],
                 "catalogRevision": catalog_revision,
+                **policy_fields,
                 "updatedAt": firestore.SERVER_TIMESTAMP,
             })
             tx.set(queue_ref, {
@@ -363,6 +387,7 @@ class RefreshStore:
                 "completedVersions": claim["source"]["versions"],
                 "completedCatalogRevision": catalog_revision,
                 "completedEmbeddingRecipe": embedding_recipe(),
+                "completedMatchingPolicy": policy["key"],
                 "nextRecoveryAt": utcnow() + timedelta(seconds=RECONCILE_SECONDS),
                 "updatedAt": firestore.SERVER_TIMESTAMP,
             }, merge=True)
