@@ -27,6 +27,7 @@ except ImportError:
 # Assuming common defines MetricNames, COLLECTIONS
 # Might need access_secret from utils if API keys handled that way
 from .common import MetricNames, FetchUserHistoryDoFn
+from .refresh_write import REFRESH_WINDOW_FIELD, commit_refresh_document
 from ..common.definitions import COLLECTIONS # Import the central definition
 from ..utils import access_secret # If API key fetched via secret manager
 from ..utils.firestore_helpers import get_all_user_qas, get_match_qas, get_qas_by_tag # Added get_qas_by_tag
@@ -837,11 +838,9 @@ class SelectBestQuestionDoFn(beam.DoFn):
                 'element': element,
                 'trace': traceback.format_exc(),
             })
-            yield {
-                'user_id': user_id,
-                'selected_question': None,
-                'candidate_count': 0
-            }
+            # An exception is not a successful empty selection. Preserve the
+            # existing suggestion until a valid refresh completes.
+            return
 
 
 class UpdateNextQuestionDoFn(beam.DoFn):
@@ -880,6 +879,11 @@ class UpdateNextQuestionDoFn(beam.DoFn):
         user_id = element.get('user_id')
         selected_question = element.get('selected_question') # This can be None now
         candidate_count = element.get('candidate_count') # Get the count
+        refresh_window = element.get(REFRESH_WINDOW_FIELD)
+        if not user_id:
+            Metrics.counter(self.__class__.__name__, MetricNames.MISSING_USER_ID).inc()
+            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': 'Missing user_id for next-question refresh'})
+            return
 
         # Handle case where no question was selected (e.g., no candidates)
         if selected_question is None:
@@ -889,7 +893,7 @@ class UpdateNextQuestionDoFn(beam.DoFn):
                 self.logger.info(f"No question selected for user {user_id} (candidate count: {candidate_count}). Clearing suggestion.")
                 suggestion_ref = self.db.collection(self.suggestions_collection_name).document(user_id)
                 # Update with minimal fields or delete?
-                suggestion_ref.set({
+                committed = commit_refresh_document(self.db, suggestion_ref, {
                     'userId': user_id,
                     'suggestionCompletionState': 'no_candidates_found', # Example state
                     'lastActivity': firestore.SERVER_TIMESTAMP,
@@ -904,8 +908,11 @@ class UpdateNextQuestionDoFn(beam.DoFn):
                     'nextSuggestionSource': None,
                     'nextSuggestedQuestionFramework': None,
                     'nextSuggestedQuestionClarificationTag': None
-                }, merge=True)
-                Metrics.counter(self.__class__.__name__, 'suggestions_cleared').inc()
+                }, refresh_window)
+                if committed:
+                    Metrics.counter(self.__class__.__name__, 'suggestions_cleared').inc()
+                else:
+                    Metrics.counter(self.__class__.__name__, 'stale_suggestions_skipped').inc()
             except Exception as e:
                 Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
                 self.logger.error(f"Clearing next-question suggestion failed ({user_id}): {str(e)}", exc_info=True)
@@ -974,8 +981,11 @@ class UpdateNextQuestionDoFn(beam.DoFn):
             update_data = {k: v for k, v in update_data.items() if v is not None}
 
             self.logger.info(f"Updating suggestion for user {user_id}: ID={question_id}, Layer={layer}, Source={suggestion_source_detail}, Count={candidate_count}, Text={update_data.get('nextSuggestedQuestionText')[:50]}...")
-            suggestion_ref.set(update_data, merge=True)
-            Metrics.counter(self.__class__.__name__, 'suggestions_updated').inc()
+            committed = commit_refresh_document(self.db, suggestion_ref, update_data, refresh_window)
+            if committed:
+                Metrics.counter(self.__class__.__name__, 'suggestions_updated').inc()
+            else:
+                Metrics.counter(self.__class__.__name__, 'stale_suggestions_skipped').inc()
 
         except Exception as e:
             # Restore error handling

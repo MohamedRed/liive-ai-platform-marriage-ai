@@ -256,5 +256,64 @@ class ActiveStreamingContractTests(unittest.TestCase):
                 self.assertEqual(outputs[0].tag, transform.OUTPUT_ERROR_TAG)
 
 
+    def test_refresh_guard_rejects_older_same_and_unversioned_writes(self):
+        from dataflow.pipelines.streaming.transforms.refresh_write import (
+            REFRESH_WINDOW_FIELD, is_newer_refresh,
+        )
+
+        existing = {REFRESH_WINDOW_FIELD: 30_000_000}
+        for version in (None, True, "45000000", 0, 15_000_000, 30_000_000):
+            with self.subTest(version=version):
+                self.assertFalse(is_newer_refresh(existing, version))
+        self.assertTrue(is_newer_refresh(existing, 45_000_000))
+        self.assertTrue(is_newer_refresh({}, None))
+        self.assertTrue(is_newer_refresh({}, 15_000_000))
+
+    def test_refresh_transaction_advances_unchanged_matches_without_side_effects(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from google.cloud import firestore
+        from dataflow.pipelines.streaming.transforms.refresh_write import (
+            REFRESH_WINDOW_FIELD, commit_refresh_document,
+        )
+
+        state = {REFRESH_WINDOW_FIELD: 30, "matchWriteFingerprint": "same"}
+        doc_ref, db, transaction = MagicMock(), MagicMock(), MagicMock()
+        db.transaction.return_value = transaction
+        doc_ref.get.side_effect = lambda **kwargs: SimpleNamespace(
+            exists=True, to_dict=lambda: dict(state),
+        )
+        transaction.set.side_effect = lambda ref, data, **kwargs: state.update(data)
+        with patch.object(firestore, "transactional", lambda fn: fn):
+            unchanged = commit_refresh_document(
+                db, doc_ref, {"matchWriteFingerprint": "same"}, 45,
+                fingerprint_field="matchWriteFingerprint",
+            )
+            stale = commit_refresh_document(db, doc_ref, {"matches": ["old"]}, 40)
+            fresh = commit_refresh_document(db, doc_ref, {"matches": ["new"]}, 60)
+        self.assertFalse(unchanged)
+        self.assertFalse(stale)
+        self.assertTrue(fresh)
+        self.assertEqual(state[REFRESH_WINDOW_FIELD], 60)
+        self.assertEqual(state["matches"], ["new"])
+        doc_ref.get.assert_called_with(transaction=transaction)
+        self.assertEqual(transaction.set.call_count, 2)
+
+    def test_refresh_stamp_uses_window_end(self):
+        import apache_beam as beam
+        from apache_beam.testing.util import assert_that, equal_to
+        from apache_beam.transforms.window import FixedWindows, TimestampedValue
+        from dataflow.pipelines.streaming.transforms.refresh_metrics import StampRefreshWindowDoFn
+
+        with beam.Pipeline(runner="DirectRunner") as pipeline:
+            stamped = (
+                pipeline
+                | beam.Create([TimestampedValue({"user_id": "u"}, 5)])
+                | beam.WindowInto(FixedWindows(15))
+                | beam.ParDo(StampRefreshWindowDoFn())
+            )
+            assert_that(stamped, equal_to([{"user_id": "u", "refreshWindowEndMicros": 15_000_000}]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -87,6 +87,7 @@ from .transforms.lying_score_input import FormatForLyingScore
 from .transforms.scoreboard_update_input import ExtractTriggeringUserIdAfterScoreboardUpdate
 from .transforms.match_side_effect_input import FilterNonEmptyMatchesForSideEffects
 from .transforms.next_question_input import FormatInputForLayer3, KeyLayer2Candidates
+from .transforms.refresh_metrics import ObserveRefreshDoFn, StampRefreshWindowDoFn
 # Import utility functions if needed
 # from .utils import access_secret
 
@@ -228,6 +229,7 @@ def run_streaming_pipeline(argv=None, *, build_only=False):
         # No late panes: late-event reconciliation is required before deployment.
         parsed_event_data = (
             parsed_event_data
+            | "ObserveIncomingAnswers" >> beam.ParDo(ObserveRefreshDoFn("incoming_answers"))
             | "AssignMatchingRefreshWindows" >> beam.WindowInto(
                 FixedWindows(known_args.matching_window_seconds), allowed_lateness=0
             )
@@ -260,6 +262,7 @@ def run_streaming_pipeline(argv=None, *, build_only=False):
             processed_profile_data
             | "KeyHistoryRefreshUsers" >> beam.Map(lambda event: event["user_id"]).with_output_types(str)
             | "DistinctHistoryRefreshUsers" >> beam.Distinct()
+            | "ObserveHistoryRefreshes" >> beam.ParDo(ObserveRefreshDoFn("history_refreshes"))
             | "HistoryRefreshRequest" >> beam.Map(lambda user_id: {"user_id": user_id})
         )
         user_history_results = (
@@ -598,6 +601,10 @@ def run_streaming_pipeline(argv=None, *, build_only=False):
         )
         prepared_for_llm_rerank_results.error | "DLQ_FormatForLLMRerankErrors" >> dlq_sink("FormatForLLMRerankErrors")
         prepared_for_llm_rerank = prepared_for_llm_rerank_results.main
+        prepared_for_llm_rerank = (
+            prepared_for_llm_rerank
+            | "ObserveRerankRequests" >> beam.ParDo(ObserveRefreshDoFn("rerank_requests"))
+        )
 
         prepared_for_llm_rerank | "DebugLogPreparedForLLMRerank" >> beam.ParDo(DebugLogDoFn("PreparedForLLMRerank"))
 
@@ -642,6 +649,10 @@ def run_streaming_pipeline(argv=None, *, build_only=False):
         )
         match_percentage_results.error | "DLQ_MatchPercentageErrors" >> dlq_sink("MatchPercentageErrors")
         matches_with_percentage = match_percentage_results.main
+        matches_with_percentage = (
+            matches_with_percentage
+            | "StampMatchRefreshWindow" >> beam.ParDo(StampRefreshWindowDoFn())
+        )
         # CoGroupByKey expects (key, value) elements. Keep the unkeyed
         # dictionaries for the existing Firestore write and side-effect path.
         keyed_reranking_results = (
@@ -703,7 +714,9 @@ def run_streaming_pipeline(argv=None, *, build_only=False):
         selection_errors_final | "DLQ_SelectionErrorsFinalPass" >> dlq_sink("SelectionErrorsFinalPass") # Changed DLQ label
 
         _, update_next_q_errors = ( # This uses the final selected question
-             selected_next_question_final 
+             selected_next_question_final
+            | "StampQuestionRefreshWindow" >> beam.ParDo(StampRefreshWindowDoFn())
+            | "ObserveQuestionRefreshes" >> beam.ParDo(ObserveRefreshDoFn("question_refreshes"))
             | "UpdateNextQuestionSuggestion" >> beam.ParDo(UpdateNextQuestionDoFn(
                 project_id=known_args.project
             )).with_outputs(UpdateNextQuestionDoFn.OUTPUT_ERROR_TAG, main='main')
@@ -725,6 +738,10 @@ def run_streaming_pipeline(argv=None, *, build_only=False):
         write_match_errors = write_match_results.error
         write_match_errors | "DLQ_WriteMatchErrors" >> dlq_sink("WriteMatchErrors")
         successful_match_writes = write_match_results.main
+        successful_match_writes = (
+            successful_match_writes
+            | "ObserveCommittedMatches" >> beam.ParDo(ObserveRefreshDoFn("committed_matches"))
+        )
 
         side_effect_filter_results = (
             successful_match_writes
