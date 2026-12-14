@@ -105,6 +105,15 @@
       "isOptional": true
     },
     {
+      "name": "adaptive_refresh_shadow",
+      "label": "Adaptive Refresh Shadow Mode",
+      "helpText": "Evaluate alternative intervals without changing scheduling (true/false; default false).",
+      "regexes": [
+        "^(true|false)$"
+      ],
+      "isOptional": true
+    },
+    {
       "name": "top_k",
       "label": "Top K Vector Candidates",
       "helpText": "Number of nearest-neighbor candidates queried from Pinecone per statement.",

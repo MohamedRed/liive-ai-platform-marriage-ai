@@ -88,6 +88,7 @@ from .transforms.scoreboard_update_input import ExtractTriggeringUserIdAfterScor
 from .transforms.match_side_effect_input import FilterNonEmptyMatchesForSideEffects
 from .transforms.next_question_input import FormatInputForLayer3, KeyLayer2Candidates
 from .transforms.refresh_metrics import ObserveRefreshDoFn, StampRefreshWindowDoFn
+from .transforms.adaptive_refresh import AnalyzeRefreshTiming
 # Import utility functions if needed
 # from .utils import access_secret
 
@@ -124,6 +125,8 @@ def parse_pipeline_options(argv=None):
     parser.add_argument('--top_k', type=int, default=20, help='Number of nearest neighbors to query from Pinecone (per statement)')
     parser.add_argument('--matching_window_seconds', type=int, default=15,
                         help='Event-time user refresh window (seconds); pilot default 15')
+    parser.add_argument('--adaptive_refresh_shadow', choices=('true', 'false'), default='false',
+                        help='Evaluate alternative refresh intervals without changing live scheduling')
 
     # Scoreboard Weights (New)
     parser.add_argument('--weight_preference_fulfillment', type=float, default=1.0, help='Weight for AP/PA matches in scoreboard')
@@ -255,6 +258,10 @@ def run_streaming_pipeline(argv=None, *, build_only=False):
         # If not, we need to fetch them separately for summarization.
 
         processed_profile_data | "DebugLogProcessedProfile" >> beam.ParDo(DebugLogDoFn("ProcessedProfileData"))
+        if known_args.adaptive_refresh_shadow == "true":
+            # Observe the same verified events without invoking extra AI calls or
+            # allowing a recommendation to mutate the live matching schedule.
+            processed_profile_data | "AdaptiveRefreshShadow" >> AnalyzeRefreshTiming()
 
         # Read a single current Q&A snapshot per verified user/window. This
         # avoids arbitrary selection among snapshots from simultaneous answers.

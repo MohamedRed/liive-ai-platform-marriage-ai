@@ -276,6 +276,45 @@ launching a runner or setting up live service clients. The bounded DirectRunner
 tests exercise grouping with fictional inputs. Neither constitutes an
 end-to-end cloud execution test.
 
+### Adaptive refresh learning (shadow mode)
+
+Set `ADAPTIVE_REFRESH_SHADOW=true` in staging configuration (or
+`--adaptive_refresh_shadow=true` when building the pipeline). The default
+is off. This does not modify the active `MATCHING_WINDOW_SECONDS` setting.
+
+The shadow branch observes verified answer-event timestamps, replays six
+aligned fixed-window intervals (2, 5, 10, 15, 30 and 60 seconds), and uses
+bounded bit masks to estimate occupied refresh windows, average queue delay,
+and worst queue delay per user/minute. User keys are removed before aggregation.
+Every 15 minutes with data, a shared stateful learner combines up to 24 hours
+of unique aggregate reports and emits a recommendation in
+`matching_interval_shadow` structured logs and Beam metrics. No answer content,
+user IDs, demographic traits, or model prompts appear in these reports.
+This analysis adds aggregation/shuffle work, but no additional model calls.
+
+Defaults: retain the 15-second reference until 100 observed events; minimize
+estimated wait + 15 seconds-equivalent per occupied refresh window; exclude
+arms whose observed maximum queue wait exceeds 30 seconds; require at least
+5% estimated improvement before recommending another interval. These are
+initial proxy assumptions, not measured API costs, guaranteed end-to-end
+latency, or a validated pilot objective. The 60-second arm remains visible as
+a comparison. The learner does not automatically redeploy or change windows.
+
+The `matching_refresh` metrics separately track ingress, history refreshes,
+rerank requests, question refresh attempts, successful changed match writes,
+and timestamp age in milliseconds at those stages. After grouping the
+timestamp is window-derived; it is not an individual answer-to-display timer.
+Actual inference cost, completion latency, error rates, late events, and user
+engagement must be measured in staging before a guarded live experiment.
+
+Final match and next-question document writes now compare the refresh-window
+closing token inside a Firestore transaction. Older or repeated windows are
+rejected; unchanged match fingerprints advance the token without issuing
+duplicate downstream actions. This protects final document ordering, not the
+upstream Pinecone delete/upsert and scoreboard edit races or exactly-once
+delivery of Cloud Tasks. Late-event reconciliation and failure replay remain
+deployment blockers. Do not run live adaptive timers until those are addressed.
+
 ### DLQ persistence contract
 
 Tagged streaming error branches are wired to `WriteToDLQFn`, which writes a

@@ -198,6 +198,10 @@ class ActiveStreamingContractTests(unittest.TestCase):
         self.assertIn("AssignMatchingRefreshWindows", labels)
         self.assertIn("CombineAllInputsForFinalSelection", labels)
         self.assertNotIn("SelectBestNextQuestionFirstPass", labels)
+        self.assertNotIn("AdaptiveRefreshShadow", labels)
+        shadow_graph = run_streaming_pipeline(args + ["--adaptive_refresh_shadow=true"], build_only=True).to_runner_api()
+        shadow_labels = {transform.unique_name for transform in shadow_graph.components.transforms.values()}
+        self.assertIn("AdaptiveRefreshShadow", shadow_labels)
 
     def test_refresh_windows_coalesce_users_without_mixing_windows(self):
         import apache_beam as beam
@@ -313,6 +317,84 @@ class ActiveStreamingContractTests(unittest.TestCase):
                 | beam.ParDo(StampRefreshWindowDoFn())
             )
             assert_that(stamped, equal_to([{"user_id": "u", "refreshWindowEndMicros": 15_000_000}]))
+
+
+    def test_shadow_replay_combines_occupancy_without_double_counting(self):
+        from dataflow.pipelines.streaming.utils.refresh_policy import (
+            empty_minute, add_minute_event, merge_minutes, finish_minute,
+        )
+        a, b = empty_minute(), empty_minute()
+        add_minute_event(a, 1_000_000)
+        add_minute_event(b, 3_000_000)
+        add_minute_event(b, 16_000_000)
+        report = finish_minute(merge_minutes([a, b]))
+        self.assertEqual(report["events"], 3)
+        self.assertEqual(report["arms"][15], {
+            "refreshes": 2, "wait_us": 40_000_000, "max_wait_us": 14_000_000,
+        })
+
+    def test_shadow_learner_uses_baseline_then_learns_from_more_samples(self):
+        from dataflow.pipelines.streaming.utils.refresh_policy import (
+            empty_minute, add_minute_event, finish_minute, merge_reports, recommend_interval,
+        )
+        observation = finish_minute(add_minute_event(empty_minute(), 1_000_000))
+        early = recommend_interval(merge_reports([observation] * 99))
+        learned = recommend_interval(merge_reports([observation] * 100))
+        self.assertEqual(early["recommended_interval_seconds"], 15)
+        self.assertEqual(early["reason"], "insufficient_samples")
+        self.assertEqual(learned["recommended_interval_seconds"], 2)
+        self.assertEqual(learned["sample_count"], 100)
+        self.assertFalse(learned["arms"][60]["eligible"])
+
+    def test_shadow_recommendation_balances_refresh_cost_against_wait(self):
+        from dataflow.pipelines.streaming.utils.refresh_policy import (
+            empty_minute, add_minute_event, finish_minute, merge_reports, recommend_interval,
+        )
+        minute = empty_minute()
+        for second in (1, 3, 5, 7, 9, 11, 13):
+            add_minute_event(minute, second * 1_000_000)
+        report = merge_reports([finish_minute(minute)] * 20)
+        cheap = recommend_interval(report, refresh_penalty_seconds=0)
+        costly = recommend_interval(report, refresh_penalty_seconds=100)
+        self.assertEqual(cheap["recommended_interval_seconds"], 2)
+        self.assertGreater(costly["recommended_interval_seconds"], 2)
+        self.assertLessEqual(costly["arms"][costly["recommended_interval_seconds"]]["max_queue_wait_seconds"], 30)
+
+    def test_shadow_history_deduplicates_reports_and_expires_old_data(self):
+        from dataflow.pipelines.streaming.utils.refresh_policy import (
+            add_report, empty_report, HISTORY_SECONDS, MICROS,
+        )
+        end = 900 * MICROS
+        report = empty_report()
+        history, changed = add_report({}, end, report)
+        self.assertTrue(changed)
+        history, changed = add_report(history, end, report)
+        self.assertFalse(changed)
+        later = end + HISTORY_SECONDS * MICROS
+        history, changed = add_report(history, later, report)
+        self.assertTrue(changed)
+        self.assertEqual(set(history), {later})
+        _, changed = add_report(history, end, report)
+        self.assertFalse(changed)
+
+    def test_shadow_pipeline_uses_only_aggregate_timing_and_keeps_baseline(self):
+        import apache_beam as beam
+        from apache_beam.testing.util import assert_that, equal_to
+        from apache_beam.transforms.window import TimestampedValue
+        from dataflow.pipelines.streaming.transforms.adaptive_refresh import AnalyzeRefreshTiming
+
+        with beam.Pipeline(runner="DirectRunner") as pipeline:
+            decisions = (
+                pipeline
+                | beam.Create([
+                    TimestampedValue({"user_id": "fictional-a", "answer": "private"}, 1),
+                    TimestampedValue({"user_id": "fictional-a", "answer": "private"}, 3),
+                    TimestampedValue({"user_id": "fictional-b", "answer": "private"}, 16),
+                ])
+                | AnalyzeRefreshTiming()
+                | beam.Map(lambda d: (d["sample_count"], d["recommended_interval_seconds"], d["mode"]))
+            )
+            assert_that(decisions, equal_to([(3, 15, "shadow")]))
 
 
 if __name__ == "__main__":

@@ -50,6 +50,11 @@ if [[ ! "${MATCHING_WINDOW_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
     echo "MATCHING_WINDOW_SECONDS must be a positive integer." >&2
     exit 2
 fi
+ADAPTIVE_REFRESH_SHADOW="${ADAPTIVE_REFRESH_SHADOW:-false}"
+if [[ "${ADAPTIVE_REFRESH_SHADOW}" != "true" && "${ADAPTIVE_REFRESH_SHADOW}" != "false" ]]; then
+    echo "ADAPTIVE_REFRESH_SHADOW must be true or false." >&2
+    exit 2
+fi
 STREAMING_METADATA="${STREAMING_METADATA:-template_spec.json}"
 TEMPLATE_BUCKET_PATH="gs://${BUCKET_NAME}/dataflow/streaming"
 IMAGE_PATH="${REGION}-docker.pkg.dev/${PROJECT_ID}/${ARTIFACT_REPO}/${IMAGE_NAME_STREAMING}:${IMAGE_TAG}"
@@ -181,6 +186,7 @@ gcloud dataflow flex-template run "streaming-job-$(date +%Y%m%d-%H%M%S)" \
     --parameters pinecone_region="${PINECONE_REGION}" \
     --parameters top_k="${TOP_K}" \
     --parameters matching_window_seconds="${MATCHING_WINDOW_SECONDS}" \
+    --parameters adaptive_refresh_shadow="${ADAPTIVE_REFRESH_SHADOW}" \
     --parameters pdf_bucket="${PDF_BUCKET}" \
     --parameters pdf_instructions_path="${PDF_INSTRUCTIONS_PATH}" \
     --parameters tasks_location="${TASKS_LOCATION}" \
