@@ -19,3 +19,50 @@ until meaningful baselines and release thresholds are established. Recall and
 nDCG exclude cases with no positive labels and report their denominators.
 Precision uses k as its denominator, penalizing short lists. These metrics
 measure agreement with labels, not probability of marriage success.
+
+## Production-stage compatibility benchmark
+
+`compatibility_benchmark.json` contains 24 invented profiles, five isolated
+candidate pools, and 19 directional source/candidate judgments, including
+11 hard exclusions. These are diagnostic expectations authored for this
+fixture, not independently reviewed compatibility labels or observed outcomes.
+
+The runner uses the production worker's `build_vectors`, `retrieve`, and
+`rank` methods. Its storage adapter is an isolated in-memory exact cosine
+index, not Pinecone. It compares scoreboard-only ordering with final
+reranking on the same shortlist, reports retrieval and ranking metrics,
+counts explicit textual conflicts at rank one, and records statement-vector,
+query, reranked-pair, and timing diagnostics. It never feeds expected grades
+to a model. Both retrieval and final hard-exclusion violations fail the run.
+
+### Credential-free regression (default)
+
+From the repository root, with the streaming Python dependencies installed:
+
+    python3 -m dataflow.pipelines.streaming.scripts.run_compatibility_benchmark
+
+The default parser, embeddings, cross-encoder, and reranker are deterministic
+lexical test doubles. The result tests the integration contract; it is not a
+measurement of AI compatibility intelligence. This mode runs in CI.
+
+### Optional actual model experiment
+
+After configuring OPENAI_API_KEY locally, explicitly opt in to provider calls
+and provide a local UTF-8 text copy of the production ranking instructions:
+
+    python3 -m dataflow.pipelines.streaming.scripts.run_compatibility_benchmark --provider-models --instructions-file /path/to/ranking-instructions.txt
+
+This mode invokes the configured production parsing and embedding methods,
+loads the production cross-encoder locally, and uses the selected JSON-capable
+reranking model (default gpt-4o-mini). It incurs API costs and may download
+model weights. The only profile content sent is the bundled fictional
+fixture. Keep credentials and real user content out of the repository.
+The instructions hash and model identifiers are included in the report.
+This mode requires working model/provider access and is not run in CI.
+
+Flags --k, --top-k, --rerank-top-n, --preference-weight, --attribute-weight,
+and --rerank-model allow controlled experiments. Compare like-for-like fixture,
+model and instruction versions, and retain a separate holdout set before
+tuning weights. The exact cosine adapter does not validate Pinecone ANN
+quality, live scheduling, distributed state, or cloud performance. Five
+synthetic cases are a starting diagnostic, not a generalization benchmark.
