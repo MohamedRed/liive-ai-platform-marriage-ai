@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from .incremental_refresh import digest
 from .matching_experiments import (
-    ModelCallBudget, memoized_models, summarize, nonregressing, meaningful_gain,
+    ModelCallBudget, memoized_models, summarize, nonregressing, meaningful_gain, quality_gain,
     validate_splits, RerankingExperimentError,
 )
 from .compatibility_benchmark import run_benchmark
@@ -117,16 +117,18 @@ def total_estimated_cost(row):
 
 
 def measured_gain(candidate, reference):
-    if meaningful_gain(candidate, reference):
-        return True
     # Switching vector spaces requires rebuilding the active catalogue. A
     # resource-only win for that arm needs a meaningful embedding saving and
     # must also reduce the combined measured embedding and reranking cost.
     settings, baseline = candidate.get("configuration", {}), reference.get("configuration", {})
     if settings.get("embedding_model") != baseline.get("embedding_model"):
+        if quality_gain(candidate, reference):
+            return True
         return (total_estimated_cost(candidate) < total_estimated_cost(reference)
                 and candidate["embedding_estimated_usd"]
                 <= reference["embedding_estimated_usd"] * (1 - MIN_RESOURCE_SAVING))
+    if meaningful_gain(candidate, reference):
+        return True
     for key in ("rerank_estimated_usd", "rerank_request_seconds"):
         old, new = reference.get(key), candidate.get(key)
         if old is not None and new is not None and old > 0 and new <= old * (1 - MIN_RESOURCE_SAVING):

@@ -173,15 +173,16 @@ def nonregressing(candidate, baseline):
     )
 
 
+def quality_gain(candidate, baseline):
+    return (candidate["conflicts_at_1"] < baseline["conflicts_at_1"]
+            or any(candidate[key] - baseline[key] >= MIN_QUALITY_GAIN - EPSILON
+                   for key in ("ndcg", "recall", "retrieval_recall")))
+
+
 def meaningful_gain(candidate, baseline):
     fewer_pairs = baseline["reranked_pairs"] - candidate["reranked_pairs"]
-    return (
-        candidate["conflicts_at_1"] < baseline["conflicts_at_1"]
-        or any(candidate[key] - baseline[key] >= MIN_QUALITY_GAIN - EPSILON
-               for key in ("ndcg", "recall", "retrieval_recall"))
-        or (baseline["reranked_pairs"] > 0
-            and fewer_pairs / baseline["reranked_pairs"] >= MIN_PAIR_SAVING)
-    )
+    return (quality_gain(candidate, baseline) or (baseline["reranked_pairs"] > 0
+            and fewer_pairs / baseline["reranked_pairs"] >= MIN_PAIR_SAVING))
 
 
 def select_candidate(results):

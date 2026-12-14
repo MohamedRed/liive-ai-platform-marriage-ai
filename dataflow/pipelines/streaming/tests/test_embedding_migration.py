@@ -7,7 +7,7 @@ from google.cloud import firestore
 
 from ..scripts.compare_matching_configurations import FIXTURE, HOLDOUT
 from ..transforms.live_refresh_store import RefreshStore, SupersededRefresh
-from ..utils.automatic_matching_tuner import evaluate_neighbours
+from ..utils.automatic_matching_tuner import evaluate_neighbours, measured_gain
 from ..utils.compatibility_benchmark import smoke_models, run_benchmark, lexical_vector
 from ..utils.incremental_refresh import embedding_recipe
 from ..utils.matching_policy import BASELINE
@@ -63,6 +63,15 @@ class EmbeddingMigrationTests(unittest.TestCase):
         calls = models.reranker._get_compatibility_score_and_questions.call_args_list
         self.assertGreater(len(calls), 0)
         self.assertTrue(all(text.count("Q: ") == 2 for call in calls for text in call.args[:2]))
+
+    def test_fewer_rerank_calls_alone_cannot_trigger_an_index_rebuild(self):
+        old = {"configuration": {"embedding_model": LARGE}, "conflicts_at_1": 0,
+               "ndcg": 1.0, "recall": 1.0, "retrieval_recall": 1.0, "reranked_pairs": 10,
+               "embedding_estimated_usd": 1.0, "rerank_estimated_usd": 2.0}
+        candidate = {**old, "configuration": {"embedding_model": SMALL}, "reranked_pairs": 6}
+        self.assertFalse(measured_gain(candidate, old))
+        self.assertFalse(measured_gain({**candidate, "embedding_estimated_usd": 0.5, "rerank_estimated_usd": 3.0}, old))
+        self.assertTrue(measured_gain({**candidate, "embedding_estimated_usd": 0.5}, old))
 
     def test_measured_embedding_saving_must_repeat_on_holdout(self):
         development, holdout = [json.loads(path.read_text()) for path in (FIXTURE, HOLDOUT)]
