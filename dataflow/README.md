@@ -376,6 +376,22 @@ data and follow the profile retention/deletion policy. Added counters:
 answer_cache_hits, answer_cache_misses, statement_embedding_calls,
 answer_cache_fetch_errors. Maximum 2,048 nonempty answer records per refresh.
 
+**Incremental evidence retrieval.** Successful published evidence also
+records a short-lived query cache. A statement can reuse prior results only
+when its float32 embedding, question and statement position, search filters,
+scoring parameters and the entire eligible candidate generation set agree.
+A new/removed/edited candidate or changed search configuration invalidates
+the corresponding context. Cached hits are checked against current candidate
+vector IDs and remapped to the new source vector ID. Empty successful
+searches are explicit cache entries; missing evidence is not an empty hit.
+The original query timestamp is preserved and expires after five minutes.
+This is bounded reuse of approximate retrieval, not a guarantee that an ANN
+search would return identical results at all times. Existing publication
+fences still apply; cache read errors trigger fresh queries. Bump
+QUERY_PIPELINE_REVISION when modifying search/weighting semantics.
+Counters: query_cache_hits, query_cache_misses, query_cache_read_errors.
+Ranking still runs on current profiles after retrieval.
+
 **Automatic policy.** A shared learner uses verified answer arrival timings
 (not recovery messages) and automatically writes the latest report to
 `MATCHING_REFRESH_CONTROL/interval`. New batches read that policy: 2, 5, 10,

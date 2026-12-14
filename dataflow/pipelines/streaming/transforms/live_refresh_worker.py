@@ -31,7 +31,10 @@ from .next_question import (
 from .reranking import CrossEncodeDoFn, RerankMatchesDoFn
 from .scoring import calculate_weighted_match_score, calculate_candidate_compatibility_score
 from ..utils.question_helpers import answered_question_ids
-from ..utils.incremental_refresh import answer_fingerprint, embedding_recipe, previous_answer_entries
+from ..utils.incremental_refresh import (
+    answer_fingerprint, embedding_recipe, previous_answer_entries,
+    retrieval_context, query_vector_and_key, QUERY_CACHE_TTL_SECONDS,
+)
 
 logger = logging.getLogger(__name__)
 NAMESPACE = "adaptive-marriage-v1"
@@ -146,6 +149,9 @@ class LiveRefreshWorker:
         self.embedding_calls = Metrics.counter("adaptive_refresh_live", "statement_embedding_calls")
         self.answer_cache_fetch_errors = Metrics.counter("adaptive_refresh_live", "answer_cache_fetch_errors")
         self.queries = Metrics.counter("adaptive_refresh_live", "vector_queries")
+        self.query_cache_hits = Metrics.counter("adaptive_refresh_live", "query_cache_hits")
+        self.query_cache_misses = Metrics.counter("adaptive_refresh_live", "query_cache_misses")
+        self.query_cache_read_errors = Metrics.counter("adaptive_refresh_live", "query_cache_read_errors")
         self.orphan_cleanup_errors = Metrics.counter("adaptive_refresh_live", "retired_vector_cleanup_errors")
 
     def ensure_index(self):
@@ -361,46 +367,97 @@ class LiveRefreshWorker:
             if is_candidate_hard_eligible(source["profile"], candidate["source"]["profile"],
                                           candidate["source"]["identity"], candidate["source"]["wali"])
         }
-        generations = [c["active"]["generationId"] for c in eligible.values()]
+        generations = sorted(c["active"]["generationId"] for c in eligible.values())
+        context = retrieval_context(
+            eligible, index=self.args.pinecone_index, namespace=NAMESPACE,
+            top_k=self.args.top_k, preference_weight=self.args.weight_preference_fulfillment,
+            attribute_weight=self.args.weight_attribute_similarity,
+        )
+        claim["retrieval_context"] = context
+        claim["query_cache"] = []
+        cached_queries = {}
+        if rows and generations:
+            try:
+                cached_queries = self.store.read_query_cache(claim["user"], context, int(time.time()))
+            except Exception:
+                self.query_cache_read_errors.inc()
         hits = {}
         total_hits = 0
+        ordinals = {}
         for identifier, embedding, metadata in rows:
             self.heartbeat(claim)
             if not generations:
                 break
             facet = metadata["facet"]
+            question_id = metadata["original_question_id"]
+            ordinal = ordinals.get(question_id, 0)
+            ordinals[question_id] = ordinal + 1
             targets = [("preference", "AP"), ("attribute", "AA")] if facet == "attribute" else [("attribute", "PA")]
+            filters = []
             for target, match_type in targets:
                 query_filter = build_pinecone_hard_filter(metadata, target)
                 query_filter["generation_id"] = {"$in": generations}
-                response = self.index.query(
-                    namespace=NAMESPACE, vector=embedding, filter=query_filter,
-                    top_k=self.args.top_k, include_metadata=True,
+                filters.append((match_type, query_filter))
+            query_vector, key = query_vector_and_key(embedding, metadata, ordinal, filters)
+            cached = cached_queries.get(key)
+            now = int(time.time())
+            if cached is not None and (
+                not 0 <= now - cached["queriedAt"] <= QUERY_CACHE_TTL_SECONDS
+                or any(
+                    hit["candidateId"] not in eligible
+                    or hit["targetVectorId"] not in eligible[hit["candidateId"]]["active"]["vectorIds"]
+                    or hit["matchType"] not in {kind for kind, _ in filters}
+                    for hit in cached["hits"]
                 )
-                self.queries.inc()
-                for match in response.matches or []:
-                    target_metadata = match.metadata or {}
-                    user = target_metadata.get("user_id")
-                    candidate = eligible.get(user)
-                    if candidate is None or not candidate_hit_is_current(target_metadata, user, candidate):
-                        # Fail closed even if the vector service returns an
-                        # unexpected generation. Never score stale vectors.
-                        continue
-                    if match.id not in candidate["active"]["vectorIds"]:
-                        continue
-                    weight = calculate_weighted_match_score(
-                        match.score, match_type,
-                        self.args.weight_preference_fulfillment, self.args.weight_attribute_similarity,
+            ):
+                cached = None
+            if cached is not None:
+                self.query_cache_hits.inc()
+                # Keep the original timestamp: reuse never extends the TTL.
+                queried_at, statement_hits = cached["queriedAt"], cached["hits"]
+            else:
+                self.query_cache_misses.inc()
+                queried_at = now
+                unique_hits = {}
+                for match_type, query_filter in filters:
+                    response = self.index.query(
+                        namespace=NAMESPACE, vector=query_vector, filter=query_filter,
+                        top_k=self.args.top_k, include_metadata=True,
                     )
-                    if weight is None or not math.isfinite(weight):
-                        raise RuntimeError("Invalid vector evidence score")
-                    total_hits += 1
-                    if total_hits > MAX_TOTAL_HITS:
-                        raise RuntimeError("Adaptive pilot total evidence limit exceeded")
-                    hits.setdefault(user, []).append({
-                        "sourceVectorId": identifier, "targetVectorId": match.id,
-                        "matchType": match_type, "weightedScore": weight,
-                    })
+                    self.queries.inc()
+                    for match in response.matches or []:
+                        target_metadata = match.metadata or {}
+                        user = target_metadata.get("user_id")
+                        candidate = eligible.get(user)
+                        if candidate is None or not candidate_hit_is_current(target_metadata, user, candidate):
+                            continue
+                        if match.id not in candidate["active"]["vectorIds"]:
+                            continue
+                        weight = calculate_weighted_match_score(
+                            match.score, match_type,
+                            self.args.weight_preference_fulfillment, self.args.weight_attribute_similarity,
+                        )
+                        if weight is None or not math.isfinite(weight):
+                            raise RuntimeError("Invalid vector evidence score")
+                        unique_hits[(user, match.id, match_type)] = {
+                            "candidateId": user, "targetVectorId": match.id,
+                            "matchType": match_type, "weightedScore": weight,
+                        }
+                statement_hits = list(unique_hits.values())
+            # Remap evidence to this generation's immutable source ID.
+            for hit in statement_hits:
+                total_hits += 1
+                if total_hits > MAX_TOTAL_HITS:
+                    raise RuntimeError("Adaptive pilot total evidence limit exceeded")
+                hits.setdefault(hit["candidateId"], []).append({
+                    "sourceVectorId": identifier,
+                    "targetVectorId": hit["targetVectorId"],
+                    "matchType": hit["matchType"], "weightedScore": hit["weightedScore"],
+                })
+            claim["query_cache"].append({
+                "key": key, "sourceVectorId": identifier,
+                "queriedAt": queried_at, "hitCount": len(statement_hits),
+            })
         evidence = {
             user: {
                 **summarize_evidence(rows),

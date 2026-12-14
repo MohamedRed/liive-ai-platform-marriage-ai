@@ -724,5 +724,73 @@ class ActiveStreamingContractTests(unittest.TestCase):
         worker.embedder._get_embedding.assert_called_once()
 
 
+    def test_query_context_invalidates_on_pool_or_scoring_changes(self):
+        from dataflow.pipelines.streaming.utils.incremental_refresh import retrieval_context
+        pool = {"candidate": {"active": {"generationId": "g1", "vectorIds": ["v1"]},
+                              "source": {"versions": ["version-1"]}}}
+        options = dict(index="idx", namespace="ns", top_k=20, preference_weight=1.0, attribute_weight=0.4)
+        context = retrieval_context(pool, **options)
+        self.assertEqual(context, retrieval_context(pool, **options))
+        self.assertNotEqual(context, retrieval_context({}, **options))
+        self.assertNotEqual(context, retrieval_context(pool, **{**options, "top_k": 10}))
+        changed = {"candidate": {"active": {"generationId": "g2", "vectorIds": ["v2"]},
+                                 "source": {"versions": ["version-2"]}}}
+        self.assertNotEqual(context, retrieval_context(changed, **options))
+
+    def test_query_cache_preserves_empty_hits_and_rejects_partial_expired_entries(self):
+        from dataflow.pipelines.streaming.utils.incremental_refresh import restore_query_cache
+        header = {"retrievalContext": "same", "queryCache": [
+            {"key": "a", "sourceVectorId": "v1", "queriedAt": 100, "hitCount": 1},
+            {"key": "b", "sourceVectorId": "v2", "queriedAt": 100, "hitCount": 0},
+            {"key": "c", "sourceVectorId": "v3", "queriedAt": 1, "hitCount": 0},
+            {"key": "d", "sourceVectorId": "v4", "queriedAt": 100, "hitCount": 1},
+        ]}
+        scores = [("candidate", {"evidence": [
+            {"sourceVectorId": "v1", "targetVectorId": "target", "matchType": "AP", "weightedScore": 0.7},
+        ]})]
+        restored = restore_query_cache(header, scores, "same", 350)
+        self.assertEqual(set(restored), {"a", "b"})
+        self.assertEqual(restored["b"]["hits"], [])
+        self.assertEqual(restored["a"]["hits"][0]["candidateId"], "candidate")
+        self.assertEqual(restore_query_cache(header, scores, "different", 350), {})
+        self.assertEqual(restore_query_cache(header, scores, "same", 401), {})
+
+    def test_incremental_retrieval_remaps_cached_hit_to_new_generation(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from dataflow.pipelines.streaming.transforms.live_refresh_worker import LiveRefreshWorker, NAMESPACE
+        from dataflow.pipelines.streaming.transforms.eligibility import build_pinecone_hard_filter
+        from dataflow.pipelines.streaming.utils.incremental_refresh import query_vector_and_key
+        args = SimpleNamespace(project="synthetic", pinecone_index="idx", top_k=20,
+                               weight_preference_fulfillment=1.0, weight_attribute_similarity=0.4)
+        worker = LiveRefreshWorker(args, MagicMock())
+        worker.store, worker.index, worker.heartbeat = MagicMock(), MagicMock(), MagicMock()
+        candidate = {"active": {"generationId": "g1", "vectorIds": ["target"]},
+                     "source": {"versions": ["v1"], "profile": {"id": "c"},
+                                "identity": {}, "wali": {}}}
+        claim = {"user": "u", "source": {"profile": {"id": "u"}}}
+        metadata = {"user_id": "u", "original_question_id": "q", "facet": "preference"}
+        changed = {**metadata, "original_question_id": "new-q"}
+        filters = [("PA", {**build_pinecone_hard_filter(metadata, "attribute"), "generation_id": {"$in": ["g1"]}})]
+        _, key = query_vector_and_key([0.1, 0.2], metadata, 0, filters)
+        import time
+        original_time = int(time.time()) - 10
+        worker.store.read_query_cache.return_value = {
+            key: {"key": key, "queriedAt": original_time, "hitCount": 1, "hits": [
+                {"candidateId": "c", "targetVectorId": "target", "matchType": "PA", "weightedScore": 0.8},
+            ]},
+        }
+        worker.index.query.return_value = SimpleNamespace(matches=[])
+        with patch("dataflow.pipelines.streaming.transforms.live_refresh_worker.is_candidate_hard_eligible", return_value=True):
+            evidence, _ = worker.retrieve(claim, [
+                ("new-source-id", [0.1, 0.2], metadata), ("changed-id", [0.4, 0.5], changed),
+            ], {"c": candidate})
+        worker.index.query.assert_called_once()
+        self.assertEqual(worker.index.query.call_args.kwargs["namespace"], NAMESPACE)
+        self.assertEqual(evidence["c"]["evidence"][0]["sourceVectorId"], "new-source-id")
+        self.assertEqual(claim["query_cache"][0]["queriedAt"], original_time)
+        self.assertEqual(claim["query_cache"][1]["hitCount"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,7 +16,7 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 
 from ..common.definitions import COLLECTIONS
 from .eligibility import is_profile_matchable, verification_is_verified
-from ..utils.incremental_refresh import embedding_recipe
+from ..utils.incremental_refresh import embedding_recipe, restore_query_cache
 
 QUEUE = "MATCHING_REFRESH_QUEUE"
 ACTIVE = "MATCHING_REFRESH_ACTIVE"
@@ -292,6 +292,21 @@ class RefreshStore:
             candidates[doc.id] = {"active": active, "source": source}
         return revision, candidates
 
+    def read_query_cache(self, user, context, now_seconds):
+        """Only read evidence referenced by a successfully published pointer."""
+        root = self.db.collection(EVIDENCE).document(user)
+        pointer = snapshot_data(root.get())
+        generation = pointer.get("activeGenerationId")
+        if not isinstance(generation, str) or not generation:
+            return {}
+        ref = root.collection("generations").document(generation)
+        header = snapshot_data(ref.get())
+        if header.get("retrievalContext") != context:
+            return {}
+        documents = [(doc.id, snapshot_data(doc))
+                     for doc in ref.collection("candidate_scores").stream()]
+        return restore_query_cache(header, documents, context, now_seconds)
+
     def write_evidence(self, claim, candidates):
         """Write immutable attempt-specific evidence before publishing a pointer."""
         generation = claim["attempt_id"]
@@ -300,7 +315,9 @@ class RefreshStore:
         # Each document has bounded evidence; no raw interview text is stored here.
         batch = self.db.batch()
         batch.set(ref, {"generationId": generation, "createdAt": firestore.SERVER_TIMESTAMP,
-                        "sourceVersions": claim["source"]["versions"]})
+                        "sourceVersions": claim["source"]["versions"],
+                        "retrievalContext": claim.get("retrieval_context"),
+                        "queryCache": claim.get("query_cache", [])})
         for candidate_id, data in candidates.items():
             batch.set(ref.collection("candidate_scores").document(candidate_id), data)
         batch.commit()
