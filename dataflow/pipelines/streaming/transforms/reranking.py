@@ -539,7 +539,8 @@ class RerankMatchesDoFn(beam.DoFn):
     OUTPUT_ERROR_TAG = 'error' # Define error tag
     # Uses OpenAI to rerank matches based on profile compatibility.
     # Expects scores to be provided in the input element.
-    def __init__(self, project_id, profiles_collection, pdf_bucket, pdf_instructions_path):
+    def __init__(self, project_id, profiles_collection, pdf_bucket, pdf_instructions_path, model_name="o1-mini"):
+        self.model_name = model_name
         self.project_id = project_id
         self.profiles_collection = profiles_collection # Firestore collection for profiles
         self.pdf_bucket = pdf_bucket
@@ -663,7 +664,7 @@ class RerankMatchesDoFn(beam.DoFn):
         result_str = '[unavailable]'
         try:
             response = self.openai_client.chat.completions.create(
-                model="o1-mini", # Consider making model configurable via config.py or pipeline args
+                model=self.model_name,
                 messages=[
                     {"role": "system", "content": self.ai_instructions}, 
                     {"role": "user", "content": prompt}

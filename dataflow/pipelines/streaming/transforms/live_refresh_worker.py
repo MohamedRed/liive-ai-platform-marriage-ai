@@ -1,0 +1,416 @@
+"""Generation-isolated adaptive matching refresh for the initial pilot.
+
+Each attempt consumes the authoritative Q&A snapshot, never the payload of an
+old answer event. Vectors and evidence are immutable until a transactional
+pointer publication. Legacy consumers must not write to the same match docs.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import math
+
+import apache_beam as beam
+from apache_beam.metrics import Metrics
+from google.cloud import firestore
+
+from ..common.definitions import COLLECTIONS
+from ..utils import access_secret
+from .answer_parsing import ParseAnswerStatementsDoFn
+from .embedding import GenerateStatementEmbeddingsDoFn
+from .eligibility import build_match_metadata, build_pinecone_hard_filter, is_candidate_hard_eligible
+from .live_refresh_store import RefreshStore, SupersededRefresh, snapshot_data
+from .match_percentage import CalculateAdjustedTopMatchPercentageDoFn
+from .match_write_guard import build_match_write_fingerprint
+from .next_question import (
+    Layer1CandidateDoFn, Layer2CandidateDoFn, Layer3CandidateDoFn,
+    Layer4CandidateDoFn, SelectBestQuestionDoFn,
+)
+from .reranking import CrossEncodeDoFn, RerankMatchesDoFn
+from .scoring import calculate_weighted_match_score, calculate_candidate_compatibility_score
+from ..utils.question_helpers import answered_question_ids
+
+logger = logging.getLogger(__name__)
+NAMESPACE = "adaptive-marriage-v1"
+MAX_STATEMENTS = 512
+MAX_HITS_PER_CANDIDATE = 1000
+MAX_TOTAL_HITS = 10000
+
+
+def vector_id(user, generation, question_id, index):
+    """Different attempts can never overwrite each other's vector IDs."""
+    payload = "\0".join((user, generation, question_id, str(index)))
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def candidate_hit_is_current(metadata, candidate_id, candidate):
+    return (
+        metadata.get("user_id") == candidate_id
+        and metadata.get("generation_id") == candidate["active"]["generationId"]
+    )
+
+
+def summarize_evidence(evidence):
+    """Deduplicate retries by the two immutable vector IDs and match type."""
+    unique = {}
+    for hit in evidence:
+        key = (hit["sourceVectorId"], hit["targetVectorId"], hit["matchType"])
+        unique[key] = hit
+    rows = [unique[k] for k in sorted(unique)]
+    if len(rows) > MAX_HITS_PER_CANDIDATE:
+        raise RuntimeError("Pilot evidence document limit exceeded")
+    total = sum(row["weightedScore"] for row in rows)
+    return {
+        "score": calculate_candidate_compatibility_score(total, len(rows)),
+        "evidenceCount": len(rows),
+        "totalEvidenceScore": total,
+        "evidence": rows,
+    }
+
+
+def profile_text(source):
+    # Do not reuse a profile summary or a truthfulness/lying inference from
+    # an older answer generation. The model receives the exact Q&A snapshot.
+    return "\n".join(
+        "Q: " + str(qa.get("question") or qid) + "\nA: " + qa["answer"]
+        for qid, qa in sorted(source["questions"].items())
+        if isinstance(qa, dict) and isinstance(qa.get("answer"), str) and qa["answer"].strip()
+    )
+
+
+def chunks(items, size):
+    for offset in range(0, len(items), size):
+        yield items[offset:offset + size]
+
+
+def model_outputs(stage, value, accepted_tag=None):
+    """Do not interpret an error-tagged result as an empty successful result."""
+    values, errors = [], 0
+    for result in stage.process(value):
+        if isinstance(result, beam.pvalue.TaggedOutput):
+            if accepted_tag is not None and result.tag == accepted_tag:
+                values.append(result.value)
+            else:
+                errors += 1
+        elif accepted_tag is None:
+            values.append(result)
+    return values, errors
+
+
+def suggestion_fields(user, selected):
+    """Preserve the existing Firestore suggestion contract, including clearing."""
+    candidate = selected.get("selected_question")
+    layer = candidate.get("layer") if candidate else None
+    states = {1: "layer1_ongoing", 2: "layer2_ongoing", 3: "layer3_ongoing", 4: "layer4_ongoing", 5: "layer5_ongoing"}
+    if candidate and layer not in states:
+        raise ValueError("Invalid selected question layer")
+    return {
+        "userId": user,
+        "suggestionCompletionState": states[layer] if candidate else "no_candidates_found",
+        "lastActivity": firestore.SERVER_TIMESTAMP,
+        "nextSuggestionCandidateCount": selected.get("candidate_count", 0),
+        "nextSuggestedQuestionId": candidate.get("id") if candidate else None,
+        "nextSuggestedQuestionText": (candidate.get("text") or candidate.get("question_text")) if candidate else None,
+        "nextSuggestedQuestionLayer": layer,
+        "nextSuggestedQuestionSection": candidate.get("section") if candidate else None,
+        "nextSuggestedQuestionTimestamp": firestore.SERVER_TIMESTAMP if candidate else None,
+        "nextSuggestedQuestionReasoning": candidate.get("reasoning", "") if candidate else None,
+        "nextSuggestionSource": (
+            "reranking_top_match" if layer == 5 else
+            candidate.get("candidate_source") or f"layer_{layer}" if candidate else None
+        ),
+        "nextSuggestedQuestionFramework": candidate.get("framework") if candidate else None,
+        "nextSuggestedQuestionClarificationTag": candidate.get("clarificationTag") if candidate else None,
+    }
+
+
+class LiveRefreshWorker:
+    """Synchronous orchestration inside a per-user, processing-time callback."""
+
+    def __init__(self, args, db):
+        self.args = args
+        self.store = RefreshStore(db)
+        self.db = db
+        self.index = None
+        self.stages_initialized = False
+        self.optional_question_errors = Metrics.counter("adaptive_refresh_live", "question_stage_errors")
+        self.statement_count = Metrics.distribution("adaptive_refresh_live", "statement_count")
+        self.queries = Metrics.counter("adaptive_refresh_live", "vector_queries")
+        self.orphan_cleanup_errors = Metrics.counter("adaptive_refresh_live", "retired_vector_cleanup_errors")
+
+    def ensure_models(self):
+        if self.stages_initialized:
+            return
+        from pinecone.grpc import PineconeGRPC
+        args = self.args
+        profiles = COLLECTIONS["USERS"]["USER_INFO"]
+        summaries = COLLECTIONS["MARRIAGE_APP_SPECIFIC"]["PROFILE_SUMMARIES"]
+        self.index = PineconeGRPC(api_key=access_secret(args.project, "PINECONE_API_KEY")).Index(
+            args.pinecone_index.lower().replace("_", "-")
+        )
+        self.parser = ParseAnswerStatementsDoFn(args.project)
+        self.embedder = GenerateStatementEmbeddingsDoFn(args.project)
+        self.cross = CrossEncodeDoFn(args.project, profiles, summaries)
+        self.reranker = RerankMatchesDoFn(
+            args.project, profiles, args.pdf_bucket, args.pdf_instructions_path,
+            model_name=args.adaptive_rerank_model,
+        )
+        self.layer1 = Layer1CandidateDoFn(args.project, args.region)
+        self.layer2 = Layer2CandidateDoFn(args.project, profiles)
+        self.layer3 = Layer3CandidateDoFn(args.project, args.region)
+        self.layer4 = Layer4CandidateDoFn(args.project)
+        self.selector = SelectBestQuestionDoFn(args.project, args.region)
+        for stage in (self.parser, self.embedder, self.cross, self.reranker,
+                      self.layer1, self.layer2, self.layer3, self.layer4, self.selector):
+            stage.setup()
+        if not self.parser.client or not self.embedder.client or not self.cross.cross_encoder_model or not self.reranker.openai_client or not self.reranker.ai_instructions:
+            raise RuntimeError("Required adaptive matching model initialization failed")
+        self.stages_initialized = True
+
+    def build_vectors(self, claim):
+        source = claim["source"]
+        if not source["eligible"]:
+            return []
+        rows = []
+        for question_id, qa in sorted(source["questions"].items()):
+            if not isinstance(qa, dict):
+                raise ValueError("Invalid answer record")
+            answer = qa.get("answer")
+            if answer is None or (isinstance(answer, str) and not answer.strip()):
+                continue
+            if not isinstance(answer, str):
+                raise ValueError("Non-text answer record")
+            question = qa.get("question") or question_id
+            statements = self.parser._get_statements_from_llm(question, answer)
+            if not isinstance(statements, list):
+                raise RuntimeError("Answer parsing did not produce statements")
+            for index, statement in enumerate(statements):
+                facet = statement.get("facet")
+                text = statement.get("statement_text")
+                if facet not in ("attribute", "preference") or not isinstance(text, str) or not text.strip():
+                    raise RuntimeError("Malformed parsed statement")
+                if len(rows) >= MAX_STATEMENTS:
+                    raise RuntimeError("Adaptive pilot statement limit exceeded")
+                identifier = vector_id(claim["user"], claim["attempt_id"], question_id, index)
+                embedding = self.embedder._get_embedding(f"Question: {question} [SEP] Statement: {text}")
+                if not embedding or any(not math.isfinite(x) for x in embedding):
+                    raise RuntimeError("Invalid statement embedding")
+                metadata = {
+                    **build_match_metadata(source["profile"]),
+                    "user_id": claim["user"], "original_question_id": question_id,
+                    "facet": facet, "generation_id": claim["attempt_id"],
+                }
+                rows.append((identifier, embedding, metadata))
+        self.statement_count.update(len(rows))
+        # No broad deletes: each new generation has unique immutable IDs.
+        for batch in chunks(rows, 50):
+            self.index.upsert(vectors=batch, namespace=NAMESPACE)
+        return rows
+
+    def load_vectors(self, active):
+        rows = []
+        for identifiers in chunks(active.get("vectorIds", []), 100):
+            found = self.index.fetch(ids=identifiers, namespace=NAMESPACE).vectors
+            if set(found) != set(identifiers):
+                raise RuntimeError("Vector generation not yet fully visible")
+            for identifier in identifiers:
+                vector = found[identifier]
+                metadata = dict(vector.metadata or {})
+                if metadata.get("generation_id") != active["generationId"]:
+                    raise RuntimeError("Unexpected vector generation")
+                values = list(vector.values)
+                if not values or any(not math.isfinite(x) for x in values):
+                    raise RuntimeError("Malformed stored vector")
+                rows.append((identifier, values, metadata))
+        return rows
+
+    def current_vectors(self, claim):
+        previous = snapshot_data(self.store.active_ref(claim["user"]).get())
+        if previous.get("sourceVersions") == claim["source"]["versions"]:
+            return previous, self.load_vectors(previous)
+        rows = self.build_vectors(claim)
+        ids = [row[0] for row in rows]
+        # Verify visibility before making this generation eligible for retrieval.
+        if ids:
+            self.load_vectors({"generationId": claim["attempt_id"], "vectorIds": ids})
+        active, retired = self.store.activate_vectors(claim, ids)
+        if active["generationId"] != claim["attempt_id"]:
+            # A previously committed equivalent generation won; never reactivate
+            # the attempted IDs. Delete only this abandoned attempt's IDs.
+            retired = ids
+            rows = self.load_vectors(active)
+        try:
+            for batch in chunks(retired, 100):
+                self.index.delete(ids=batch, namespace=NAMESPACE)
+        except Exception:
+            self.orphan_cleanup_errors.inc()
+            # Retired IDs cannot pass the active-generation query filter.
+        return active, rows
+
+    def retrieve(self, source, rows, candidates):
+        eligible = {
+            user: candidate for user, candidate in candidates.items()
+            if is_candidate_hard_eligible(source["profile"], candidate["source"]["profile"],
+                                          candidate["source"]["identity"], candidate["source"]["wali"])
+        }
+        generations = [c["active"]["generationId"] for c in eligible.values()]
+        hits = {}
+        total_hits = 0
+        for identifier, embedding, metadata in rows:
+            if not generations:
+                break
+            facet = metadata["facet"]
+            targets = [("preference", "AP"), ("attribute", "AA")] if facet == "attribute" else [("attribute", "PA")]
+            for target, match_type in targets:
+                query_filter = build_pinecone_hard_filter(metadata, target)
+                query_filter["generation_id"] = {"$in": generations}
+                response = self.index.query(
+                    namespace=NAMESPACE, vector=embedding, filter=query_filter,
+                    top_k=self.args.top_k, include_metadata=True,
+                )
+                self.queries.inc()
+                for match in response.matches or []:
+                    target_metadata = match.metadata or {}
+                    user = target_metadata.get("user_id")
+                    candidate = eligible.get(user)
+                    if candidate is None or not candidate_hit_is_current(target_metadata, user, candidate):
+                        # Fail closed even if the vector service returns an
+                        # unexpected generation. Never score stale vectors.
+                        continue
+                    if match.id not in candidate["active"]["vectorIds"]:
+                        continue
+                    weight = calculate_weighted_match_score(
+                        match.score, match_type,
+                        self.args.weight_preference_fulfillment, self.args.weight_attribute_similarity,
+                    )
+                    if weight is None or not math.isfinite(weight):
+                        raise RuntimeError("Invalid vector evidence score")
+                    total_hits += 1
+                    if total_hits > MAX_TOTAL_HITS:
+                        raise RuntimeError("Adaptive pilot total evidence limit exceeded")
+                    hits.setdefault(user, []).append({
+                        "sourceVectorId": identifier, "targetVectorId": match.id,
+                        "matchType": match_type, "weightedScore": weight,
+                    })
+        evidence = {
+            user: {
+                **summarize_evidence(rows),
+                "candidateGenerationId": eligible[user]["active"]["generationId"],
+                "candidateSourceVersions": eligible[user]["source"]["versions"],
+            }
+            for user, rows in hits.items()
+        }
+        return evidence, eligible
+
+    def rank(self, source, evidence, candidates):
+        ordered = sorted(evidence, key=lambda u: (-evidence[u]["score"], u))[:self.args.rerank_top_n]
+        if not ordered:
+            return []
+        source_text = profile_text(source)
+        pairs = [[source_text, profile_text(candidates[user]["source"])] for user in ordered]
+        scores = self.cross.cross_encoder_model.predict(pairs, show_progress_bar=False)
+        if len(scores) != len(ordered):
+            raise RuntimeError("Cross-encoder result count mismatch")
+        matches = []
+        for user, pair, cross_score in zip(ordered, pairs, scores):
+            if not math.isfinite(float(cross_score)):
+                raise RuntimeError("Invalid cross-encoder score")
+            ai_score, questions, error = self.reranker._get_compatibility_score_and_questions(
+                pair[0], pair[1], cross_encoder_score=float(cross_score),
+                scoreboard_score=evidence[user]["score"],
+            )
+            if error or not math.isfinite(ai_score):
+                raise RuntimeError("Compatibility reranking failed")
+            # Only source-facing generic reasons are retained; the original
+            # rationale may disclose a potential partner's private answer.
+            questions = [
+                {"question": q["question"], "section": q["section"],
+                 "rationale": "Explore compatibility with a potential match."}
+                for q in questions
+            ]
+            matches.append({
+                "id": user, "ai_score": ai_score,
+                "scoreboard_score": evidence[user]["score"],
+                "cross_encoder_score": float(cross_score),
+                "suggested_questions": questions,
+                "candidateVectorGeneration": evidence[user]["candidateGenerationId"],
+            })
+        return sorted(matches, key=lambda m: (-m["ai_score"], m["id"]))
+
+    def select_question(self, source, matches):
+        user, questions = source["user"], source["questions"]
+        candidates = {self.selector.HISTORY_TAG: [questions],
+                      self.selector.reranking_results_tag: [{"matches": matches}]}
+        errors = 0
+        # Use the most recent tagged answer from the authoritative snapshot.
+        tagged = [(qid, qa) for qid, qa in questions.items()
+                  if isinstance(qa, dict) and qa.get("clarificationTag") == self.layer1.clarification_tag]
+        if tagged:
+            qid, qa = max(tagged, key=lambda x: str(x[1].get("updatedAt", "")))
+            values, count = model_outputs(self.layer1, {
+                "user_id": user, "question_id": qid, "clarificationTag": qa["clarificationTag"],
+            }, self.layer1.OUTPUT_CANDIDATES_TAG)
+            candidates[self.selector.LAYER1_TAG] = [row[1] for row in values]
+            errors += count
+        # Layer 2 can be evaluated from its loaded templates and the same snapshot.
+        templates = self.layer2._layer2_templates
+        if templates:
+            answered = answered_question_ids(questions)
+            candidates[self.selector.LAYER2_TAG] = [
+                [template for qid, template in templates.items() if qid not in answered]
+            ]
+        else:
+            errors += 1
+        values, count = model_outputs(self.layer4, (user, questions), self.layer4.OUTPUT_CANDIDATES_TAG)
+        candidates[self.selector.LAYER4_TAG] = [row[1] for row in values]
+        errors += count
+        if matches:
+            values, count = model_outputs(self.layer3, {"user_id": user, "matches": matches}, self.layer3.OUTPUT_CANDIDATES_TAG)
+            candidates[self.selector.LAYER3_TAG] = [row[1] for row in values]
+            errors += count
+        values, count = model_outputs(self.selector, (user, candidates))
+        errors += count
+        if errors:
+            self.optional_question_errors.inc(errors)
+        if not values or (errors and values[0].get("selected_question") is None):
+            # Do not erase a valid suggestion because an optional model failed.
+            return None
+        return suggestion_fields(user, values[0])
+
+    def refresh(self, claim):
+        source, user = claim["source"], claim["user"]
+        # Initialize clients lazily, not during graph construction.
+        self.ensure_models()
+        active, rows = self.current_vectors(claim)
+        catalog_revision, candidates = self.store.candidate_snapshot(user)
+        evidence, eligible = self.retrieve(source, rows, candidates) if source["eligible"] else ({}, {})
+        matches = self.rank(source, evidence, eligible)
+        self.store.write_evidence(claim, evidence)
+        enriched, errors = model_outputs(CalculateAdjustedTopMatchPercentageDoFn(), {
+            "user_id": user, "matches": matches, "user_qas": source["questions"],
+        })
+        if errors or len(enriched) != 1:
+            raise RuntimeError("Display score calculation failed")
+        result = enriched[0]
+        # Retain the existing match document contract; clear the old display
+        # score on a valid empty candidate result.
+        match_payload = {key: result[key] for key in (
+            "matches", "topMatchPercentage", "rawTopMatchAiScore",
+            "currentUserCoreProfileCompletenessFactor", "currentUserAnsweredCoreQuestionsCount",
+            "totalCoreQuestionsInSystem", "minConfidenceWeightUsed",
+        )}
+        match_payload["matchWriteFingerprint"] = build_match_write_fingerprint(result)
+        match_payload["matchWriteSourceVersion"] = source["versions"][0]
+        match_payload["lastMatchWriteAt"] = firestore.SERVER_TIMESTAMP
+        match_payload["last_updated"] = firestore.SERVER_TIMESTAMP
+        suggestion = self.select_question(source, matches) if source["eligible"] else suggestion_fields(user, {})
+        expected = {
+            candidate_id: {
+                "versions": eligible[candidate_id]["source"]["versions"],
+                "generation_id": eligible[candidate_id]["active"]["generationId"],
+            }
+            for candidate_id in evidence
+        }
+        changed = self.store.finish(claim, active, catalog_revision, expected, match_payload, suggestion)
+        return {"user_id": user, "changed": changed, "matches": matches}

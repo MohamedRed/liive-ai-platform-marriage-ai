@@ -210,7 +210,8 @@ class RefreshStore:
                .collection("generations").document(generation))
         # Each document has bounded evidence; no raw interview text is stored here.
         batch = self.db.batch()
-        batch.set(ref, {"generationId": generation, "createdAt": firestore.SERVER_TIMESTAMP})
+        batch.set(ref, {"generationId": generation, "createdAt": firestore.SERVER_TIMESTAMP,
+                        "sourceVersions": claim["source"]["versions"]})
         for candidate_id, data in candidates.items():
             batch.set(ref.collection("candidate_scores").document(candidate_id), data)
         batch.commit()
