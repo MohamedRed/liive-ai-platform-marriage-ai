@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from google.cloud import firestore
+from google.cloud.firestore_v1.base_query import FieldFilter
 
 from ..common.definitions import COLLECTIONS
 from .eligibility import is_profile_matchable, verification_is_verified
@@ -161,6 +162,19 @@ class RefreshStore:
         if self.source(user, tx)["versions"] != claim["source"]["versions"]:
             raise SupersededRefresh("Authoritative source changed")
 
+    def renew(self, claim):
+        """Keep long-running current work alive; a superseded lease cannot renew."""
+        ref = self.queue_ref(claim["user"])
+
+        @firestore.transactional
+        def apply(tx):
+            self.assert_claim(tx, claim)
+            until = utcnow() + timedelta(seconds=LEASE_SECONDS)
+            tx.set(ref, {"leaseUntil": until, "nextRecoveryAt": until}, merge=True)
+            return until
+
+        return apply(self.db.transaction())
+
     def vector_ref(self, generation):
         return self.db.collection(VECTOR_LEDGER).document(generation)
 
@@ -219,7 +233,7 @@ class RefreshStore:
 
     def cleanup_candidates(self):
         return self.db.collection(VECTOR_LEDGER).where(
-            filter=firestore.FieldFilter("cleanupAfter", "<=", utcnow())
+            filter=FieldFilter("cleanupAfter", "<=", utcnow())
         ).order_by("cleanupAfter").limit(10).stream()
 
     def fence_cleanup(self, generation):

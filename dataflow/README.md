@@ -330,7 +330,8 @@ read the latest Firestore Q&A/profile/verification documents. No late-event
 watermark cutoff is used for this work. The existing five-minute recovery
 function reserves due queue records and republishes them. A failed attempt
 retains pending work and uses bounded retry backoff. A five-minute lease and
-unique attempt token fence concurrent attempts. Completed records are
+unique attempt token fence concurrent attempts; current long-running work
+renews its lease transactionally while processing. Completed records are
 periodically reconciled (15-minute due time) to discover changes in candidate
 catalog or source versions, including candidate arrivals and edited profiles.
 A recovery sweep can take longer than five minutes under load.

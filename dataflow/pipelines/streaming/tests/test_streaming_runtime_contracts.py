@@ -565,5 +565,71 @@ class ActiveStreamingContractTests(unittest.TestCase):
         self.assertEqual(tx.set.call_args.args[1]["state"], "active")
 
 
+    def test_renewal_cannot_extend_superseded_claim(self):
+        from unittest.mock import MagicMock
+        from google.cloud import firestore
+        from dataflow.pipelines.streaming.transforms.live_refresh_store import RefreshStore, SupersededRefresh
+
+        db, tx = MagicMock(), MagicMock()
+        db.transaction.return_value = tx
+        store = RefreshStore(db)
+        claim = {"user": "u", "request_id": "r", "attempt_id": "a"}
+        store.assert_claim = MagicMock(side_effect=SupersededRefresh("newer edit"))
+        with patch.object(firestore, "transactional", lambda fn: fn):
+            with self.assertRaises(SupersededRefresh):
+                store.renew(claim)
+            tx.set.assert_not_called()
+            store.assert_claim.side_effect = None
+            until = store.renew(claim)
+        self.assertEqual(tx.set.call_args.args[1]["leaseUntil"], until)
+
+    def test_policy_publication_cannot_overwrite_newer_report(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from google.cloud import firestore
+        from dataflow.pipelines.streaming.transforms.live_refresh_store import RefreshStore
+
+        db, tx = MagicMock(), MagicMock()
+        db.transaction.return_value = tx
+        store = RefreshStore(db)
+        store.policy_ref = MagicMock()
+        store.policy_ref.return_value.get.return_value = SimpleNamespace(
+            exists=True, to_dict=lambda: {"report_end_us": 100},
+        )
+        with patch.object(firestore, "transactional", lambda fn: fn):
+            self.assertFalse(store.publish_policy({"report_end_us": 99, "recommended_interval_seconds": 30}))
+            self.assertTrue(store.publish_policy({"report_end_us": 101, "recommended_interval_seconds": 5}))
+        tx.set.assert_called_once()
+        self.assertEqual(tx.set.call_args.args[1]["recommended_interval_seconds"], 5)
+
+    def test_versioned_worker_registers_vector_ids_before_upsert(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from dataflow.pipelines.streaming.transforms.live_refresh_worker import LiveRefreshWorker, NAMESPACE
+
+        worker = LiveRefreshWorker(SimpleNamespace(project="synthetic"), MagicMock())
+        worker.store = MagicMock()
+        worker.parser = MagicMock()
+        worker.parser._get_statements_from_llm.return_value = [
+            {"facet": "attribute", "statement_text": "fictional statement"},
+        ]
+        worker.embedder = MagicMock()
+        worker.embedder._get_embedding.return_value = [0.1, 0.2]
+        worker.index = MagicMock()
+        worker.heartbeat = MagicMock()
+        sequence = MagicMock()
+        sequence.attach_mock(worker.store.register_vectors, "register")
+        sequence.attach_mock(worker.index.upsert, "upsert")
+        claim = {"user": "u", "attempt_id": "generation", "source": {
+            "eligible": True, "profile": {"id": "u"},
+            "questions": {"q": {"question": "A question?", "answer": "Fictional answer"}},
+        }}
+        rows = worker.build_vectors(claim)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual([call[0] for call in sequence.mock_calls], ["register", "upsert"])
+        self.assertEqual(worker.index.upsert.call_args.kwargs["namespace"], NAMESPACE)
+        self.assertNotIn("statement_text", rows[0][2])
+
+
 if __name__ == "__main__":
     unittest.main()

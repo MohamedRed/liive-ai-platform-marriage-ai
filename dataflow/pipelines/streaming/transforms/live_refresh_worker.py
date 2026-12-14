@@ -136,6 +136,7 @@ class LiveRefreshWorker:
         self.index = None
         self.stages_initialized = False
         self.last_cleanup = 0.0
+        self.last_renewal = 0.0
         self.optional_question_errors = Metrics.counter("adaptive_refresh_live", "question_stage_errors")
         self.statement_count = Metrics.distribution("adaptive_refresh_live", "statement_count")
         self.queries = Metrics.counter("adaptive_refresh_live", "vector_queries")
@@ -174,6 +175,13 @@ class LiveRefreshWorker:
             raise RuntimeError("Required adaptive matching model initialization failed")
         self.stages_initialized = True
 
+    def heartbeat(self, claim, force=False):
+        # Renew only within active work, using the same transactional source
+        # fence. Long CPU/model work must not gain an unfenced extension.
+        if force or time.monotonic() - self.last_renewal >= 45:
+            self.store.renew(claim)
+            self.last_renewal = time.monotonic()
+
     def build_vectors(self, claim):
         source = claim["source"]
         if not source["eligible"]:
@@ -181,6 +189,7 @@ class LiveRefreshWorker:
             return []
         rows = []
         for question_id, qa in sorted(source["questions"].items()):
+            self.heartbeat(claim)
             if not isinstance(qa, dict):
                 raise ValueError("Invalid answer record")
             answer = qa.get("answer")
@@ -193,6 +202,7 @@ class LiveRefreshWorker:
             if not isinstance(statements, list):
                 raise RuntimeError("Answer parsing did not produce statements")
             for index, statement in enumerate(statements):
+                self.heartbeat(claim)
                 facet = statement.get("facet")
                 text = statement.get("statement_text")
                 if facet not in ("attribute", "preference") or not isinstance(text, str) or not text.strip():
@@ -214,6 +224,7 @@ class LiveRefreshWorker:
         self.store.register_vectors(claim, [row[0] for row in rows])
         # No broad deletes: each new generation has unique immutable IDs.
         for batch in chunks(rows, 50):
+            self.heartbeat(claim)
             self.index.upsert(vectors=batch, namespace=NAMESPACE, timeout=30)
         return rows
 
@@ -274,7 +285,8 @@ class LiveRefreshWorker:
         except Exception:
             self.orphan_cleanup_errors.inc()
 
-    def retrieve(self, source, rows, candidates):
+    def retrieve(self, claim, rows, candidates):
+        source = claim["source"]
         eligible = {
             user: candidate for user, candidate in candidates.items()
             if is_candidate_hard_eligible(source["profile"], candidate["source"]["profile"],
@@ -284,6 +296,7 @@ class LiveRefreshWorker:
         hits = {}
         total_hits = 0
         for identifier, embedding, metadata in rows:
+            self.heartbeat(claim)
             if not generations:
                 break
             facet = metadata["facet"]
@@ -329,7 +342,8 @@ class LiveRefreshWorker:
         }
         return evidence, eligible
 
-    def rank(self, source, evidence, candidates):
+    def rank(self, claim, evidence, candidates):
+        source = claim["source"]
         ordered = sorted(evidence, key=lambda u: (-evidence[u]["score"], u))[:self.args.rerank_top_n]
         if not ordered:
             return []
@@ -340,6 +354,7 @@ class LiveRefreshWorker:
             raise RuntimeError("Cross-encoder result count mismatch")
         matches = []
         for user, pair, cross_score in zip(ordered, pairs, scores):
+            self.heartbeat(claim)
             if not math.isfinite(float(cross_score)):
                 raise RuntimeError("Invalid cross-encoder score")
             ai_score, questions, error = self.reranker._get_compatibility_score_and_questions(
@@ -406,14 +421,17 @@ class LiveRefreshWorker:
 
     def refresh(self, claim):
         source, user = claim["source"], claim["user"]
+        self.heartbeat(claim, force=True)
         # Revoking eligibility must not depend on model or index availability.
         # No new vectors are needed for a non-discoverable profile.
         if source["eligible"]:
             self.ensure_models()
         active, rows = self.current_vectors(claim)
         catalog_revision, candidates = self.store.candidate_snapshot(user)
-        evidence, eligible = self.retrieve(source, rows, candidates) if source["eligible"] else ({}, {})
-        matches = self.rank(source, evidence, eligible)
+        self.heartbeat(claim)
+        evidence, eligible = self.retrieve(claim, rows, candidates) if source["eligible"] else ({}, {})
+        matches = self.rank(claim, evidence, eligible)
+        self.heartbeat(claim)
         self.store.write_evidence(claim, evidence)
         enriched, errors = model_outputs(CalculateAdjustedTopMatchPercentageDoFn(), {
             "user_id": user, "matches": matches, "user_qas": source["questions"],
@@ -433,6 +451,7 @@ class LiveRefreshWorker:
         match_payload["lastMatchWriteAt"] = firestore.SERVER_TIMESTAMP
         match_payload["last_updated"] = firestore.SERVER_TIMESTAMP
         suggestion = self.select_question(source, matches) if source["eligible"] else suggestion_fields(user, {})
+        self.heartbeat(claim)
         expected = {
             candidate_id: {
                 "versions": eligible[candidate_id]["source"]["versions"],
