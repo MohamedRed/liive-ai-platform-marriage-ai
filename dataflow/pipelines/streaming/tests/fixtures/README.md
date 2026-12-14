@@ -98,3 +98,12 @@ not permission to change production. Both fixtures are visible and authored;
 the holdout is disjoint but not a genuinely blinded, independently labeled
 test set. Obtain independent labels and new held-out cases, and repeat actual
 model runs before choosing live parameters.
+
+## Continuous matching parameter optimisation
+
+See the streaming `dataflow/README.md` policy section for the scheduled
+reviewed-fixture workflow. The tiny committed diagnostic fixtures cannot
+authorize a live parameter update. The job evaluates real models against
+fresh, approved, independently reviewed fictional profiles and compares
+bounded neighbors of the currently effective configuration. No customer
+answers are loaded from Firestore by the evaluator.

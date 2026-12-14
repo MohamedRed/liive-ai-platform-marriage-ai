@@ -69,6 +69,7 @@ def resolve_policy(document, now_us, *, defaults=None, recipe=None):
             instruction_digest = document["instructions_sha256"]
             if (
                 document["schema"] == POLICY_SCHEMA and document["runtime_recipe"] == recipe
+                and document.get("revoked") is not True
                 and document["provenance"] == "reviewed_fictional_provider_evaluation"
                 and isinstance(reviewed, str) and len(reviewed) == 64
                 and isinstance(instruction_digest, str) and len(instruction_digest) == 64

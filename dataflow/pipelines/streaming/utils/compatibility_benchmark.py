@@ -139,7 +139,7 @@ def smoke_models():
     )
 
 
-def provider_models(instructions, rerank_model):
+def provider_models(instructions, rerank_model, *, api_key=None):
     """Instantiate production model methods with local instructions, no cloud setup."""
     import openai
     from sentence_transformers import CrossEncoder
@@ -150,7 +150,7 @@ def provider_models(instructions, rerank_model):
 
     if not instructions.strip():
         raise ValueError("Local reranker instructions are required")
-    client = openai.OpenAI(timeout=60, max_retries=1)
+    client = openai.OpenAI(api_key=api_key, timeout=60, max_retries=1)
     parser = ParseAnswerStatementsDoFn("offline-benchmark")
     parser.client = client
     embedder = GenerateStatementEmbeddingsDoFn("offline-benchmark")

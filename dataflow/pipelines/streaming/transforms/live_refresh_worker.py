@@ -557,6 +557,7 @@ class LiveRefreshWorker:
             self.ensure_models()
             expected_instructions = claim.get("matching_policy", {}).get("instructions_sha256")
             if expected_instructions is not None and hashlib.sha256(self.reranker.ai_instructions.encode()).hexdigest() != expected_instructions:
+                self.store.invalidate_matching_policy(claim)
                 raise SupersededRefresh("Ranking instructions do not match the validated policy")
         active, rows = self.current_vectors(claim)
         catalog_revision, candidates = self.store.candidate_snapshot(user)

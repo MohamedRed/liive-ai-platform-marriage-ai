@@ -82,6 +82,19 @@ class RefreshStore:
         return resolve_policy(document, int((now or utcnow()).timestamp() * 1_000_000),
                               defaults=self.matching_defaults, recipe=self.matching_recipe)
 
+    def invalidate_matching_policy(self, claim):
+        """Only revoke the exact incompatible revision, never a newer policy."""
+        @firestore.transactional
+        def apply(tx):
+            if self.matching_policy(tx)["key"] != claim["matching_policy"]["key"]:
+                return False
+            tx.update(self.matching_policy_ref(), {
+                "revoked": True, "revoked_reason": "instructions_changed",
+                "revokedAt": firestore.SERVER_TIMESTAMP,
+            })
+            return True
+        return apply(self.db.transaction())
+
     def source(self, user, transaction=None):
         names = (
             COLLECTIONS["MARRIAGE"]["QAS"],

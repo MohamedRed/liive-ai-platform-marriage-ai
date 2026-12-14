@@ -125,6 +125,8 @@ def summarize(report, configuration):
         "reranked_pairs": sum(row["reranked_pairs"] for row in report["cases"]),
         "vector_queries": sum(row["vector_queries"] for row in report["cases"]),
         "ranked_by_case": {row["id"]: row["ranked"] for row in report["cases"]},
+        "case_metrics": {row["id"]: {**row["final_metrics"], "conflict_at_1": row["final_conflict_at_1"]}
+                         for row in report["cases"]},
     }
 
 
