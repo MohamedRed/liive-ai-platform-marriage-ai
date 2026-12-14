@@ -85,6 +85,9 @@ jobs:
           python3 -m unittest dataflow.pipelines.streaming.tests.test_matching_experiments -v
           python3 -m dataflow.pipelines.streaming.scripts.compare_matching_configurations
 
+      - name: Validate automatic policy promotion and runtime fencing
+        run: python3 -m unittest dataflow.pipelines.streaming.tests.test_automatic_matching_policy -v
+
       - name: Run Python Functions unit tests
         run: PYTHONPATH=$PWD/functions-python python3 -m unittest discover -s functions-python/tests -v
 

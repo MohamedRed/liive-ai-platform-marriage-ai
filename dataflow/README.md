@@ -423,6 +423,98 @@ timers across job replacement, recovery sweeps, and model costs. The branch
 does not deploy or migrate existing users. Re-enroll existing pilot profiles
 with normal answer/recovery wakeups before comparing coverage.
 
+
+### Automatic matching parameter optimisation (JM-03)
+
+In addition to the automatic interval controller, the adaptive consumer now
+reads `MATCHING_REFRESH_CONTROL/matching_parameters` and pins one validated
+policy to each attempt. The four currently learned ranking parameters are
+AP/PA preference weight, AA attribute similarity weight, statement retrieval
+depth and reranking shortlist size. The initial values are the deployment
+CLI settings. A missing, revoked, incompatible or expired policy falls back
+to those settings. A policy update does not require a new Dataflow job.
+Final publication transactionally checks the policy key; reconciliation
+notices policy changes even if the profile and candidate catalog are unchanged.
+The retrieval context includes search depth and evidence weights, so a changed
+query recipe cannot reuse an incompatible query cache.
+
+The scheduled evaluator runs bounded coordinate search around the current
+effective policy. It compares exact production model methods on an isolated
+exact cosine vector backend, rejects any hard exclusion violation, requires
+no deterioration on aggregate and individual cases, and requires a
+meaningful quality or workload improvement on both development and a
+separate holdout. Only the selected neighbor and incumbent see the holdout.
+The incumbent is retained when no candidate wins. Every successful learned
+configuration has a monotonic revision; fresh validation of the same policy
+can extend its seven-day validity without changing its revision. Revocation,
+expiry, or a changed embedding/ranking recipe falls back automatically.
+The worker compares the actual ranking instructions hash; a verified
+mismatch revokes that revision. This is bounded local search, not proof of
+a global optimum, calibrated marriage probability, or online A/B efficacy.
+
+**One-time isolated staging setup:** install the scheduled workflow
+`.github/workflows/automatic-matching-tuning.yml` on the repository default
+branch and configure a dedicated Google workload identity/service account.
+Restrict it to the staging benchmark input, the ranking PDF, the existing
+model secret and the required Firestore policy/audit writes; restrict
+workflow identity federation to trusted branches/workflows. Configure
+repository variables `MATCHING_TUNER_PROJECT`,
+`MATCHING_TUNER_WIF_PROVIDER`, `MATCHING_TUNER_SERVICE_ACCOUNT`,
+`MATCHING_TUNER_DATASET_URI` (a restricted gs:// object),
+`MATCHING_TUNER_PDF_BUCKET`, and `MATCHING_TUNER_MAX_MODEL_CALLS` (positive
+logical API call budget, not a monetary cap). Optional PDF path, model and
+bootstrap settings must match the Dataflow job; see the workflow.
+The workflow runs daily or on manual dispatch; it is skipped without these
+settings. Use immutable, versioned instructions and configure provider
+spending limits independently. No deployment or credentials are created by
+this code change.
+
+The input JSON schema is:
+
+    {
+      "schema": 1,
+      "data_kind": "reviewed_fictional",
+      "approved": true,
+      "reviewer_ids": ["reviewer-a", "reviewer-b"],
+      "reviewed_at_us": 1780000000000000,
+      "development": {"label_kind": "reviewed_fictional", "fixture_version": "...", "cases": [...]},
+      "holdout": {"label_kind": "reviewed_fictional", "fixture_version": "...", "cases": [...]}
+    }
+
+Replace the illustrative timestamp with actual review time in epoch
+microseconds. Cases use the compatibility fixture format. A trusted review
+pipeline must deliver new, independently reviewed, fictional batches. The
+job requires at least 30 positive-label cases in EACH split, at most 100
+cases per split and at most 30 candidates per case. Review must be within
+30 days. The source IDs and interview fingerprints of each holdout are
+reserved durably BEFORE paid calls, so crashes and re-labeling cannot cause
+repeated search on the same source cases. Use new fictional subjects, do
+not relabel or paraphrase old holdouts, and do not upload private customer
+answers. A reviewer field is an assertion from the trusted feed, not proof
+of independent review. Missing or already consumed input makes no update.
+
+The evaluator automatically publishes only after reviewed-provider evaluation
+and a transaction comparing the exact incumbent and raw revision.
+`MATCHING_POLICY_EXPERIMENTS` contains aggregate audit data;
+`MATCHING_POLICY_USED_HOLDOUTS` contains server-only consumption markers.
+Client reads and writes are denied. Production IAM, retention and monitoring
+must be configured separately. An unsuccessful job keeps the incumbent;
+an expired policy falls back to baseline. It is not a production rollout:
+validate actual provider, GCP/Pinecone, policy-change and failure recovery
+behavior in staging first. Offline pair counts are cost proxies, not
+observed latency or spend.
+
+**Scope of learnable parameters:** current automatic controls cover refresh
+interval and four ranking parameters. The remaining model identities,
+temperature, question prioritization, cache TTLs, batch sizes and match
+confidence curve require distinct evaluators or operational telemetry
+before automatic changes are justified. Derive structural counts from
+authoritative question definitions rather than optimize them. Verification,
+consent, privacy, age/reciprocity, lease/transaction correctness, capacity
+and spending caps, and promotion safety bounds must not be relaxed by the
+optimizer. Review these with the privacy and safety owners. The current
+percentage is a heuristic, not an outcome probability.
+
 ### DLQ persistence contract
 
 Tagged streaming error branches are wired to `WriteToDLQFn`, which writes a

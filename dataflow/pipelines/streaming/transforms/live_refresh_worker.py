@@ -28,7 +28,7 @@ from .next_question import (
     Layer1CandidateDoFn, Layer2CandidateDoFn, Layer3CandidateDoFn,
     Layer4CandidateDoFn, SelectBestQuestionDoFn,
 )
-from .reranking import CrossEncodeDoFn, RerankMatchesDoFn
+from .reranking import CrossEncodeDoFn, RerankMatchesDoFn, read_pdf_from_firebase
 from .scoring import calculate_weighted_match_score, calculate_candidate_compatibility_score
 from ..utils.question_helpers import answered_question_ids
 from ..utils.matching_policy import parameters_for_claim
@@ -557,8 +557,14 @@ class LiveRefreshWorker:
             self.ensure_models()
             expected_instructions = claim.get("matching_policy", {}).get("instructions_sha256")
             if expected_instructions is not None and hashlib.sha256(self.reranker.ai_instructions.encode()).hexdigest() != expected_instructions:
-                self.store.invalidate_matching_policy(claim)
-                raise SupersededRefresh("Ranking instructions do not match the validated policy")
+                # A long-lived worker may have cached older instructions. Reload
+                # before revoking; a provider read failure should simply retry.
+                instructions = read_pdf_from_firebase(self.args.project, self.args.pdf_bucket,
+                                                      self.args.pdf_instructions_path)
+                self.reranker.ai_instructions = instructions
+                if hashlib.sha256(instructions.encode()).hexdigest() != expected_instructions:
+                    self.store.invalidate_matching_policy(claim)
+                    raise SupersededRefresh("Ranking instructions do not match the validated policy")
         active, rows = self.current_vectors(claim)
         catalog_revision, candidates = self.store.candidate_snapshot(user)
         self.heartbeat(claim)

@@ -72,7 +72,9 @@ def resolve_policy(document, now_us, *, defaults=None, recipe=None):
                 and document.get("revoked") is not True
                 and document["provenance"] == "reviewed_fictional_provider_evaluation"
                 and isinstance(reviewed, str) and len(reviewed) == 64
+                and all(c in "0123456789abcdef" for c in reviewed)
                 and isinstance(instruction_digest, str) and len(instruction_digest) == 64
+                and all(c in "0123456789abcdef" for c in instruction_digest)
                 and type(version) is int and version > 0
                 and type(issued) is int and type(expires) is int
                 and issued <= now_us < expires

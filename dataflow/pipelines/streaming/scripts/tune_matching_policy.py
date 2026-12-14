@@ -42,23 +42,27 @@ def load_bundle(client, uri):
     return json.loads(blob.download_as_bytes(if_generation_match=blob.generation))
 
 
-def reserve_experiment(db, store, dataset, holdout, attempt):
-    """Consume the holdout before paid model calls; a crash cannot retune on it."""
-    used_ref = db.collection(USED).document(holdout)
+def reserve_experiment(db, store, dataset, holdout_keys, attempt):
+    """Consume holdout sources before paid calls; a crash cannot retune on them."""
+    used_refs = [db.collection(USED).document(key) for key in holdout_keys]
     run_ref = db.collection(AUDIT).document(attempt)
 
     @firestore.transactional
     def apply(tx):
-        if used_ref.get(transaction=tx).exists:
+        if any(ref.get(transaction=tx).exists for ref in used_refs):
             return None
         incumbent = store.matching_policy(tx)
         raw = snapshot_data(store.matching_policy_ref().get(transaction=tx))
-        tx.create(used_ref, {"dataset": dataset, "attempt": attempt,
-                            "reservedAt": firestore.SERVER_TIMESTAMP})
-        tx.create(run_ref, {"dataset": dataset, "holdout": holdout,
+        revision = raw.get("revision", 0)
+        if type(revision) is not int or revision < 0:
+            raise ValueError("Invalid stored policy revision")
+        for used_ref in used_refs:
+            tx.create(used_ref, {"dataset": dataset, "attempt": attempt,
+                                "reservedAt": firestore.SERVER_TIMESTAMP})
+        tx.create(run_ref, {"dataset": dataset, "holdout_source_keys": len(holdout_keys),
                             "incumbentKey": incumbent["key"], "status": "running",
                             "createdAt": firestore.SERVER_TIMESTAMP})
-        return incumbent, raw.get("revision", 0)
+        return incumbent, revision
 
     return apply(db.transaction())
 
@@ -133,15 +137,20 @@ def main():
     if bundle is None:
         print("No reviewed benchmark available; no model calls or policy changes")
         return 0
-    development, holdout, dataset, holdout_material = validate_reviewed_bundle(bundle, now_us())
+    development, holdout, dataset, holdout_keys = validate_reviewed_bundle(bundle, now_us())
     attempt = uuid4().hex
-    reservation = reserve_experiment(db, store, dataset, holdout_material, attempt)
+    reservation = reserve_experiment(db, store, dataset, holdout_keys, attempt)
     if reservation is None:
         print("Holdout already consumed; awaiting a fresh reviewed batch")
         return 0
     incumbent, raw_revision = reservation
     try:
         instructions = read_pdf_from_firebase(args.project, args.pdf_bucket, args.pdf_instructions_path)
+        import hashlib
+        instructions_hash = hashlib.sha256(instructions.encode()).hexdigest()
+        if incumbent["instructions_sha256"] is not None and instructions_hash != incumbent["instructions_sha256"]:
+            store.invalidate_matching_policy({"matching_policy": incumbent})
+            raise RuntimeError("Instructions changed; evaluate a fresh batch against the deployment baseline")
         models = provider_models(instructions, args.adaptive_rerank_model,
                                  api_key=access_secret(args.project, "OPENAI_API_KEY"))
         result = evaluate_neighbours(development, holdout, models, incumbent["parameters"], args.max_model_calls)

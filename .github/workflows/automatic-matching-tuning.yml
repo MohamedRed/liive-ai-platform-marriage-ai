@@ -27,11 +27,11 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: dataflow/pipelines/streaming/requirements.txt
+      - run: python -m pip install -r dataflow/pipelines/streaming/requirements.txt
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.MATCHING_TUNER_WIF_PROVIDER }}
           service_account: ${{ vars.MATCHING_TUNER_SERVICE_ACCOUNT }}
-      - run: python -m pip install -r dataflow/pipelines/streaming/requirements.txt
       - name: Evaluate fresh reviewed benchmark and publish validated policy
         env:
           TUNER_PROJECT: ${{ vars.MATCHING_TUNER_PROJECT }}

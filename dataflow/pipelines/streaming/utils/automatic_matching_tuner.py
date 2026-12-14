@@ -50,14 +50,22 @@ def validate_reviewed_bundle(bundle, now_us):
         if len(profile_ids) != len(set(profile_ids)):
             raise ValueError("Profile repeated within reviewed split")
     validate_splits(development, holdout)
-    # Reserve both profile material and profile IDs, ignoring label changes
-    # and fixture version strings. Renaming a fixture is not fresh evidence.
-    def material(record):
-        return {"profile": {k: v for k, v in record["profile"].items() if k != "id"},
-                "identity": record["identity"], "wali": record["wali"], "questions": record["questions"]}
-    records = [row for case in holdout["cases"] for row in [case["source"], *case["candidates"]]]
-    holdout_material = digest(sorted(digest(material(row)) for row in records))
-    return development, holdout, digest(bundle), holdout_material
+    # Reserve source IDs and normalized interview material individually.
+    # Relabeling or adding a case cannot reuse most of an earlier holdout.
+    def interview_key(record):
+        pairs = [[qa.get("question", ""), qa.get("answer", "")]
+                 for qa in record["questions"].values()]
+        return digest(sorted(digest(pair) for pair in pairs))
+    dev_records = [row for case in development["cases"] for row in [case["source"], *case["candidates"]]]
+    holdout_sources = [case["source"] for case in holdout["cases"]]
+    source_keys = [interview_key(row) for row in holdout_sources]
+    if len(source_keys) != len(set(source_keys)) or set(source_keys) & {interview_key(row) for row in dev_records}:
+        raise ValueError("Holdout source interview material overlaps")
+    consumed_keys = sorted(
+        [digest(["holdout_source_id", row["id"]]) for row in holdout_sources]
+        + [digest(["holdout_interview", key]) for key in source_keys]
+    )
+    return development, holdout, digest(bundle), consumed_keys
 
 
 def per_case_nonregressing(candidate, reference):
