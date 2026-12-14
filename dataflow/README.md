@@ -249,6 +249,33 @@ backend production readiness GitHub Action runs the repository-level smoke after
 installing `dataflow/pipelines/streaming/requirements.txt`, so missing runtime
 packages fail before deployment.
 
+### Streaming graph and refresh window contract
+
+The live graph uses fixed event-time windows of 15 seconds by default
+(`--matching_window_seconds`, or `MATCHING_WINDOW_SECONDS` in deployment config).
+All branches inherit these windows. Verified users' history reads and
+scoreboard-triggered reranks are coalesced by user within each window. This is
+not an exactly-once guarantee for individual answer edits: concurrent edits
+and stale writes across windows still require version guards.
+
+The pilot setting emits no late panes (`allowed_lateness=0`). Events delivered
+after the watermark has closed their window can miss grouped refresh work;
+late-event reconciliation/replay must be validated before a real deployment.
+A completed refresh is also not a guarantee that every upstream cloud write
+succeeded. Verify no-hit/empty-answer and partial-failure behavior separately.
+
+Run credential-free import, graph construction, and grouped data-contract tests
+in an environment with streaming dependencies installed:
+
+```bash
+python3 -m unittest dataflow.pipelines.streaming.tests.test_streaming_runtime_contracts -v
+```
+
+The full graph test builds and serializes the unbounded Pub/Sub graph without
+launching a runner or setting up live service clients. The bounded DirectRunner
+tests exercise grouping with fictional inputs. Neither constitutes an
+end-to-end cloud execution test.
+
 ### DLQ persistence contract
 
 Tagged streaming error branches are wired to `WriteToDLQFn`, which writes a
