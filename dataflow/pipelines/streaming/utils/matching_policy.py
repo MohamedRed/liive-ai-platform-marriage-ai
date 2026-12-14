@@ -11,13 +11,18 @@ import math
 from numbers import Real
 
 from .incremental_refresh import digest, embedding_recipe
+from .model_inference import (
+    DEFAULT_RERANK_MODEL, DEFAULT_EFFORT, DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS,
+    RERANK_MODELS, EFFORTS, validate_inference,
+)
 
-POLICY_SCHEMA = 1
+POLICY_SCHEMA = 2
 BASELINE = {"top_k": 20, "rerank_top_n": 10, "preference_weight": 1.0,
-            "attribute_weight": 0.4}
+            "attribute_weight": 0.4, "rerank_model": DEFAULT_RERANK_MODEL,
+            "rerank_effort": DEFAULT_EFFORT, "rerank_temperature": DEFAULT_TEMPERATURE,
+            "rerank_max_tokens": DEFAULT_MAX_TOKENS}
 MAX_POLICY_AGE_SECONDS = 7 * 24 * 3600
 CROSS_ENCODER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
-DEFAULT_RERANK_MODEL = "gpt-4o-mini"
 
 
 def validated_parameters(parameters):
@@ -34,6 +39,7 @@ def validated_parameters(parameters):
         if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value) or not lower <= value <= 1.0:
             raise ValueError("Matching weight outside approved bounds")
         result[key] = float(value)
+    result.update(validate_inference(parameters))
     return result
 
 
@@ -43,13 +49,17 @@ def defaults_from_args(args=None):
         "rerank_top_n": getattr(args, "rerank_top_n", BASELINE["rerank_top_n"]),
         "preference_weight": getattr(args, "weight_preference_fulfillment", BASELINE["preference_weight"]),
         "attribute_weight": getattr(args, "weight_attribute_similarity", BASELINE["attribute_weight"]),
+        "rerank_model": getattr(args, "adaptive_rerank_model", DEFAULT_RERANK_MODEL),
+        "rerank_effort": getattr(args, "adaptive_rerank_effort", DEFAULT_EFFORT),
+        "rerank_temperature": getattr(args, "adaptive_rerank_temperature", DEFAULT_TEMPERATURE),
+        "rerank_max_tokens": getattr(args, "adaptive_rerank_max_tokens", DEFAULT_MAX_TOKENS),
     })
 
 
 def runtime_recipe(args=None):
     # Instructions object must be versioned/immutable for a policy lifetime.
     # The worker additionally checks the actual instructions hash at execution.
-    return digest(["matching-policy-v1", embedding_recipe(), CROSS_ENCODER_MODEL,
+    return digest(["matching-policy-v2", embedding_recipe(), CROSS_ENCODER_MODEL, sorted(RERANK_MODELS),
                    getattr(args, "adaptive_rerank_model", DEFAULT_RERANK_MODEL),
                    getattr(args, "pdf_bucket", ""), getattr(args, "pdf_instructions_path", ""),
                    defaults_from_args(args)])
@@ -97,7 +107,15 @@ def neighbouring_configurations(parameters):
     current = validated_parameters(parameters)
     yield {"name": "baseline", **current}
     seen = {tuple(current.items())}
+    temperature_values = (() if current["rerank_effort"] != "none" else
+                          (max(0.0, round(current["rerank_temperature"] - 0.15, 4)),
+                           min(0.7, round(current["rerank_temperature"] + 0.15, 4))))
     for key, values in (
+        ("rerank_model", tuple(sorted(RERANK_MODELS))),
+        ("rerank_effort", EFFORTS),
+        ("rerank_temperature", temperature_values),
+        ("rerank_max_tokens", (max(1024, current["rerank_max_tokens"] // 2),
+                               min(8192, current["rerank_max_tokens"] * 2))),
         ("top_k", (max(1, current["top_k"] // 2), min(50, current["top_k"] * 2))),
         ("rerank_top_n", (max(1, current["rerank_top_n"] - 2), min(20, current["rerank_top_n"] + 2))),
         ("preference_weight", (max(0.1, round(current["preference_weight"] - 0.1, 4)),

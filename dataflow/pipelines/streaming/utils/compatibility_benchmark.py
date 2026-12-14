@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 from .matching_evaluation import evaluate_case, evaluate_dataset
 from .matching_policy import CROSS_ENCODER_MODEL
+from .model_inference import DEFAULT_RERANK_MODEL, DEFAULT_EFFORT, DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS
 from ..transforms.eligibility import is_profile_matchable, verification_is_verified
 from ..transforms.live_refresh_worker import LiveRefreshWorker, NAMESPACE
 
@@ -132,7 +133,7 @@ def smoke_models():
             predict=lambda pairs, **kwargs: [cosine(lexical_vector(a), lexical_vector(b)) for a, b in pairs]
         )),
         reranker=SimpleNamespace(_get_compatibility_score_and_questions=lambda a, b, *,
-                                 cross_encoder_score, scoreboard_score: (
+                                 cross_encoder_score, scoreboard_score, **kwargs: (
             100 * (0.5 * cross_encoder_score + 0.5 * scoreboard_score), [], None
         )),
         model_info={"mode": "lexical_smoke_doubles"},
@@ -209,7 +210,9 @@ def validate_fixture(fixture):
 
 
 def run_benchmark(fixture, models, *, k=3, top_k=20, rerank_top_n=10,
-                  preference_weight=1.0, attribute_weight=0.4):
+                  preference_weight=1.0, attribute_weight=0.4,
+                  rerank_model=None, rerank_effort=DEFAULT_EFFORT,
+                  rerank_temperature=DEFAULT_TEMPERATURE, rerank_max_tokens=DEFAULT_MAX_TOKENS):
     """Run build_vectors, retrieve and rank without supplying relevance labels."""
     validate_fixture(fixture)
     if any(type(v) is not int or v <= 0 for v in (k, top_k, rerank_top_n)):
@@ -223,7 +226,10 @@ def run_benchmark(fixture, models, *, k=3, top_k=20, rerank_top_n=10,
         args = SimpleNamespace(project="offline-benchmark", pinecone_index="exact-cosine",
             top_k=top_k, rerank_top_n=rerank_top_n,
             weight_preference_fulfillment=preference_weight,
-            weight_attribute_similarity=attribute_weight)
+            weight_attribute_similarity=attribute_weight,
+            adaptive_rerank_model=rerank_model or models.model_info.get("reranker", DEFAULT_RERANK_MODEL),
+            adaptive_rerank_effort=rerank_effort, adaptive_rerank_temperature=rerank_temperature,
+            adaptive_rerank_max_tokens=rerank_max_tokens)
         worker = LiveRefreshWorker(args, None)
         worker.store, worker.index = LocalStore(), ExactCosineIndex()
         worker.heartbeat = lambda *args, **kwargs: None
@@ -276,6 +282,7 @@ def run_benchmark(fixture, models, *, k=3, top_k=20, rerank_top_n=10,
             "statement_vectors": len(worker.index.vectors),
             "vector_queries": worker.index.query_count,
             "reranked_pairs": len(matches),
+            "rerank_measurements": claim.get("rerank_measurements", []),
             "elapsed_seconds": round(time.perf_counter() - started, 3),
         })
     return {

@@ -32,6 +32,7 @@ from .reranking import CrossEncodeDoFn, RerankMatchesDoFn, read_pdf_from_firebas
 from .scoring import calculate_weighted_match_score, calculate_candidate_compatibility_score
 from ..utils.question_helpers import answered_question_ids
 from ..utils.matching_policy import parameters_for_claim
+from ..utils.model_inference import INFERENCE_FIELDS
 from ..utils.adaptive_batching import AdaptiveBatchSize
 from ..utils.incremental_refresh import (
     answer_fingerprint, embedding_recipe, previous_answer_entries,
@@ -509,6 +510,7 @@ class LiveRefreshWorker:
         if len(scores) != len(ordered):
             raise RuntimeError("Cross-encoder result count mismatch")
         matches = []
+        claim["rerank_measurements"] = []
         for user, pair, cross_score in zip(ordered, pairs, scores):
             self.heartbeat(claim)
             if not math.isfinite(float(cross_score)):
@@ -516,9 +518,13 @@ class LiveRefreshWorker:
             ai_score, questions, error = self.reranker._get_compatibility_score_and_questions(
                 pair[0], pair[1], cross_encoder_score=float(cross_score),
                 scoreboard_score=evidence[user]["score"],
+                **{key: parameters[key] for key in INFERENCE_FIELDS},
             )
             if error or not math.isfinite(ai_score):
                 raise RuntimeError("Compatibility reranking failed")
+            measured = getattr(self.reranker, "last_request_metrics", None)
+            if isinstance(measured, dict):
+                claim["rerank_measurements"].append(dict(measured))
             # Only source-facing generic reasons are retained; the original
             # rationale may disclose a potential partner's private answer.
             questions = [

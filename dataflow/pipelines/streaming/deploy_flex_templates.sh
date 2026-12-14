@@ -56,7 +56,10 @@ if [[ "${ADAPTIVE_REFRESH_SHADOW}" != "true" && "${ADAPTIVE_REFRESH_SHADOW}" != 
     exit 2
 fi
 ADAPTIVE_REFRESH_LIVE="${ADAPTIVE_REFRESH_LIVE:-true}"
-ADAPTIVE_RERANK_MODEL="${ADAPTIVE_RERANK_MODEL:-gpt-4o-mini}"
+ADAPTIVE_RERANK_MODEL="${ADAPTIVE_RERANK_MODEL:-gpt-6-luna}"
+ADAPTIVE_RERANK_EFFORT="${ADAPTIVE_RERANK_EFFORT:-none}"
+ADAPTIVE_RERANK_TEMPERATURE="${ADAPTIVE_RERANK_TEMPERATURE:-0.3}"
+ADAPTIVE_RERANK_MAX_TOKENS="${ADAPTIVE_RERANK_MAX_TOKENS:-4096}"
 if [[ "${ADAPTIVE_REFRESH_LIVE}" != "true" && "${ADAPTIVE_REFRESH_LIVE}" != "false" ]]; then
     echo "ADAPTIVE_REFRESH_LIVE must be true or false." >&2
     exit 2
@@ -199,6 +202,9 @@ gcloud dataflow flex-template run "streaming-job-$(date +%Y%m%d-%H%M%S)" \
     --parameters adaptive_refresh_shadow="${ADAPTIVE_REFRESH_SHADOW}" \
     --parameters adaptive_refresh_live="${ADAPTIVE_REFRESH_LIVE}" \
     --parameters adaptive_rerank_model="${ADAPTIVE_RERANK_MODEL}" \
+    --parameters adaptive_rerank_effort="${ADAPTIVE_RERANK_EFFORT}" \
+    --parameters adaptive_rerank_temperature="${ADAPTIVE_RERANK_TEMPERATURE}" \
+    --parameters adaptive_rerank_max_tokens="${ADAPTIVE_RERANK_MAX_TOKENS}" \
     --parameters pdf_bucket="${PDF_BUCKET}" \
     --parameters pdf_instructions_path="${PDF_INSTRUCTIONS_PATH}" \
     --parameters tasks_location="${TASKS_LOCATION}" \

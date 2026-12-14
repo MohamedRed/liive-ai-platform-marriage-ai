@@ -5,6 +5,8 @@ import apache_beam as beam
 import logging
 import json
 import traceback
+import math
+import time
 import io # For PDF reading
 from datetime import datetime # For lying score history formatting
 from typing import Dict, Any, Tuple, List
@@ -21,6 +23,10 @@ from .common import MetricNames, COLLECTIONS # Import COLLECTIONS if needed here
 from .match_write_guard import latest_source_version
 # Import utility functions
 from ..utils import access_secret
+from ..utils.model_inference import (
+    DEFAULT_RERANK_MODEL, DEFAULT_EFFORT, DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS,
+    chat_parameters, usage_record,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -539,8 +545,9 @@ class RerankMatchesDoFn(beam.DoFn):
     OUTPUT_ERROR_TAG = 'error' # Define error tag
     # Uses OpenAI to rerank matches based on profile compatibility.
     # Expects scores to be provided in the input element.
-    def __init__(self, project_id, profiles_collection, pdf_bucket, pdf_instructions_path, model_name="o1-mini"):
+    def __init__(self, project_id, profiles_collection, pdf_bucket, pdf_instructions_path, model_name=DEFAULT_RERANK_MODEL):
         self.model_name = model_name
+        self.last_request_metrics = None
         self.project_id = project_id
         self.profiles_collection = profiles_collection # Firestore collection for profiles
         self.pdf_bucket = pdf_bucket
@@ -621,7 +628,11 @@ class RerankMatchesDoFn(beam.DoFn):
     def _get_compatibility_score_and_questions(self, source_profile_fmt: str, match_profile_fmt: str, 
                                                cross_encoder_score: float | None = None, 
                                                scoreboard_score: float | None = None,
-                                               source_user_consistency_score: float | None = None):
+                                               source_user_consistency_score: float | None = None, *,
+                                               rerank_model=None, rerank_effort=DEFAULT_EFFORT,
+                                               rerank_temperature=DEFAULT_TEMPERATURE,
+                                               rerank_max_tokens=DEFAULT_MAX_TOKENS):
+        self.last_request_metrics = None
         # ... (LLM Prompt modification)
         context = ""
         if source_user_consistency_score is not None:
@@ -663,42 +674,48 @@ class RerankMatchesDoFn(beam.DoFn):
         # Ensure error handling and default return values are robust.
         result_str = '[unavailable]'
         try:
+            settings = chat_parameters({"rerank_model": rerank_model or self.model_name,
+                "rerank_effort": rerank_effort, "rerank_temperature": rerank_temperature,
+                "rerank_max_tokens": rerank_max_tokens})
+            started = time.perf_counter()
             response = self.openai_client.chat.completions.create(
-                model=self.model_name,
+                **settings,
                 messages=[
                     {"role": "system", "content": self.ai_instructions}, 
                     {"role": "user", "content": prompt}
                 ],
-                temperature=0.3, 
                 response_format={ "type": "json_object" } 
             )
-            result_str = response.choices[0].message.content
+            choice = response.choices[0]
+            if choice.finish_reason != "stop" or getattr(choice.message, "refusal", None):
+                raise ValueError("Incomplete or refused ranking response")
+            result_str = choice.message.content
             result = json.loads(result_str)
-
-            score = float(result.get('score', 0)) 
+            if not isinstance(result, dict) or type(result.get("score")) not in (int, float):
+                raise ValueError("Missing or invalid ranking score")
+            score = float(result["score"])
+            if not math.isfinite(score) or not 0 <= score <= 100:
+                raise ValueError("Ranking score outside contract") 
             questions = []
-            raw_questions = result.get('suggested_questions', [])
-            if isinstance(raw_questions, list):
-                 for q in raw_questions:
-                      if isinstance(q, dict) and 'question' in q and 'rationale' in q and 'section' in q:
-                           questions.append({
-                                'question': str(q['question']),
-                                'rationale': str(q['rationale']),
-                                'section': str(q['section'])
-                           })
-                      else:
-                           self.logger.warning(f"Malformed suggested question item: {q}")
-            else:
-                 self.logger.warning(f"Unexpected format for suggested_questions: {raw_questions}")
-            return min(max(score, 0), 100), questions, None
+            raw_questions = result.get("suggested_questions")
+            sections = {"religious_practice", "family_values", "education", "personality", "hobbies", "lifestyle", "goals"}
+            if not isinstance(raw_questions, list) or len(raw_questions) > 3:
+                raise ValueError("Invalid follow-up question list")
+            for q in raw_questions:
+                if (not isinstance(q, dict) or any(not isinstance(q.get(key), str) or not q[key].strip()
+                        for key in ("question", "rationale", "section")) or q["section"] not in sections):
+                    raise ValueError("Malformed follow-up question")
+                questions.append({key: q[key] for key in ("question", "rationale", "section")})
+            self.last_request_metrics = usage_record(response, settings["model"], time.perf_counter() - started)
+            return score, questions, None
         except (ValueError, KeyError, json.JSONDecodeError) as e:
-            error_message = f"RerankMatchesDoFn compatibility LLM response parse failed: {str(e)}"
-            self.logger.error(f"{error_message}\nResponse string: '{result_str if 'result_str' in locals() else '[unavailable]'}'", exc_info=True)
+            error_message = "RerankMatchesDoFn compatibility LLM response parse failed: " + type(e).__name__
+            self.logger.error(error_message)
             self.error_counter.inc()
             return 0, [], error_message
         except Exception as e:
-             error_message = f"RerankMatchesDoFn compatibility LLM call failed: {str(e)}"
-             self.logger.error(error_message, exc_info=True)
+             error_message = "RerankMatchesDoFn compatibility LLM call failed: " + type(e).__name__
+             self.logger.error(error_message)
              self.error_counter.inc()
              return 0, [], error_message
 

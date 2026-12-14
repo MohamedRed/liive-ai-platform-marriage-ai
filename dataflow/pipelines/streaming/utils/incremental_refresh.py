@@ -15,7 +15,7 @@ from ..common import config
 
 # Bump when changing parsing instructions, segmentation schema or embedding
 # input formatting; model names are included separately in the recipe.
-ANSWER_PIPELINE_REVISION = "answer-statements-v1"
+ANSWER_PIPELINE_REVISION = "answer-statements-v2"
 
 
 def digest(value):
@@ -27,7 +27,8 @@ def digest(value):
 def embedding_recipe():
     return digest([
         ANSWER_PIPELINE_REVISION, config.ANSWER_PARSING_MODEL_NAME,
-        config.STATEMENT_EMBEDDING_MODEL_NAME,
+        config.ANSWER_PARSING_REASONING_EFFORT, config.ANSWER_PARSING_TEMPERATURE,
+        config.ANSWER_PARSING_MAX_COMPLETION_TOKENS, config.STATEMENT_EMBEDDING_MODEL_NAME,
     ])
 
 

@@ -130,8 +130,11 @@ def parse_pipeline_options(argv=None):
                         help='Evaluate alternative refresh intervals without changing live scheduling')
     parser.add_argument('--adaptive_refresh_live', choices=('true', 'false'), default='true',
                         help='Use the exclusive, versioned adaptive timer consumer (default true; false selects legacy mode)')
-    parser.add_argument('--adaptive_rerank_model', default='gpt-4o-mini',
-                        help='JSON-compatible reranking model for the adaptive pilot')
+    parser.add_argument('--adaptive_rerank_model', default='gpt-6-luna',
+                        help='Bootstrap approved reranking model for the adaptive pilot')
+    parser.add_argument('--adaptive_rerank_effort', default='none', choices=('none', 'low', 'medium'))
+    parser.add_argument('--adaptive_rerank_temperature', type=float, default=0.3)
+    parser.add_argument('--adaptive_rerank_max_tokens', type=int, default=4096)
 
     # Scoreboard Weights (New)
     parser.add_argument('--weight_preference_fulfillment', type=float, default=1.0, help='Weight for AP/PA matches in scoreboard')

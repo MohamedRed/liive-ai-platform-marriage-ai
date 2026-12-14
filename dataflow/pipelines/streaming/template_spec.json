@@ -125,7 +125,28 @@
     {
       "name": "adaptive_rerank_model",
       "label": "Adaptive Reranking Model",
-      "helpText": "JSON-compatible OpenAI model for the adaptive pilot; default gpt-4o-mini.",
+      "helpText": "Bootstrap approved reranker, default gpt-6-luna; learned policy may select another approved model.",
+      "isOptional": true
+    },
+    {
+      "name": "adaptive_rerank_effort",
+      "label": "Bootstrap Rerank Reasoning Effort",
+      "helpText": "none/low/medium; default none",
+      "regexes": [
+        "^(none|low|medium)$"
+      ],
+      "isOptional": true
+    },
+    {
+      "name": "adaptive_rerank_temperature",
+      "label": "Bootstrap Rerank Temperature",
+      "helpText": "Temperature when reasoning effort is none, default 0.3",
+      "isOptional": true
+    },
+    {
+      "name": "adaptive_rerank_max_tokens",
+      "label": "Bootstrap Rerank Completion Budget",
+      "helpText": "1024–8192 output/reasoning tokens; default 4096",
       "isOptional": true
     },
     {
