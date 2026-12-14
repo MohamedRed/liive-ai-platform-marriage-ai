@@ -62,10 +62,13 @@ def usage_record(response, requested_model, elapsed_seconds):
         or not math.isfinite(elapsed_seconds) or elapsed_seconds < 0
     ):
         return None
+    served = getattr(response, "model", None)
+    if not isinstance(served, str) or not (served == requested_model or served.startswith(requested_model + "-")):
+        return None
     rates = RERANK_MODELS[requested_model]
     cost = (prompt_tokens * rates["input_usd_per_million"]
             + completion_tokens * rates["output_usd_per_million"]) / 1_000_000
     return {"requested_model": requested_model,
-            "served_model": str(getattr(response, "model", requested_model)),
+            "served_model": served,
             "input_tokens": prompt_tokens, "output_tokens": completion_tokens,
             "elapsed_seconds": elapsed_seconds, "estimated_uncached_usd": cost}

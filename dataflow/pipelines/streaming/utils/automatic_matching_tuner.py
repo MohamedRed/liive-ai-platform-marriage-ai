@@ -10,7 +10,7 @@ from __future__ import annotations
 from .incremental_refresh import digest
 from .matching_experiments import (
     ModelCallBudget, memoized_models, summarize, nonregressing, meaningful_gain,
-    validate_splits,
+    validate_splits, RerankingExperimentError,
 )
 from .compatibility_benchmark import run_benchmark
 from .matching_policy import neighbouring_configurations, validated_parameters
@@ -20,6 +20,10 @@ MAX_CASES_PER_SPLIT = 100
 MAX_CANDIDATES_PER_CASE = 30
 MAX_REVIEW_AGE_SECONDS = 30 * 24 * 3600
 RANKING_K = 3
+# Explicit engineering envelopes, not learned quality targets.
+MAX_COST_RATIO = 2.0
+MAX_LATENCY_RATIO = 1.5
+MIN_RESOURCE_SAVING = 0.20
 
 
 def validate_reviewed_bundle(bundle, now_us):
@@ -90,14 +94,36 @@ def per_case_nonregressing(candidate, reference):
     return True
 
 
-def choose(results):
+def inference_resource_gate(candidate, reference):
+    """Compare measured request usage, not total service cost or latency."""
+    if not candidate.get("rerank_measurements_complete") or not reference.get("rerank_measurements_complete"):
+        return False
+    return (candidate["rerank_estimated_usd"] <= reference["rerank_estimated_usd"] * MAX_COST_RATIO
+            and candidate["rerank_request_seconds"] <= reference["rerank_request_seconds"] * MAX_LATENCY_RATIO)
+
+
+def measured_gain(candidate, reference):
+    if meaningful_gain(candidate, reference):
+        return True
+    for key in ("rerank_estimated_usd", "rerank_request_seconds"):
+        old, new = reference.get(key), candidate.get(key)
+        if old is not None and new is not None and old > 0 and new <= old * (1 - MIN_RESOURCE_SAVING):
+            return True
+    return False
+
+
+def choose(results, *, require_measurements=False):
     reference = results[0]
     if any(row["hard_violations"] for row in results):
         return reference
     feasible = [row for row in results[1:] if per_case_nonregressing(row, reference)
-                and meaningful_gain(row, reference)]
+                and (inference_resource_gate(row, reference) if require_measurements else True)
+                and (measured_gain(row, reference) if require_measurements else meaningful_gain(row, reference))]
     return min(feasible, key=lambda row: (row["conflicts_at_1"], -row["ndcg"],
-               -row["recall"], -row["retrieval_recall"], row["reranked_pairs"],
+               -row["recall"], -row["retrieval_recall"],
+               row.get("rerank_estimated_usd") if row.get("rerank_estimated_usd") is not None else float("inf"),
+               row.get("rerank_request_seconds") if row.get("rerank_request_seconds") is not None else float("inf"),
+               row["reranked_pairs"],
                row["vector_queries"], row["configuration"]["name"])) if feasible else reference
 
 
@@ -118,25 +144,41 @@ def evaluate_neighbours(development, holdout, models, incumbent, max_model_calls
         return summarize(run_benchmark(fixture, wrapped, k=RANKING_K, **params), configuration)
 
     dev_models = memoized_models(models, budget)
-    development_results = [run(development, cfg, dev_models) for cfg in configurations]
-    chosen = choose(development_results)
+    development_results = [run(development, configurations[0], dev_models)]
+    failed_arms = []
+    for config in configurations[1:]:
+        try:
+            development_results.append(run(development, config, dev_models))
+        except RerankingExperimentError:
+            failed_arms.append(config["name"])
+    chosen = choose(development_results, require_measurements=True)
     del dev_models
     holdout_models = memoized_models(models, budget)
     reference = run(holdout, configurations[0], holdout_models)
-    comparison = (reference if chosen is development_results[0]
-                  else run(holdout, chosen["configuration"], holdout_models))
+    holdout_failed = False
+    comparison = reference
+    if chosen is not development_results[0]:
+        try:
+            comparison = run(holdout, chosen["configuration"], holdout_models)
+        except RerankingExperimentError:
+            holdout_failed = True
+            failed_arms.append("holdout:" + chosen["configuration"]["name"])
     hard_failure = any(row["hard_violations"] for row in
                        [*development_results, reference, comparison])
-    safe = not hard_failure and per_case_nonregressing(comparison, reference)
+    measured_incumbent = (development_results[0]["rerank_measurements_complete"]
+                          and reference["rerank_measurements_complete"])
+    safe = (not hard_failure and not holdout_failed and measured_incumbent
+            and per_case_nonregressing(comparison, reference)
+            and inference_resource_gate(comparison, reference))
     changed = (chosen is not development_results[0] and safe
-               and meaningful_gain(comparison, reference))
+               and measured_gain(comparison, reference))
     # Fresh evaluation of the incumbent can extend its lifetime even when no
     # candidate wins. Never promote when a hard exclusion test fails.
     selected = chosen if changed else development_results[0]
     params = validated_parameters({k: v for k, v in selected["configuration"].items() if k != "name"})
     return {
         "parameters": params, "promote": changed, "hard_failure": hard_failure,
-        "incumbent_validated": not hard_failure,
+        "incumbent_validated": not hard_failure and measured_incumbent,
         "decision": ("blocked_hard_violations" if hard_failure else
                      "promote_validated_neighbour" if changed else "retain_incumbent"),
         "development_cases": development_results[0]["case_count"],
@@ -146,5 +188,12 @@ def evaluate_neighbours(development, holdout, models, incumbent, max_model_calls
         "holdout_baseline_pairs": reference["reranked_pairs"],
         "holdout_candidate_pairs": comparison["reranked_pairs"],
         "configurations_tested": len(configurations),
+        "failed_arms": failed_arms,
+        "holdout_baseline_estimated_usd": reference["rerank_estimated_usd"],
+        "holdout_candidate_estimated_usd": comparison["rerank_estimated_usd"],
+        "holdout_baseline_request_seconds": reference["rerank_request_seconds"],
+        "holdout_candidate_request_seconds": comparison["rerank_request_seconds"],
+        "holdout_baseline_models": reference["served_models"],
+        "holdout_candidate_models": comparison["served_models"],
         **budget.report(),
     }

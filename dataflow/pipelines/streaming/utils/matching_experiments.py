@@ -32,6 +32,10 @@ MIN_PAIR_SAVING = 0.20
 EPSILON = 1e-12
 
 
+class RerankingExperimentError(RuntimeError):
+    """An individual experimental arm failed the inference contract."""
+
+
 class ModelCallBudget:
     """Count logical parsing/embedding/reranking calls, not dollars or tokens.
 
@@ -63,6 +67,8 @@ def memoized_models(models, budget):
     responses reduces confounding and cost, but does not measure run-to-run
     variance. Exceptions and unsuccessful reranker responses are not cached.
     """
+    reranker_proxy = SimpleNamespace(last_request_metrics=None)
+
     def wrap(stage, fn, validate=None):
         cache = {}
 
@@ -70,27 +76,35 @@ def memoized_models(models, budget):
             key = (args, tuple(sorted(kwargs.items())))
             if key in cache:
                 budget.cache_hits[stage] += 1
-                return deepcopy(cache[key])
+                value, measured = deepcopy(cache[key])
+                if stage == "reranker":
+                    reranker_proxy.last_request_metrics = measured
+                return value
             budget.consume(stage)
             value = fn(*args, **kwargs)
             if validate is not None:
                 validate(value)
-            cache[key] = deepcopy(value)
+            measured = (getattr(models.reranker, "last_request_metrics", None)
+                        if stage == "reranker" else None)
+            cache[key] = deepcopy((value, measured))
+            if stage == "reranker":
+                reranker_proxy.last_request_metrics = deepcopy(measured)
             return value
         return call
 
     def validate_rank(value):
         if not isinstance(value, tuple) or len(value) != 3 or value[2] is not None:
-            raise RuntimeError("Reranking failed during experiment")
+            raise RerankingExperimentError("Reranking failed during experiment")
 
+    reranker_proxy._get_compatibility_score_and_questions = wrap(
+        "reranker", models.reranker._get_compatibility_score_and_questions, validate_rank)
     return SimpleNamespace(
         parser=SimpleNamespace(_get_statements_from_llm=wrap(
             "parser", models.parser._get_statements_from_llm)),
         embedder=SimpleNamespace(_get_embedding=wrap(
             "embedding", models.embedder._get_embedding)),
         cross=models.cross,
-        reranker=SimpleNamespace(_get_compatibility_score_and_questions=wrap(
-            "reranker", models.reranker._get_compatibility_score_and_questions, validate_rank)),
+        reranker=reranker_proxy,
         model_info=models.model_info,
     )
 
@@ -112,6 +126,9 @@ def validate_splits(development, holdout):
 
 def summarize(report, configuration):
     metrics = report["final"]["metrics"]
+    measured = [item for case in report["cases"] for item in case.get("rerank_measurements", [])]
+    pairs = sum(row["reranked_pairs"] for row in report["cases"])
+    complete = pairs > 0 and len(measured) == pairs
     return {
         "configuration": dict(configuration),
         "case_count": report["final"]["case_count"],
@@ -122,7 +139,13 @@ def summarize(report, configuration):
         "precision": metrics["precision_at_k"],
         "hard_violations": metrics["retrieval_hard_violations"] + metrics["ranking_hard_violations"],
         "conflicts_at_1": report["final_conflict_at_1_cases"],
-        "reranked_pairs": sum(row["reranked_pairs"] for row in report["cases"]),
+        "reranked_pairs": pairs,
+        "rerank_measurements_complete": complete,
+        "rerank_input_tokens": sum(row["input_tokens"] for row in measured) if complete else None,
+        "rerank_output_tokens": sum(row["output_tokens"] for row in measured) if complete else None,
+        "rerank_estimated_usd": sum(row["estimated_uncached_usd"] for row in measured) if complete else None,
+        "rerank_request_seconds": sum(row["elapsed_seconds"] for row in measured) if complete else None,
+        "served_models": sorted({row["served_model"] for row in measured}),
         "vector_queries": sum(row["vector_queries"] for row in report["cases"]),
         "ranked_by_case": {row["id"]: row["ranked"] for row in report["cases"]},
         "case_metrics": {row["id"]: {**row["final_metrics"], "conflict_at_1": row["final_conflict_at_1"]}

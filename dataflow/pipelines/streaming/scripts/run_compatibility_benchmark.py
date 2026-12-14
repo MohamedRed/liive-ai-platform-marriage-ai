@@ -14,7 +14,7 @@ def main():
                         help="Opt in to paid model API calls on the bundled fictional profiles")
     parser.add_argument("--instructions-file", type=Path,
                         help="Local text copy of the production ranking instructions")
-    parser.add_argument("--rerank-model", default="gpt-4o-mini")
+    parser.add_argument("--rerank-model", default="gpt-6-luna")
     parser.add_argument("--k", type=int, default=3)
     parser.add_argument("--top-k", type=int, default=20)
     parser.add_argument("--rerank-top-n", type=int, default=10)

@@ -158,6 +158,10 @@ class LiveRefreshWorker:
             stage: Metrics.counter("adaptive_refresh_live", stage + "_batch_errors")
             for stage in ("upsert", "fetch", "delete")
         }
+        self.rerank_input_tokens = Metrics.distribution("adaptive_refresh_live", "rerank_input_tokens")
+        self.rerank_output_tokens = Metrics.distribution("adaptive_refresh_live", "rerank_output_tokens")
+        self.rerank_request_ms = Metrics.distribution("adaptive_refresh_live", "rerank_request_ms")
+        self.rerank_missing_usage = Metrics.counter("adaptive_refresh_live", "rerank_missing_usage")
         self.optional_question_errors = Metrics.counter("adaptive_refresh_live", "question_stage_errors")
         self.statement_count = Metrics.distribution("adaptive_refresh_live", "statement_count")
         self.answer_cache_hits = Metrics.counter("adaptive_refresh_live", "answer_cache_hits")
@@ -525,6 +529,11 @@ class LiveRefreshWorker:
             measured = getattr(self.reranker, "last_request_metrics", None)
             if isinstance(measured, dict):
                 claim["rerank_measurements"].append(dict(measured))
+                self.rerank_input_tokens.update(measured["input_tokens"])
+                self.rerank_output_tokens.update(measured["output_tokens"])
+                self.rerank_request_ms.update(round(measured["elapsed_seconds"] * 1000))
+            else:
+                self.rerank_missing_usage.inc()
             # Only source-facing generic reasons are retained; the original
             # rationale may disclose a potential partner's private answer.
             questions = [

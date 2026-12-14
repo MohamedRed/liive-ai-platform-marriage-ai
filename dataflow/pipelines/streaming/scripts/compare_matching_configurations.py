@@ -14,7 +14,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider-models", action="store_true")
     parser.add_argument("--instructions-file", type=Path)
-    parser.add_argument("--rerank-model", default="gpt-4o-mini")
+    parser.add_argument("--rerank-model", default="gpt-6-luna")
     parser.add_argument("--max-model-calls", type=int,
                         help="Required logical call budget for paid experiments; not a dollar limit")
     parser.add_argument("--k", type=int, default=3)
