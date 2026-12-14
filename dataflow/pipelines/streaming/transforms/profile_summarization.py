@@ -5,7 +5,7 @@ import hashlib
 import json
 import traceback
 from datetime import datetime, timezone
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Tuple, NamedTuple
 
 # Import third-party libraries
 import openai
@@ -268,13 +268,19 @@ class UpdateProfileSummaryInDedicatedCollectionDoFn(beam.DoFn):
             })
 
 
+class ProfileSummaryResult(NamedTuple):
+    main: beam.PCollection
+    generation_errors: beam.PCollection
+    storage_errors: beam.PCollection
+
+
 @beam.ptransform_fn
 def GenerateAndStoreProfileSummary(
     pcoll: beam.PCollection[Tuple[str, Dict[str, Any]]],
     project_id: str,
     profile_summaries_collection: str, # Pass collection name
     summarization_model_name: str = DEFAULT_SUMMARIZATION_MODEL
-) -> beam.PCollectionTuple:
+) -> ProfileSummaryResult:
     """
     Composite PTransform to generate a profile summary from Q&As and store it.
 
@@ -302,16 +308,7 @@ def GenerateAndStoreProfileSummary(
           ).with_outputs(UpdateProfileSummaryInDedicatedCollectionDoFn.OUTPUT_ERROR_TAG, main='main')
     )
     
-    # For now, just pass through the successfully stored summaries as the main output of the composite PTransform
-    # Errors from both stages should be handled by the caller by accessing the PCollectionTuple directly
-    # This PTransform doesn't merge error PCollections from sub-transforms.
-    # The caller would access generation_errors and storage_errors separately.
-    # If a single error output is desired, they would need to be Flattened.
-    
-    # For simplicity, let's define the PCollectionTuple explicitly for clarity.
-    # The main output is what was successfully stored.
-    # Errors are tagged separately from their respective stages.
-    return beam.PCollectionTuple(
+    return ProfileSummaryResult(
         main=stored_summaries, 
         generation_errors=generation_errors, 
         storage_errors=storage_errors

@@ -26,11 +26,12 @@ except ImportError:
 
 # Assuming common defines MetricNames, COLLECTIONS
 # Might need access_secret from utils if API keys handled that way
-from .common import MetricNames # Import COLLECTIONS from definitions instead
+from .common import MetricNames, FetchUserHistoryDoFn
 from ..common.definitions import COLLECTIONS # Import the central definition
 from ..utils import access_secret # If API key fetched via secret manager
 from ..utils.firestore_helpers import get_all_user_qas, get_match_qas, get_qas_by_tag # Added get_qas_by_tag
-from ..utils.llm_helpers import parse_llm_json_output, construct_vertex_prompt # Added
+from ..utils.llm_helpers import parse_llm_json_output, construct_vertex_prompt
+from ..utils.question_helpers import grouped_candidates, grouped_history, answered_question_ids, top_match_question
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,14 @@ FOUNDATIONAL_LAYER = 2
 GENERAL_LAYER = 3
 INSIGHT_LAYER = 4 # L4 Assessments
 TOP_MATCH_LAYER = 5 # L5 Top Match Deep Dive
+
+# Shared tags avoid referencing DoFns before their class definitions.
+LAYER1_CANDIDATES_TAG = 'layer1_candidates'
+LAYER4_CANDIDATES_TAG = 'layer4_candidates'
+# Preserve the existing model family; migrate legacy Vertex endpoints separately.
+DEFAULT_SELECTOR_MODEL_NAME = DEFAULT_LAYER3_MODEL_NAME
+DEFAULT_SELECTOR_TEMPERATURE = DEFAULT_LLM_TEMPERATURE
+DEFAULT_SELECTOR_MAX_TOKENS = DEFAULT_LLM_MAX_OUTPUT_TOKENS
 
 # --- Constants for Layer 4 --- #
 DEFAULT_LAYER4_MODEL_NAME = "gemini-1.5-pro-001" # Needs strong reasoning
@@ -564,10 +573,10 @@ class SelectBestQuestionDoFn(beam.DoFn):
     """Selects the best question using a single LLM call based on history and priorities."""
     OUTPUT_ERROR_TAG = 'errors'
     # Input Tags from CoGroupByKey
-    LAYER1_TAG = Layer1CandidateDoFn.OUTPUT_CANDIDATES_TAG
+    LAYER1_TAG = LAYER1_CANDIDATES_TAG
     LAYER2_TAG = Layer2CandidateDoFn.__name__
     LAYER3_TAG = Layer3CandidateDoFn.OUTPUT_CANDIDATES_TAG
-    LAYER4_TAG = Layer4CandidateDoFn.OUTPUT_CANDIDATES_TAG
+    LAYER4_TAG = LAYER4_CANDIDATES_TAG
     HISTORY_TAG = FetchUserHistoryDoFn.HISTORY_TAG
     # Add tag for reranking results
     DEFAULT_RERANKING_TAG = 'reranking_results' # Default tag name
@@ -747,81 +756,22 @@ class SelectBestQuestionDoFn(beam.DoFn):
         self.logger.info(f"SelectBest: Processing user {user_id}. Available data tags: {list(grouped_data.keys())}")
 
         try:
-            # --- Extract Candidates and History --- #
-            def extract_candidates_from_group(tag: str, group_dict: Dict) -> List[Dict]:
-                # ... (implementation as before) ...
-                results = group_dict.get(tag, [])
-                if results and isinstance(results, list) and isinstance(results[0], tuple) and len(results[0]) == 2:
-                    # Handles L1, L3, L4, History which are tuples (user_id, list)
-                    data_list = results[0][1]
-                    if isinstance(data_list, list):
-                        return [item for item in data_list if isinstance(item, dict)]
-                elif results and isinstance(results, list) and isinstance(results[0], dict):
-                    # Handles L2, Reranking which might be just the list/dict directly
-                    if tag == Layer2CandidateDoFn.__name__:
-                        # L2 output is {'user_id': ..., 'candidates': [...]}
-                        # We keyed it in streaming.py, so it *should* be [(user_id, list)] now.
-                        # Add defensive check if structure is different.
-                        if isinstance(results[0], tuple) and len(results[0]) == 2: 
-                           data_list = results[0][1]
-                           if isinstance(data_list, list): return [item for item in data_list if isinstance(item, dict)]
-                        else: 
-                           self.logger.warning(f"SelectBest ({user_id}): Unexpected structure for L2 tag '{tag}': {type(results[0])}")
-                    elif tag == self.reranking_results_tag:
-                         # Reranking output is {'user_id': ..., 'ranked_matches': ..., ...}
-                         # We keyed it in streaming.py, so results[0] is the dict
-                         return results # Return the list containing the single result dict
-                elif results:
-                     self.logger.warning(f"SelectBest ({user_id}): Unexpected data structure for tag '{tag}': {results}")
-                return []
+            # CoGroupByKey strips the key from each value: candidate groups
+            # contain lists of dictionaries; the history group contains Q&A maps.
+            all_candidates = []
+            for tag in (self.LAYER1_TAG, self.LAYER2_TAG, self.LAYER3_TAG, self.LAYER4_TAG):
+                all_candidates.extend(grouped_candidates(grouped_data.get(tag, [])))
+            user_history = grouped_history(grouped_data.get(self.HISTORY_TAG, []))
 
-            layer1_candidates = extract_candidates_from_group(self.LAYER1_TAG, grouped_data)
-            layer2_candidates = extract_candidates_from_group(self.LAYER2_TAG, grouped_data)
-            layer3_candidates = extract_candidates_from_group(self.LAYER3_TAG, grouped_data)
-            layer4_candidates = extract_candidates_from_group(self.LAYER4_TAG, grouped_data)
-            user_history = extract_candidates_from_group(self.HISTORY_TAG, grouped_data)
-            reranking_results_list = extract_candidates_from_group(self.reranking_results_tag, grouped_data)
-
-            all_candidates = layer1_candidates + layer2_candidates + layer3_candidates + layer4_candidates
-
-            # --- Generate Layer 5 Candidate --- #
+            # The reranker emits structured question objects, not just strings.
             layer5_candidates = []
-            if reranking_results_list and isinstance(reranking_results_list, list) and len(reranking_results_list) > 0:
-                reranking_data = reranking_results_list[0] # Get the first (and only) element from the flattened input
-                if isinstance(reranking_data, dict):
-                    matches_list = reranking_data.get('matches', []) # Correct key for the list of match objects
-                    
-                    if matches_list and isinstance(matches_list, list) and len(matches_list) > 0:
-                        top_match = matches_list[0] # Get the actual top match dictionary
-                        if isinstance(top_match, dict):
-                            suggested_questions = top_match.get('suggested_questions', []) # This is List[str]
-
-                            if suggested_questions and isinstance(suggested_questions, list) and len(suggested_questions) > 0:
-                                l5_text = suggested_questions[0] # Take the first suggested question
-                                if isinstance(l5_text, str) and l5_text.strip(): # Ensure it's a non-empty string
-                                    l5_candidate = {
-                                        'question_text': l5_text,
-                                        'text': l5_text, # Ensure 'text' field is present for _format_candidates_for_prompt
-                                        'layer': TOP_MATCH_LAYER,
-                                        'reasoning': f"Explore compatibility with top match ({top_match.get('match_id', 'Unknown')}) based on reranking insight.",
-                                        'candidate_source': 'reranking_top_match_suggestion',
-                                        'id': f"L5_{user_id}_{top_match.get('match_id', 'NOMA')}_{datetime.now().strftime('%H%M%S')}"
-                                    }
-                                    layer5_candidates.append(l5_candidate)
-                                    self.layer5_candidates_generated.inc()
-                                    self.logger.info(f"SelectBest ({user_id}): Generated Layer 5 candidate: {l5_text[:50]}...")
-                                else:
-                                    self.logger.warning(f"SelectBest ({user_id}): Top match suggested_questions[0] is not a valid string: '{l5_text}'")
-                            else:
-                                self.logger.info(f"SelectBest ({user_id}): No 'suggested_questions' list found, is empty, or not a list for the top match: {top_match.get('match_id', 'Unknown')}.")
-                        else:
-                            self.logger.warning(f"SelectBest ({user_id}): Top match object is not a dictionary.")
-                    else:
-                        self.logger.info(f"SelectBest ({user_id}): No 'matches' list found or is empty in reranking_data for Layer 5.")
-                else:
-                    self.logger.warning(f"SelectBest ({user_id}): reranking_data item is not a dictionary.")
-            else:
-                self.logger.info(f"SelectBest ({user_id}): No reranking_results_list available or is empty for Layer 5 generation.")
+            reranking_results = list(grouped_data.get(self.reranking_results_tag, []))
+            if reranking_results:
+                candidate = top_match_question(user_id, reranking_results[0])
+                if candidate is not None:
+                    layer5_candidates.append(candidate)
+                    self.layer5_candidates_generated.inc()
+                    self.logger.debug("Generated Layer 5 question candidate")
 
             all_candidates.extend(layer5_candidates)
 
@@ -837,7 +787,7 @@ class SelectBestQuestionDoFn(beam.DoFn):
             else:
                 # This block seems correctly indented relative to the else
                 all_candidates.sort(key=_get_candidate_priority)
-                self.logger.debug(f"SelectBest ({user_id}): Top 3 prioritized candidates (L1>{'L5>' if layer5_candidates else ''}L2>L4>L3): {[{'layer': c.get('layer'), 'text': c.get('text', c.get('question_text',''))[:30]+'...'} for c in all_candidates[:3]]}")
+                self.logger.debug("Question candidate layers: %s", [c.get('layer') for c in all_candidates[:3]])
                 formatted_history = self._format_history_for_prompt(user_history)
                 formatted_candidates = self._format_candidates_for_prompt(all_candidates)
                 selected_text = self._call_llm_selector(user_id, formatted_history, formatted_candidates)
@@ -1042,7 +992,7 @@ class Layer1CandidateDoFn(beam.DoFn):
     with FIRST_OPEN_ENDED_QID. Continues as long as the LLM deems necessary.
     Relies on a 'clarificationTag' field in the Q&A data.
     """
-    OUTPUT_CANDIDATES_TAG = 'layer1_candidates'
+    OUTPUT_CANDIDATES_TAG = LAYER1_CANDIDATES_TAG
     OUTPUT_ERROR_TAG = 'errors'
 
     def __init__(self,
@@ -1214,7 +1164,7 @@ class Layer1CandidateDoFn(beam.DoFn):
 
         triggering_tag = element.get('clarificationTag')
         user_id = element.get('user_id')
-        triggering_qa_id = element.get('qa_id')
+        triggering_qa_id = element.get('question_id') or element.get('qa_id')
 
         # --- Check if this trigger belongs to the target clarification sequence --- #
         if not user_id or triggering_tag != self.clarification_tag:
@@ -1279,11 +1229,13 @@ def _get_candidate_priority(candidate: Dict) -> Tuple[int, int]:
         GENERAL_LAYER: 5, # L3 Semantic Gap
     }.get(layer, 99)
 
-    # Internal Priority: Use 'priority' field if available (lower is better), else default
-    # Invert internal priority because lower DB value means higher priority here
+    # Lower numeric priority is better, consistent with Layer 2 and Layer 4.
     internal_priority = 0
     if layer == FOUNDATIONAL_LAYER or layer == INSIGHT_LAYER: # Apply to L2 and L4
-        internal_priority = -int(candidate.get('priority', 999))
+        try:
+            internal_priority = int(candidate.get('priority', 999))
+        except (TypeError, ValueError, OverflowError):
+            internal_priority = 999
     # L5 questions don't have an inherent internal priority from source, treat as 0
 
     return (layer_priority, internal_priority)
@@ -1297,7 +1249,7 @@ class Layer4CandidateDoFn(beam.DoFn):
     Generates Layer 4 (Assessment) questions by finding the highest priority
     unanswered question from configured assessment frameworks (e.g., Attachment, Big Five).
     """
-    OUTPUT_CANDIDATES_TAG = 'layer4_candidates'
+    OUTPUT_CANDIDATES_TAG = LAYER4_CANDIDATES_TAG
     OUTPUT_ERROR_TAG = 'errors'
 
     def __init__(self, project_id: str):
@@ -1384,22 +1336,9 @@ class Layer4CandidateDoFn(beam.DoFn):
             self.logger.error(self.setup_error_message, exc_info=True)
             # Allow pipeline to continue; process will emit the failed element to the error tag.
 
-    def _get_answered_ids(self, user_history: List[Dict]) -> Set[str]:
-        """Extracts the set of answered question IDs from the user history."""
-        answered_ids = set()
-        if not user_history:
-            return answered_ids
-        for qa in user_history:
-            # Assuming the history contains dicts with an 'id' field for the question ID
-            # Adjust this logic if the history structure is different (e.g., nested under 'question_id')
-            q_id = qa.get('id') or qa.get('questionId') # Try common keys
-            if q_id and isinstance(q_id, str):
-                answered_ids.add(q_id)
-            else:
-                 # Log if an item in history doesn't have a usable ID
-                 # self.logger.debug(f"Layer 4: Found history item without 'id' or 'questionId': {qa}")
-                 pass # Avoid excessive logging, maybe add a counter
-        return answered_ids
+    def _get_answered_ids(self, user_history: Any) -> Set[str]:
+        """Accept the Firestore Q&A map as well as legacy lists."""
+        return answered_question_ids(user_history)
 
     def process(self, element: Tuple[str, List[Dict]]):
         # Expects input keyed by user_id from the user_history_keyed PCollection

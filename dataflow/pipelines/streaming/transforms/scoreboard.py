@@ -1,4 +1,6 @@
 # apps/marriage-ai/dataflow/pipelines/streaming/transforms/scoreboard.py
+from __future__ import annotations
+
 import apache_beam as beam
 import logging
 import traceback
@@ -185,7 +187,7 @@ class DeleteStaleScoreboardEvidenceDoFn(beam.DoFn):
 @beam.ptransform_fn
 def DeleteStaleScoreboardEvidence(pcoll: beam.PCollection[Dict[str, Any]],
                                   project_id: str,
-                                  collection_name: str = DEFAULT_SCOREBOARD_COLLECTION) -> beam.PCollectionTuple:
+                                  collection_name: str = DEFAULT_SCOREBOARD_COLLECTION) -> beam.pvalue.DoOutputsTuple:
     """Delete old scoreboard evidence for the edited answer before re-embedding."""
     return (
         pcoll
@@ -376,7 +378,7 @@ def WriteToScoreboard(pcoll: beam.PCollection[Dict[str, Any]],
                       collection_name: str = DEFAULT_SCOREBOARD_COLLECTION,
                       weight_preference_fulfillment: float = DEFAULT_WEIGHT_PREFERENCE_FULFILLMENT,
                       weight_attribute_similarity: float = DEFAULT_WEIGHT_ATTRIBUTE_SIMILARITY
-                      ) -> beam.PCollectionTuple:
+                      ) -> beam.pvalue.DoOutputsTuple:
     """Write statement-level match evidence and recomputed candidate scores."""
     return (
         pcoll
@@ -526,7 +528,7 @@ class FetchTopCandidatesDoFn(beam.DoFn):
 def FetchTopCandidatesFromScoreboard(pcoll: beam.PCollection[str],
                                      project_id: str,
                                      collection_name: str = DEFAULT_SCOREBOARD_COLLECTION,
-                                     top_n: int = DEFAULT_TOP_N_CANDIDATES) -> beam.PCollectionTuple:
+                                     top_n: int = DEFAULT_TOP_N_CANDIDATES) -> beam.pvalue.DoOutputsTuple:
     """
     PTransform to fetch top N candidates for each user from the Firestore scoreboard.
 

@@ -1,4 +1,6 @@
 # apps/marriage-ai/dataflow/pipelines/streaming/transforms/answer_parsing.py
+from __future__ import annotations
+
 import apache_beam as beam
 import logging
 import openai
@@ -229,7 +231,7 @@ class ParseAnswerStatementsDoFn(beam.DoFn):
 
 
 @beam.ptransform_fn
-def ParseAnswerIntoStatements(pcoll: beam.PCollection[Dict[str, Any]], project_id: str) -> beam.PCollectionTuple:
+def ParseAnswerIntoStatements(pcoll: beam.PCollection[Dict[str, Any]], project_id: str) -> beam.pvalue.DoOutputsTuple:
     """
     PTransform to parse a user's answer into distinct statements with facets.
     Input PCollection elements should be dictionaries containing:

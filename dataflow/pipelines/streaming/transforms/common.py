@@ -19,6 +19,9 @@ class MetricNames:
     PROCESSED = 'processed_profiles'
     ERRORS = 'processing_errors'
     QUERIES = 'pinecone_queries'
+    MISSING_USER_ID = 'missing_user_id'
+    LLM_ERRORS = 'llm_errors'
+    CANDIDATES_GENERATED = 'candidates_generated'
 
 class DebugLogDoFn(beam.DoFn):
     """Record stage metadata without exposing private interview payloads."""
@@ -473,7 +476,7 @@ class FetchFullQAsDoFn(beam.DoFn):
 @beam.ptransform_fn
 def FetchFullQAsForUser(pcoll: beam.PCollection[Dict[str,Any]], 
                         project_id: str, 
-                        qa_collection_name: str) -> beam.PCollectionTuple:
+                        qa_collection_name: str) -> FetchFullQAsResult:
     """ PTransform to fetch the full Q&A document for a user.
         Input: PCollection of dictionaries (e.g., from ProcessAndValidateProfile) that contain a 'user_id'.
         Output: PCollectionTuple with 'main' as (user_id, enriched_profile_data_dict) 

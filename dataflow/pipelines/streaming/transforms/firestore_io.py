@@ -1,4 +1,6 @@
 # apps/marriage-ai/dataflow/pipelines/streaming/transforms/firestore_io.py
+from __future__ import annotations
+
 import apache_beam as beam
 import logging
 import traceback
@@ -148,7 +150,7 @@ class UpdateFirestoreDoFn(beam.DoFn):
 
 
 @beam.ptransform_fn
-def WriteMatchesToFirestore(pcoll: beam.PCollection[dict], project_id: str, collection_name: str) -> beam.PCollectionTuple:
+def WriteMatchesToFirestore(pcoll: beam.PCollection[dict], project_id: str, collection_name: str) -> beam.pvalue.DoOutputsTuple:
     """Composite PTransform to write reranked matches to Firestore.
 
     Args:

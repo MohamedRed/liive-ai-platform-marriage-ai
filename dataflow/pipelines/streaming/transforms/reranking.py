@@ -1,4 +1,6 @@
 # apps/marriage-ai/dataflow/pipelines/streaming/transforms/reranking.py
+from __future__ import annotations
+
 import apache_beam as beam
 import logging
 import json
@@ -502,7 +504,7 @@ def CrossEncodeCandidates(pcoll: beam.PCollection[Tuple[str, List[Dict[str, Any]
                         project_id: str, 
                         profiles_collection: str, 
                         profile_summaries_collection: str, # Add new arg
-                        model_name: str = 'cross-encoder/ms-marco-MiniLM-L-6-v2') -> beam.PCollectionTuple:
+                        model_name: str = 'cross-encoder/ms-marco-MiniLM-L-6-v2') -> beam.pvalue.DoOutputsTuple:
     """
     PTransform to rerank candidates using a Cross-Encoder model.
 
@@ -851,7 +853,7 @@ def RerankAndScoreMatches(pcoll: beam.PCollection[Tuple[str, Dict[str, Any]]],
                           project_id: str, 
                           profiles_collection: str, 
                           pdf_bucket: str, 
-                          pdf_instructions_path: str) -> beam.PCollectionTuple:
+                          pdf_instructions_path: str) -> beam.pvalue.DoOutputsTuple:
     """Composite PTransform to rerank matches using an LLM.
        Input: PCollection of (triggering_user_id, data_dict) 
               where data_dict = {'candidates': list_of_enriched_candidates, 'user_qas': user_qas_dict}

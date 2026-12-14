@@ -11,7 +11,6 @@ ENV FLEX_TEMPLATE_PYTHON_REQUIREMENTS_FILE="${WORKDIR}/requirements.txt"
 # Copy the pipeline files and package directories required at launch/runtime.
 COPY streaming.py .
 COPY requirements.txt .
-COPY utils.py .
 COPY ./common ./common
 COPY ./transforms ./transforms
 COPY ./utils ./utils
