@@ -189,5 +189,44 @@ class MatchingPolicyTests(unittest.TestCase):
         tx.set.assert_not_called()
 
 
+    def test_batch_sizes_learn_throughput_and_stay_inside_request_cap(self):
+        from dataflow.pipelines.streaming.utils.adaptive_batching import AdaptiveBatchSize
+        learner = AdaptiveBatchSize((10, 25, 50), sample_min=2)
+        self.assertEqual(learner.choose(200), 50)
+        for size, seconds in ((10, 2.0), (25, 0.5), (50, 2.0)):
+            for _ in range(2):
+                learner.observe(size, seconds, True)
+        self.assertEqual(learner.choose(200), 25)
+        self.assertEqual(learner.choose(7), 7)
+        learner.observe(50, 3.0, False)
+        self.assertLessEqual(learner.choose(200), 25)
+        self.assertEqual(learner.cap, 25)
+        for _ in range(3):
+            learner.observe(25, 0.5, True)
+        self.assertEqual(learner.cap, 50)
+
+    def test_batching_covers_every_item_once_and_propagates_errors(self):
+        from dataflow.pipelines.streaming.utils.adaptive_batching import AdaptiveBatchSize
+        learner = AdaptiveBatchSize((10, 25, 50))
+        observed = []
+        rows = list(range(137))
+        def request(batch):
+            observed.extend(batch)
+            return len(batch)
+        batches = list(learner.execute(rows, request))
+        self.assertEqual(observed, rows)
+        self.assertEqual(sum(count for _, count in batches), len(rows))
+        self.assertTrue(all(len(batch) <= 50 for batch, _ in batches))
+        failed = AdaptiveBatchSize((10, 25, 50))
+        called = []
+        def broken(batch):
+            called.append(batch)
+            raise RuntimeError("fictional request failure")
+        with self.assertRaisesRegex(RuntimeError, "fictional request failure"):
+            list(failed.execute(rows, broken))
+        self.assertEqual(len(called), 1)
+        self.assertLess(failed.cap, 50)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -504,10 +504,21 @@ validate actual provider, GCP/Pinecone, policy-change and failure recovery
 behavior in staging first. Offline pair counts are cost proxies, not
 observed latency or spend.
 
+**Online operational optimisation.** Pinecone upsert, fetch and retired-vector
+deletion requests now use independent per-worker feedback controllers. They
+compare full batches (upsert: 10/25/50; fetch/delete: 20/50/100), track rolling
+per-item latency and failure rate, periodically explore safe alternatives and
+reduce the request cap temporarily after a failure. Tail work is not split
+for exploration. Every actual item is processed once per attempt; errors
+still propagate to the durable retry logic. No synthetic traffic is added.
+Learning state is local to the worker process (not shared or persistent across
+restarts); batch-size distributions and failure counters are exported to
+Beam metrics. These are throughput heuristics, not measured global optima.
+
 **Scope of learnable parameters:** current automatic controls cover refresh
-interval and four ranking parameters. The remaining model identities,
-temperature, question prioritization, cache TTLs, batch sizes and match
-confidence curve require distinct evaluators or operational telemetry
+interval, four ranking parameters and three online vector-operation batch
+sizes. The remaining model identities, temperature, question prioritization,
+cache TTLs and match confidence curve require distinct evaluators or operational telemetry
 before automatic changes are justified. Derive structural counts from
 authoritative question definitions rather than optimize them. Verification,
 consent, privacy, age/reciprocity, lease/transaction correctness, capacity

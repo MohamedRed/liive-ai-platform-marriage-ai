@@ -32,6 +32,7 @@ from .reranking import CrossEncodeDoFn, RerankMatchesDoFn, read_pdf_from_firebas
 from .scoring import calculate_weighted_match_score, calculate_candidate_compatibility_score
 from ..utils.question_helpers import answered_question_ids
 from ..utils.matching_policy import parameters_for_claim
+from ..utils.adaptive_batching import AdaptiveBatchSize
 from ..utils.incremental_refresh import (
     answer_fingerprint, embedding_recipe, previous_answer_entries,
     retrieval_context, query_vector_and_key, QUERY_CACHE_TTL_SECONDS,
@@ -143,6 +144,19 @@ class LiveRefreshWorker:
         self.stages_initialized = False
         self.last_cleanup = 0.0
         self.last_renewal = 0.0
+        # Learn from real provider requests independently for each operation;
+        # never exceed the previously established 50/100-item request caps.
+        self.upsert_batching = AdaptiveBatchSize((10, 25, 50))
+        self.fetch_batching = AdaptiveBatchSize((20, 50, 100))
+        self.delete_batching = AdaptiveBatchSize((20, 50, 100))
+        self.batch_size_metrics = {
+            stage: Metrics.distribution("adaptive_refresh_live", stage + "_batch_size")
+            for stage in ("upsert", "fetch", "delete")
+        }
+        self.batch_error_metrics = {
+            stage: Metrics.counter("adaptive_refresh_live", stage + "_batch_errors")
+            for stage in ("upsert", "fetch", "delete")
+        }
         self.optional_question_errors = Metrics.counter("adaptive_refresh_live", "question_stage_errors")
         self.statement_count = Metrics.distribution("adaptive_refresh_live", "statement_count")
         self.answer_cache_hits = Metrics.counter("adaptive_refresh_live", "answer_cache_hits")
@@ -154,6 +168,11 @@ class LiveRefreshWorker:
         self.query_cache_misses = Metrics.counter("adaptive_refresh_live", "query_cache_misses")
         self.query_cache_read_errors = Metrics.counter("adaptive_refresh_live", "query_cache_read_errors")
         self.orphan_cleanup_errors = Metrics.counter("adaptive_refresh_live", "retired_vector_cleanup_errors")
+
+    def observe_batch(self, stage, size, success):
+        self.batch_size_metrics[stage].update(size)
+        if not success:
+            self.batch_error_metrics[stage].inc()
 
     def ensure_index(self):
         if self.index is None:
@@ -298,15 +317,20 @@ class LiveRefreshWorker:
         self.statement_count.update(len(rows))
         # Persist the ID list before writing, even if a later batch fails.
         self.store.register_vectors(claim, [row[0] for row in rows])
-        for batch in chunks(rows, 50):
+        def upsert(batch):
             self.heartbeat(claim)
-            self.index.upsert(vectors=batch, namespace=NAMESPACE, timeout=30)
+            return self.index.upsert(vectors=batch, namespace=NAMESPACE, timeout=30)
+        for _ in self.upsert_batching.execute(rows, upsert, metrics=lambda size, ok: self.observe_batch("upsert", size, ok)):
+            pass
         return rows
 
     def load_vectors(self, active):
         rows = []
-        for identifiers in chunks(active.get("vectorIds", []), 100):
-            found = self.index.fetch(ids=identifiers, namespace=NAMESPACE).vectors
+        for identifiers, response in self.fetch_batching.execute(
+            active.get("vectorIds", []), lambda batch: self.index.fetch(ids=batch, namespace=NAMESPACE),
+            metrics=lambda size, ok: self.observe_batch("fetch", size, ok),
+        ):
+            found = response.vectors
             if set(found) != set(identifiers):
                 raise RuntimeError("Vector generation not yet fully visible")
             for identifier in identifiers:
@@ -355,8 +379,11 @@ class LiveRefreshWorker:
                 ids = self.store.fence_cleanup(doc.id)
                 if ids is None:
                     continue
-                for batch in chunks(ids, 100):
-                    self.index.delete(ids=batch, namespace=NAMESPACE, timeout=30)
+                for _ in self.delete_batching.execute(
+                    ids, lambda batch: self.index.delete(ids=batch, namespace=NAMESPACE, timeout=30),
+                    metrics=lambda size, ok: self.observe_batch("delete", size, ok),
+                ):
+                    pass
                 self.store.mark_cleaned(doc.id)
         except Exception:
             self.orphan_cleanup_errors.inc()
