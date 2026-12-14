@@ -228,5 +228,74 @@ class MatchingPolicyTests(unittest.TestCase):
         self.assertLess(failed.cap, 50)
 
 
+    def test_model_settings_use_compatible_api_parameters(self):
+        from dataflow.pipelines.streaming.utils.model_inference import chat_parameters
+        no_reasoning = chat_parameters(PARAMS)
+        self.assertEqual(no_reasoning["model"], "gpt-6-luna")
+        self.assertIn("temperature", no_reasoning)
+        reasoning = chat_parameters({**PARAMS, "rerank_model": "gpt-6.1-terra", "rerank_effort": "low"})
+        self.assertEqual(reasoning["reasoning_effort"], "low")
+        self.assertNotIn("temperature", reasoning)
+        for invalid in (
+            {"rerank_model": "unapproved-model"},
+            {"rerank_effort": "max"},
+            {"rerank_temperature": 2},
+            {"rerank_max_tokens": 100000},
+        ):
+            with self.assertRaises(ValueError):
+                validated_parameters({**PARAMS, **invalid})
+        self.assertEqual(resolve_policy(learned_document(schema=1), NOW)["revision"], 0)
+
+    def test_provider_reranker_passes_pinned_model_and_rejects_invalid_results(self):
+        from dataflow.pipelines.streaming.transforms.reranking import RerankMatchesDoFn
+        stage = RerankMatchesDoFn("fictional", "", "", "")
+        stage.openai_client = MagicMock()
+        stage.ai_instructions = "Return JSON"
+        create = stage.openai_client.chat.completions.create
+        def response(text, finish="stop"):
+            return SimpleNamespace(model="gpt-6.1-terra", usage=SimpleNamespace(prompt_tokens=1000, completion_tokens=200),
+                choices=[SimpleNamespace(finish_reason=finish, message=SimpleNamespace(content=text, refusal=None))])
+        create.return_value = response('{"score": 80, "suggested_questions": []}')
+        result = stage._get_compatibility_score_and_questions("a", "b", rerank_model="gpt-6.1-terra", rerank_effort="low")
+        self.assertEqual(result, (80, [], None))
+        self.assertEqual(create.call_args.kwargs["model"], "gpt-6.1-terra")
+        self.assertNotIn("temperature", create.call_args.kwargs)
+        self.assertAlmostEqual(stage.last_request_metrics["estimated_uncached_usd"], 0.002)
+        for bad in (response('{"suggested_questions": []}'), response('{"score": 101, "suggested_questions": []}'),
+                    response('{"score": 50, "suggested_questions": []}', "length")):
+            create.return_value = bad
+            self.assertIsNotNone(stage._get_compatibility_score_and_questions("a", "b", rerank_model="gpt-6.1-terra")[2])
+            self.assertIsNone(stage.last_request_metrics)
+
+    def test_model_experiment_cache_keys_include_inference_and_replay_usage(self):
+        from dataflow.pipelines.streaming.utils.matching_experiments import memoized_models, ModelCallBudget
+        from dataflow.pipelines.streaming.utils.compatibility_benchmark import smoke_models
+        models = smoke_models()
+        models.reranker.last_request_metrics = {"input_tokens": 11}
+        budget = ModelCallBudget(4)
+        wrapped = memoized_models(models, budget)
+        rank = wrapped.reranker._get_compatibility_score_and_questions
+        rank("a", "b", cross_encoder_score=0.5, scoreboard_score=0.5, rerank_model="gpt-6-luna")
+        models.reranker.last_request_metrics = {"input_tokens": 22}
+        rank("a", "b", cross_encoder_score=0.5, scoreboard_score=0.5, rerank_model="gpt-6.1-terra")
+        self.assertEqual(wrapped.reranker.last_request_metrics["input_tokens"], 22)
+        rank("a", "b", cross_encoder_score=0.5, scoreboard_score=0.5, rerank_model="gpt-6-luna")
+        self.assertEqual(wrapped.reranker.last_request_metrics["input_tokens"], 11)
+        self.assertEqual(budget.calls["reranker"], 2)
+        self.assertEqual(budget.cache_hits["reranker"], 1)
+
+    def test_measured_resource_gate_blocks_missing_or_excessive_usage(self):
+        from dataflow.pipelines.streaming.utils.automatic_matching_tuner import inference_resource_gate, measured_gain
+        baseline = {"rerank_measurements_complete": True, "rerank_estimated_usd": 10.0,
+                    "rerank_request_seconds": 10.0, "reranked_pairs": 10, "ndcg": 0.8,
+                    "recall": 1.0, "retrieval_recall": 1.0, "conflicts_at_1": 0}
+        cheap = {**baseline, "rerank_estimated_usd": 7.0}
+        self.assertTrue(inference_resource_gate(cheap, baseline))
+        self.assertTrue(measured_gain(cheap, baseline))
+        self.assertFalse(inference_resource_gate({**cheap, "rerank_measurements_complete": False}, baseline))
+        self.assertFalse(inference_resource_gate({**cheap, "rerank_estimated_usd": 21.0}, baseline))
+        self.assertFalse(inference_resource_gate({**cheap, "rerank_request_seconds": 16.0}, baseline))
+
+
 if __name__ == "__main__":
     unittest.main()
