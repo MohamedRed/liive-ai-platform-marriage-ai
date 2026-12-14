@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
+import time
 
 import apache_beam as beam
 from apache_beam.metrics import Metrics
@@ -134,21 +135,26 @@ class LiveRefreshWorker:
         self.db = db
         self.index = None
         self.stages_initialized = False
+        self.last_cleanup = 0.0
         self.optional_question_errors = Metrics.counter("adaptive_refresh_live", "question_stage_errors")
         self.statement_count = Metrics.distribution("adaptive_refresh_live", "statement_count")
         self.queries = Metrics.counter("adaptive_refresh_live", "vector_queries")
         self.orphan_cleanup_errors = Metrics.counter("adaptive_refresh_live", "retired_vector_cleanup_errors")
 
+    def ensure_index(self):
+        if self.index is None:
+            from pinecone.grpc import PineconeGRPC
+            self.index = PineconeGRPC(api_key=access_secret(self.args.project, "PINECONE_API_KEY")).Index(
+                self.args.pinecone_index.lower().replace("_", "-")
+            )
+
     def ensure_models(self):
         if self.stages_initialized:
             return
-        from pinecone.grpc import PineconeGRPC
+        self.ensure_index()
         args = self.args
         profiles = COLLECTIONS["USERS"]["USER_INFO"]
         summaries = COLLECTIONS["MARRIAGE_APP_SPECIFIC"]["PROFILE_SUMMARIES"]
-        self.index = PineconeGRPC(api_key=access_secret(args.project, "PINECONE_API_KEY")).Index(
-            args.pinecone_index.lower().replace("_", "-")
-        )
         self.parser = ParseAnswerStatementsDoFn(args.project)
         self.embedder = GenerateStatementEmbeddingsDoFn(args.project)
         self.cross = CrossEncodeDoFn(args.project, profiles, summaries)
@@ -171,6 +177,7 @@ class LiveRefreshWorker:
     def build_vectors(self, claim):
         source = claim["source"]
         if not source["eligible"]:
+            self.store.register_vectors(claim, [])
             return []
         rows = []
         for question_id, qa in sorted(source["questions"].items()):
@@ -203,9 +210,11 @@ class LiveRefreshWorker:
                 }
                 rows.append((identifier, embedding, metadata))
         self.statement_count.update(len(rows))
+        # Persist the ID list before writing, even if a later batch fails.
+        self.store.register_vectors(claim, [row[0] for row in rows])
         # No broad deletes: each new generation has unique immutable IDs.
         for batch in chunks(rows, 50):
-            self.index.upsert(vectors=batch, namespace=NAMESPACE)
+            self.index.upsert(vectors=batch, namespace=NAMESPACE, timeout=30)
         return rows
 
     def load_vectors(self, active):
@@ -233,20 +242,37 @@ class LiveRefreshWorker:
         ids = [row[0] for row in rows]
         # Verify visibility before making this generation eligible for retrieval.
         if ids:
-            self.load_vectors({"generationId": claim["attempt_id"], "vectorIds": ids})
-        active, retired = self.store.activate_vectors(claim, ids)
+            # Pinecone visibility is asynchronous. Bound retries before activation.
+            for attempt in range(5):
+                try:
+                    self.load_vectors({"generationId": claim["attempt_id"], "vectorIds": ids})
+                    break
+                except RuntimeError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(2 ** attempt)
+        active, _ = self.store.activate_vectors(claim, ids)
         if active["generationId"] != claim["attempt_id"]:
-            # A previously committed equivalent generation won; never reactivate
-            # the attempted IDs. Delete only this abandoned attempt's IDs.
-            retired = ids
             rows = self.load_vectors(active)
+        # Retired and abandoned IDs remain fenced out of queries immediately;
+        # physical deletion is delayed and retried from the durable ledger.
+        return active, rows
+
+    def cleanup_retired_vectors(self):
+        if time.monotonic() - self.last_cleanup < 60:
+            return
+        self.last_cleanup = time.monotonic()
         try:
-            for batch in chunks(retired, 100):
-                self.index.delete(ids=batch, namespace=NAMESPACE)
+            self.ensure_index()
+            for doc in self.store.cleanup_candidates():
+                ids = self.store.fence_cleanup(doc.id)
+                if ids is None:
+                    continue
+                for batch in chunks(ids, 100):
+                    self.index.delete(ids=batch, namespace=NAMESPACE, timeout=30)
+                self.store.mark_cleaned(doc.id)
         except Exception:
             self.orphan_cleanup_errors.inc()
-            # Retired IDs cannot pass the active-generation query filter.
-        return active, rows
 
     def retrieve(self, source, rows, candidates):
         eligible = {
@@ -380,8 +406,10 @@ class LiveRefreshWorker:
 
     def refresh(self, claim):
         source, user = claim["source"], claim["user"]
-        # Initialize clients lazily, not during graph construction.
-        self.ensure_models()
+        # Revoking eligibility must not depend on model or index availability.
+        # No new vectors are needed for a non-discoverable profile.
+        if source["eligible"]:
+            self.ensure_models()
         active, rows = self.current_vectors(claim)
         catalog_revision, candidates = self.store.candidate_snapshot(user)
         evidence, eligible = self.retrieve(source, rows, candidates) if source["eligible"] else ({}, {})
@@ -413,4 +441,5 @@ class LiveRefreshWorker:
             for candidate_id in evidence
         }
         changed = self.store.finish(claim, active, catalog_revision, expected, match_payload, suggestion)
+        self.cleanup_retired_vectors()
         return {"user_id": user, "changed": changed, "matches": matches}

@@ -202,6 +202,12 @@ class ActiveStreamingContractTests(unittest.TestCase):
         shadow_graph = run_streaming_pipeline(args + ["--adaptive_refresh_shadow=true"], build_only=True).to_runner_api()
         shadow_labels = {transform.unique_name for transform in shadow_graph.components.transforms.values()}
         self.assertIn("AdaptiveRefreshShadow", shadow_labels)
+        live_graph = run_streaming_pipeline(args + ["--adaptive_refresh_live=true"], build_only=True).to_runner_api()
+        live_labels = {transform.unique_name for transform in live_graph.components.transforms.values()}
+        self.assertIn("RunAdaptiveUserTimers", live_labels)
+        self.assertIn("PublishAutomaticRefreshInterval", live_labels)
+        self.assertNotIn("AssignMatchingRefreshWindows", live_labels)
+        self.assertNotIn("DeleteStaleQuestionVectors", live_labels)
 
     def test_refresh_windows_coalesce_users_without_mixing_windows(self):
         import apache_beam as beam
@@ -395,6 +401,168 @@ class ActiveStreamingContractTests(unittest.TestCase):
                 | beam.Map(lambda d: (d["sample_count"], d["recommended_interval_seconds"], d["mode"]))
             )
             assert_that(decisions, equal_to([(3, 15, "shadow")]))
+
+
+    def test_automatic_interval_validates_freshness_and_hard_bounds(self):
+        from dataflow.pipelines.streaming.utils.live_refresh_policy import valid_interval, next_deadline_us
+
+        now = 10_000_000_000
+        policy = {
+            "recommended_interval_seconds": 5,
+            "report_end_us": now - 1_000_000,
+            "sample_count": 200,
+            "estimated_relative_improvement": 0.2,
+        }
+        self.assertEqual(valid_interval(policy, now), 5)
+        for bad in (
+            None,
+            {**policy, "report_end_us": now - 1801_000_000},
+            {**policy, "recommended_interval_seconds": 60},
+            {**policy, "sample_count": 99},
+            {**policy, "estimated_relative_improvement": 0.01},
+            {**policy, "estimated_relative_improvement": float("nan")},
+        ):
+            self.assertEqual(valid_interval(bad, now), 15)
+        self.assertEqual(next_deadline_us(1_000_000, 5), 5_000_000)
+        self.assertEqual(next_deadline_us(4_000_000, 30, 5_000_000), 5_000_000)
+
+    def test_late_message_is_only_a_wakeup_not_an_answer_replay(self):
+        from types import SimpleNamespace
+        from dataflow.pipelines.streaming.transforms.live_refresh_scheduler import decode_request
+
+        message = SimpleNamespace(data=b'{"user_id":"fictional","event_type":"qa_answer_updated","triggering_qa":{"qa_id":"q1","answer":"obsolete"},"published_at":"2020-01-01"}')
+        self.assertEqual(decode_request(message), ("fictional", False))
+        message.data = b'{"user_id":"fictional","event_type":"matching_refresh_requested"}'
+        self.assertEqual(decode_request(message), ("fictional", True))
+
+    def test_attempt_fence_rejects_superseded_and_expired_work(self):
+        from datetime import datetime, timedelta, timezone
+        from dataflow.pipelines.streaming.transforms.live_refresh_store import owns_attempt
+
+        now = datetime.now(timezone.utc)
+        claim = {"request_id": "new-edit", "attempt_id": "attempt-b"}
+        queue = {"pending": True, "requestId": "new-edit", "attemptId": "attempt-b",
+                 "leaseUntil": now + timedelta(seconds=20)}
+        self.assertTrue(owns_attempt(queue, claim, now))
+        self.assertFalse(owns_attempt({**queue, "requestId": "newer-edit"}, claim, now))
+        self.assertFalse(owns_attempt({**queue, "attemptId": "other-attempt"}, claim, now))
+        self.assertFalse(owns_attempt({**queue, "leaseUntil": now}, claim, now))
+        self.assertFalse(owns_attempt({**queue, "pending": False}, claim, now))
+
+    def test_vector_ids_and_evidence_are_generation_isolated(self):
+        from dataflow.pipelines.streaming.transforms.live_refresh_worker import (
+            vector_id, candidate_hit_is_current, summarize_evidence,
+        )
+
+        old = vector_id("u", "old", "q", 0)
+        new = vector_id("u", "new", "q", 0)
+        self.assertNotEqual(old, new)
+        candidate = {"active": {"generationId": "new"}}
+        self.assertFalse(candidate_hit_is_current({"user_id": "u", "generation_id": "old"}, "u", candidate))
+        self.assertTrue(candidate_hit_is_current({"user_id": "u", "generation_id": "new"}, "u", candidate))
+        row = {"sourceVectorId": "s", "targetVectorId": new, "matchType": "AP", "weightedScore": 0.8}
+        summary = summarize_evidence([row, row])
+        self.assertEqual(summary["evidenceCount"], 1)
+        self.assertAlmostEqual(summary["score"], 0.8)
+
+    def test_live_scheduler_reads_learned_policy_and_does_not_extend_pending_timer(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from dataflow.pipelines.streaming.transforms import live_refresh_scheduler as scheduler
+
+        stage = scheduler.AdaptiveUserRefreshDoFn(SimpleNamespace(project="synthetic"))
+        stage.store = MagicMock()
+        stage.store.wake.return_value = True
+        now = 1_000_000
+        stage.store.policy_ref.return_value.get.return_value = SimpleNamespace(
+            exists=True, to_dict=lambda: {
+                "recommended_interval_seconds": 5, "report_end_us": now,
+                "sample_count": 200, "estimated_relative_improvement": 0.2,
+            },
+        )
+        stage.store.source.return_value = {"eligible": True}
+        deadline, timer = MagicMock(), MagicMock()
+        state = {"deadline": None}
+        deadline.read.side_effect = lambda: state["deadline"]
+        deadline.write.side_effect = lambda value: state.update(deadline=value)
+        with patch.object(scheduler, "now_us", return_value=now):
+            outputs = list(stage.process(("u", False), deadline=deadline, timer=timer))
+            self.assertEqual(len(outputs), 1)
+            self.assertEqual(state["deadline"], 5_000_000)
+        with patch.object(scheduler, "now_us", return_value=4_000_000):
+            self.assertEqual(list(stage.process(("u", True), deadline=deadline, timer=timer)), [])
+        timer.set.assert_called_once()
+        self.assertEqual(state["deadline"], 5_000_000)
+
+    def test_timer_retries_failed_refresh_and_keeps_durable_work(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from dataflow.pipelines.streaming.transforms import live_refresh_scheduler as scheduler
+
+        stage = scheduler.AdaptiveUserRefreshDoFn(SimpleNamespace(project="synthetic"))
+        stage.store, stage.worker = MagicMock(), MagicMock()
+        claim = {"user": "u", "request_id": "r", "attempt_id": "a"}
+        stage.store.claim.return_value = (claim, None)
+        stage.worker.refresh.side_effect = RuntimeError("synthetic failure")
+        deadline, failures, timer = MagicMock(), MagicMock(), MagicMock()
+        failures.read.return_value = 0
+        with patch.object(scheduler, "now_us", return_value=1_000_000):
+            self.assertEqual(list(stage.on_flush(user="u", deadline=deadline, failures=failures, timer=timer)), [])
+        stage.store.release_failed.assert_called_once_with(claim, 5)
+        deadline.write.assert_called_once_with(6_000_000)
+        timer.set.assert_called_once()
+
+    def test_transactional_finish_rejects_changed_candidate_without_writes(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from google.cloud import firestore
+        from dataflow.pipelines.streaming.transforms.live_refresh_store import RefreshStore, SupersededRefresh
+
+        db, tx = MagicMock(), MagicMock()
+        db.transaction.return_value = tx
+        store = RefreshStore(db)
+        store.assert_claim = MagicMock()
+        store.active_ref = MagicMock()
+        store.active_ref.return_value.get.return_value = SimpleNamespace(
+            exists=True, to_dict=lambda: {"generationId": "active"},
+        )
+        store.catalog_ref = MagicMock()
+        store.catalog_ref.return_value.get.return_value = SimpleNamespace(
+            exists=True, to_dict=lambda: {"revision": 3},
+        )
+        store.source = MagicMock(return_value={"eligible": True, "versions": ["edited"]})
+        claim = {"user": "u", "attempt_id": "attempt", "source": {"versions": ["current"]}}
+        with patch.object(firestore, "transactional", lambda fn: fn):
+            with self.assertRaises(SupersededRefresh):
+                store.finish(
+                    claim, {"generationId": "active"}, 3,
+                    {"candidate": {"versions": ["old"], "generation_id": "active"}},
+                    {"matches": []}, None,
+                )
+        tx.set.assert_not_called()
+
+    def test_cleanup_cannot_fence_active_generation(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from google.cloud import firestore
+        from dataflow.pipelines.streaming.transforms.live_refresh_store import RefreshStore
+
+        db, tx = MagicMock(), MagicMock()
+        db.transaction.return_value = tx
+        store = RefreshStore(db)
+        store.vector_ref = MagicMock()
+        store.vector_ref.return_value.get.return_value = SimpleNamespace(
+            exists=True, to_dict=lambda: {"userId": "u", "state": "retired", "vectorIds": ["active-vector"]},
+        )
+        store.active_ref = MagicMock()
+        store.active_ref.return_value.get.return_value = SimpleNamespace(
+            exists=True, to_dict=lambda: {"generationId": "generation"},
+        )
+        store.queue_ref = MagicMock()
+        store.queue_ref.return_value.get.return_value = SimpleNamespace(exists=False)
+        with patch.object(firestore, "transactional", lambda fn: fn):
+            self.assertIsNone(store.fence_cleanup("generation"))
+        self.assertEqual(tx.set.call_args.args[1]["state"], "active")
 
 
 if __name__ == "__main__":

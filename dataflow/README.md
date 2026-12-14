@@ -344,10 +344,13 @@ Candidate evidence is staged under attempt-specific Firestore documents in
 `MATCHING_REFRESH_EVIDENCE`. The final transaction validates the request,
 source documents, catalog revision and all scored candidate versions, then
 publishes the evidence pointer, MATCHES, optional next-question suggestion
-and queue completion together. Old-generation vector deletion targets only
-retired IDs. Inactive generations cannot affect retrieval, even if a crash
-leaves orphan vectors. Physical orphan/evidence retention and deletion policy
-still need operational cleanup.
+and queue completion together. Vector IDs are registered durably before
+upsert. The cleanup ledger fences retired/abandoned generations and retries
+ID-specific deletes after a grace period during subsequent refresh activity.
+It never authorizes deleting an active generation. Inactive generations
+cannot affect retrieval even before physical deletion. Cleanup when there
+is no refresh activity, old evidence retention, and account-deletion
+requirements still require operational lifecycle work.
 
 **Automatic policy.** A shared learner uses verified answer arrival timings
 (not recovery messages) and automatically writes the latest report to

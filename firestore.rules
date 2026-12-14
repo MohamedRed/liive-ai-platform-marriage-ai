@@ -95,6 +95,9 @@ service cloud.firestore {
     match /MATCHING_REFRESH_EVIDENCE/{document=**} {
       allow read, write: if false;
     }
+    match /MATCHING_REFRESH_VECTOR_LEDGER/{document=**} {
+      allow read, write: if false;
+    }
 
     match /MATCH_ACCEPTANCE_NOTIFICATION_OUTBOX/{document=**} {
       allow read, write: if false;
