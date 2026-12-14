@@ -251,7 +251,7 @@ packages fail before deployment.
 
 ### Streaming graph and refresh window contract
 
-The live graph uses fixed event-time windows of 15 seconds by default
+The legacy graph (`--adaptive_refresh_live=false`) uses fixed event-time windows of 15 seconds by default
 (`--matching_window_seconds`, or `MATCHING_WINDOW_SECONDS` in deployment config).
 All branches inherit these windows. Verified users' history reads and
 scoreboard-triggered reranks are coalesced by user within each window. This is
@@ -278,9 +278,11 @@ end-to-end cloud execution test.
 
 ### Adaptive refresh learning (shadow mode)
 
-Set `ADAPTIVE_REFRESH_SHADOW=true` in staging configuration (or
-`--adaptive_refresh_shadow=true` when building the pipeline). The default
-is off. This does not modify the active `MATCHING_WINDOW_SECONDS` setting.
+For shadow-only analysis of the legacy graph, set `ADAPTIVE_REFRESH_LIVE=false`
+and `ADAPTIVE_REFRESH_SHADOW=true` in staging configuration (or pass both
+corresponding command-line flags). Shadow-only mode is off by default and
+cannot be combined with live adaptive mode, which already learns automatically.
+This does not modify the legacy `MATCHING_WINDOW_SECONDS` setting.
 
 The shadow branch observes verified answer-event timestamps, replays six
 aligned fixed-window intervals (2, 5, 10, 15, 30 and 60 seconds), and uses
@@ -317,12 +319,14 @@ deployment blockers. Do not run live adaptive timers until those are addressed.
 
 ### Automatic adaptive refresh (isolated pilot mode)
 
-The separate `ADAPTIVE_REFRESH_LIVE=true` mode applies recommendations to
+The default `ADAPTIVE_REFRESH_LIVE=true` mode applies recommendations to
 actual per-user processing-time timers, without redeploying for each new
-interval. Also set `ADAPTIVE_REFRESH_LIVE=true` for the deployed marriage
-Cloud Functions producer/recovery handler. Stop the legacy matching consumer
-before enabling this mode in the same project; never run both against the
-same MATCHES and NEXT_QUESTION_SUGGESTIONS documents. Default remains false.
+interval. The deployed marriage Cloud Functions producer/recovery handler
+uses the same true-by-default setting. For a legacy-mode override, explicitly
+set `ADAPTIVE_REFRESH_LIVE=false` on both the consumer and producer. Stop the
+legacy matching consumer before deploying the adaptive consumer in the same
+project; never run both against the same MATCHES and NEXT_QUESTION_SUGGESTIONS
+documents. A default change is not a deployment or a migration.
 
 **Recovery.** Answer transactions persist a content-free pending-work marker.
 Pub/Sub messages are wakeups; both delayed answers and explicit recovery wakes

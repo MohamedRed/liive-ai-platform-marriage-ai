@@ -55,7 +55,7 @@ if [[ "${ADAPTIVE_REFRESH_SHADOW}" != "true" && "${ADAPTIVE_REFRESH_SHADOW}" != 
     echo "ADAPTIVE_REFRESH_SHADOW must be true or false." >&2
     exit 2
 fi
-ADAPTIVE_REFRESH_LIVE="${ADAPTIVE_REFRESH_LIVE:-false}"
+ADAPTIVE_REFRESH_LIVE="${ADAPTIVE_REFRESH_LIVE:-true}"
 ADAPTIVE_RERANK_MODEL="${ADAPTIVE_RERANK_MODEL:-gpt-4o-mini}"
 if [[ "${ADAPTIVE_REFRESH_LIVE}" != "true" && "${ADAPTIVE_REFRESH_LIVE}" != "false" ]]; then
     echo "ADAPTIVE_REFRESH_LIVE must be true or false." >&2

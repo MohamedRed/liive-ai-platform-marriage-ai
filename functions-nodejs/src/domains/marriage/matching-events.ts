@@ -14,6 +14,13 @@ const MAX_REPUBLISH_ATTEMPTS = 5;
 
 const pubSub = new PubSub();
 
+/** Match the Dataflow default. Explicit false selects the legacy consumer. */
+export function adaptiveRefreshEnabled(value: string | undefined = process.env.ADAPTIVE_REFRESH_LIVE): boolean {
+  if (value === undefined || value === "" || value === "true") return true;
+  if (value === "false") return false;
+  throw new Error("ADAPTIVE_REFRESH_LIVE must be true or false.");
+}
+
 export type MatchingEventPayload = {
   event_type: "qa_answer_updated";
   user_id: string;
@@ -71,8 +78,8 @@ export function queueMatchingEvent(
     updatedAt: timestamp,
   });
   // Persist a content-free work marker atomically with the authoritative answer.
-  // Only enable this alongside the adaptive Dataflow consumer.
-  if (process.env.ADAPTIVE_REFRESH_LIVE === "true") {
+  // Keep this flag aligned with the exclusive Dataflow consumer.
+  if (adaptiveRefreshEnabled()) {
     const refreshRef = matchingEventRef.firestore.collection(MATCHING_REFRESH_QUEUE_COLLECTION).doc(payload.user_id);
     transaction.set(refreshRef, {
       pending: true,
@@ -171,7 +178,7 @@ export async function publishQueuedMatchingEvent(
  * request token. Failed publishes become eligible again automatically.
  */
 export async function republishDueAdaptiveRefreshes(db: firestore.Firestore): Promise<void> {
-  if (process.env.ADAPTIVE_REFRESH_LIVE !== "true") return;
+  if (!adaptiveRefreshEnabled()) return;
   const topicName = process.env[MATCHING_TOPIC_ENV];
   if (!topicName) throw new Error("Adaptive matching recovery topic is not configured");
   const now = firestore.Timestamp.now();

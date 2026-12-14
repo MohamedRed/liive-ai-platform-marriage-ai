@@ -116,7 +116,7 @@
     {
       "name": "adaptive_refresh_live",
       "label": "Automatic Adaptive Refresh (Pilot)",
-      "helpText": "Exclusive versioned adaptive timer consumer; true/false, default false. Enable matching recovery producer too.",
+      "helpText": "Exclusive versioned adaptive timer consumer; true/false, default true. Set false for legacy mode. Use the same setting in Cloud Functions.",
       "regexes": [
         "^(true|false)$"
       ],

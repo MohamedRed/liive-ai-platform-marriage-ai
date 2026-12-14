@@ -192,22 +192,25 @@ class ActiveStreamingContractTests(unittest.TestCase):
         ]
         # Construct the real graph, including an unbounded Pub/Sub source,
         # but do not launch a pipeline or execute any DoFn.setup/process.
-        pipeline = run_streaming_pipeline(args, build_only=True)
+        pipeline = run_streaming_pipeline(args + ["--adaptive_refresh_live=false"], build_only=True)
         graph = pipeline.to_runner_api()
         labels = {transform.unique_name for transform in graph.components.transforms.values()}
         self.assertIn("AssignMatchingRefreshWindows", labels)
         self.assertIn("CombineAllInputsForFinalSelection", labels)
         self.assertNotIn("SelectBestNextQuestionFirstPass", labels)
         self.assertNotIn("AdaptiveRefreshShadow", labels)
-        shadow_graph = run_streaming_pipeline(args + ["--adaptive_refresh_shadow=true"], build_only=True).to_runner_api()
+        shadow_graph = run_streaming_pipeline(args + ["--adaptive_refresh_live=false", "--adaptive_refresh_shadow=true"], build_only=True).to_runner_api()
         shadow_labels = {transform.unique_name for transform in shadow_graph.components.transforms.values()}
         self.assertIn("AdaptiveRefreshShadow", shadow_labels)
-        live_graph = run_streaming_pipeline(args + ["--adaptive_refresh_live=true"], build_only=True).to_runner_api()
+        live_graph = run_streaming_pipeline(args, build_only=True).to_runner_api()
         live_labels = {transform.unique_name for transform in live_graph.components.transforms.values()}
         self.assertIn("RunAdaptiveUserTimers", live_labels)
         self.assertIn("PublishAutomaticRefreshInterval", live_labels)
         self.assertNotIn("AssignMatchingRefreshWindows", live_labels)
         self.assertNotIn("DeleteStaleQuestionVectors", live_labels)
+        self.assertNotIn("AdaptiveRefreshShadow", live_labels)
+        with self.assertRaises(SystemExit):
+            run_streaming_pipeline(args + ["--adaptive_refresh_shadow=true"], build_only=True)
 
     def test_refresh_windows_coalesce_users_without_mixing_windows(self):
         import apache_beam as beam

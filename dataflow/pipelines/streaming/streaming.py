@@ -128,8 +128,8 @@ def parse_pipeline_options(argv=None):
                         help='Event-time user refresh window (seconds); pilot default 15')
     parser.add_argument('--adaptive_refresh_shadow', choices=('true', 'false'), default='false',
                         help='Evaluate alternative refresh intervals without changing live scheduling')
-    parser.add_argument('--adaptive_refresh_live', choices=('true', 'false'), default='false',
-                        help='Use the exclusive, versioned adaptive timer consumer (pilot mode)')
+    parser.add_argument('--adaptive_refresh_live', choices=('true', 'false'), default='true',
+                        help='Use the exclusive, versioned adaptive timer consumer (default true; false selects legacy mode)')
     parser.add_argument('--adaptive_rerank_model', default='gpt-4o-mini',
                         help='JSON-compatible reranking model for the adaptive pilot')
 
@@ -162,6 +162,8 @@ def parse_pipeline_options(argv=None):
     known_args, pipeline_args = parser.parse_known_args(argv)
     if known_args.matching_window_seconds <= 0:
         parser.error('--matching_window_seconds must be positive')
+    if known_args.adaptive_refresh_live == 'true' and known_args.adaptive_refresh_shadow == 'true':
+        parser.error('Shadow-only analysis requires --adaptive_refresh_live=false; live adaptive mode already learns automatically')
 
     # Log if deprecated args are used
     if known_args.profiles_collection_arg:
