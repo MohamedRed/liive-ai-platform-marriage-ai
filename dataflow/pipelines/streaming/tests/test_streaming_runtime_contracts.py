@@ -170,5 +170,91 @@ class ActiveStreamingContractTests(unittest.TestCase):
             )
 
 
+    def test_full_streaming_graph_builds_without_cloud_clients(self):
+        from dataflow.pipelines.streaming.streaming import run_streaming_pipeline
+
+        args = [
+            "--project=synthetic-project",
+            "--region=us-central1",
+            "--runner=DirectRunner",
+            "--temp_location=gs://synthetic-bucket/temp",
+            "--staging_location=gs://synthetic-bucket/staging",
+            "--service_account_email=synthetic@synthetic-project.iam.gserviceaccount.com",
+            "--requirements_file=requirements.txt",
+            "--user_profile_updated_pubsub_topic=projects/synthetic-project/topics/profile-updates",
+            "--delayed_matching_pubsub_topic=projects/synthetic-project/topics/delayed-matches",
+            "--pinecone_index=synthetic-index",
+            "--pinecone_region=us-west1-gcp",
+            "--pdf_bucket=synthetic-bucket",
+            "--notification_function_url=https://example.invalid/notification",
+            "--voice_agent_function_url=https://example.invalid/voice",
+            "--dlq_gcs_path=gs://synthetic-bucket/dlq",
+        ]
+        # Construct the real graph, including an unbounded Pub/Sub source,
+        # but do not launch a pipeline or execute any DoFn.setup/process.
+        pipeline = run_streaming_pipeline(args, build_only=True)
+        graph = pipeline.to_runner_api()
+        labels = {transform.unique_name for transform in graph.components.transforms.values()}
+        self.assertIn("AssignMatchingRefreshWindows", labels)
+        self.assertIn("CombineAllInputsForFinalSelection", labels)
+        self.assertNotIn("SelectBestNextQuestionFirstPass", labels)
+
+    def test_refresh_windows_coalesce_users_without_mixing_windows(self):
+        import apache_beam as beam
+        from apache_beam.testing.util import assert_that, equal_to
+        from apache_beam.transforms.window import FixedWindows, TimestampedValue
+
+        with beam.Pipeline(runner="DirectRunner") as pipeline:
+            users = (
+                pipeline
+                | beam.Create([
+                    TimestampedValue("user-a", 1),
+                    TimestampedValue("user-a", 3),
+                    TimestampedValue("user-b", 4),
+                    TimestampedValue("user-a", 16),
+                ])
+                | beam.WindowInto(FixedWindows(15))
+                | beam.Distinct()
+                | beam.Map(lambda user_id, window=beam.DoFn.WindowParam: (user_id, int(window.start)))
+            )
+            assert_that(users, equal_to([("user-a", 0), ("user-b", 0), ("user-a", 15)]))
+
+    def test_rerank_requires_one_history_snapshot_and_candidate_group(self):
+        from dataflow.pipelines.streaming.transforms.llm_rerank_input import FormatForLLMRerankDoFn
+
+        transform = FormatForLLMRerankDoFn("candidates", "history")
+        # A successful, empty read is valid.
+        valid = list(transform.process(("u", {"candidates": [[]], "history": [{}]})))
+        self.assertEqual(valid, [("u", {"candidates": [], "user_qas": {}})])
+        for grouped in (
+            {"candidates": [[]], "history": []},
+            {"candidates": [[]], "history": [{}, {}]},
+            {"candidates": [[], []], "history": [{}]},
+        ):
+            with self.subTest(grouped=grouped):
+                outputs = list(transform.process(("u", grouped)))
+                self.assertEqual(len(outputs), 1)
+                self.assertEqual(outputs[0].tag, transform.OUTPUT_ERROR_TAG)
+
+    def test_final_selection_requires_history_but_accepts_no_match(self):
+        from dataflow.pipelines.streaming.transforms.final_selection_input import FlattenFinalSelectionInputDoFn
+
+        transform = FlattenFinalSelectionInputDoFn("l1", "l2", "l3", "l4", "history", "reranked")
+        grouped = {"candidates_and_history_grouped": [{"history": [{}], "l2": [[{"text": "Goals?"}]]}]}
+        valid = list(transform.process(("u", grouped)))
+        self.assertEqual(valid[0][1]["history"], [{}])
+        self.assertEqual(valid[0][1]["reranked"], [])
+        for bad in (
+            {"reranked": [{"matches": []}]},
+            {"candidates_and_history_grouped": [{"history": []}]},
+            {"candidates_and_history_grouped": [{"history": [{}, {}]}]},
+            {**grouped, "reranked": [{"matches": []}, {"matches": []}]},
+        ):
+            with self.subTest(grouped=bad):
+                outputs = list(transform.process(("u", bad)))
+                self.assertEqual(len(outputs), 1)
+                self.assertEqual(outputs[0].tag, transform.OUTPUT_ERROR_TAG)
+
+
 if __name__ == "__main__":
     unittest.main()

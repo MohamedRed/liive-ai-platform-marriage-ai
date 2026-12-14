@@ -71,6 +71,17 @@ class FormatForLLMRerankDoFn(beam.DoFn):
             })
             return
 
+        if len(cross_encoded_list) != 1 or len(user_qas_list) != 1:
+            yield self._emit_error(
+                "Ambiguous candidates or missing/ambiguous history for LLM rerank",
+                triggering_user_id,
+                grouped_data,
+                element,
+                candidate_group_count=len(cross_encoded_list),
+                history_group_count=len(user_qas_list),
+            )
+            return
+
         candidates = cross_encoded_list[0]
         if not isinstance(candidates, list):
             yield self._emit_error(
@@ -82,7 +93,7 @@ class FormatForLLMRerankDoFn(beam.DoFn):
             )
             return
 
-        user_qas = user_qas_list[0] if user_qas_list else {}
+        user_qas = user_qas_list[0]
         if not isinstance(user_qas, (dict, list)):
             yield self._emit_error(
                 "Invalid user history shape for LLM rerank",

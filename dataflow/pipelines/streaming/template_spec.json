@@ -6,7 +6,9 @@
       "name": "project",
       "label": "Project ID",
       "helpText": "GCP project ID for Dataflow and Google Cloud resources.",
-      "regexes": ["^[a-z0-9-]+$"],
+      "regexes": [
+        "^[a-z0-9-]+$"
+      ],
       "isOptional": false
     },
     {
@@ -92,6 +94,15 @@
       "label": "DLQ GCS Path",
       "helpText": "GCS path prefix for dead-letter records, e.g. gs://bucket/dataflow/streaming/dlq/.",
       "isOptional": false
+    },
+    {
+      "name": "matching_window_seconds",
+      "label": "Matching Refresh Window Seconds",
+      "helpText": "Positive event-time window for coalescing per-user refreshes; default 15 seconds.",
+      "regexes": [
+        "^[1-9][0-9]*$"
+      ],
+      "isOptional": true
     },
     {
       "name": "top_k",
