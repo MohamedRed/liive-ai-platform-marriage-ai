@@ -55,6 +55,16 @@ if [[ "${ADAPTIVE_REFRESH_SHADOW}" != "true" && "${ADAPTIVE_REFRESH_SHADOW}" != 
     echo "ADAPTIVE_REFRESH_SHADOW must be true or false." >&2
     exit 2
 fi
+ADAPTIVE_REFRESH_LIVE="${ADAPTIVE_REFRESH_LIVE:-false}"
+ADAPTIVE_RERANK_MODEL="${ADAPTIVE_RERANK_MODEL:-gpt-4o-mini}"
+if [[ "${ADAPTIVE_REFRESH_LIVE}" != "true" && "${ADAPTIVE_REFRESH_LIVE}" != "false" ]]; then
+    echo "ADAPTIVE_REFRESH_LIVE must be true or false." >&2
+    exit 2
+fi
+if [[ "${ADAPTIVE_REFRESH_LIVE}" == "true" && "${ADAPTIVE_REFRESH_SHADOW}" == "true" ]]; then
+    echo "Live adaptive mode already learns automatically; disable the separate shadow flag." >&2
+    exit 2
+fi
 STREAMING_METADATA="${STREAMING_METADATA:-template_spec.json}"
 TEMPLATE_BUCKET_PATH="gs://${BUCKET_NAME}/dataflow/streaming"
 IMAGE_PATH="${REGION}-docker.pkg.dev/${PROJECT_ID}/${ARTIFACT_REPO}/${IMAGE_NAME_STREAMING}:${IMAGE_TAG}"
@@ -187,6 +197,8 @@ gcloud dataflow flex-template run "streaming-job-$(date +%Y%m%d-%H%M%S)" \
     --parameters top_k="${TOP_K}" \
     --parameters matching_window_seconds="${MATCHING_WINDOW_SECONDS}" \
     --parameters adaptive_refresh_shadow="${ADAPTIVE_REFRESH_SHADOW}" \
+    --parameters adaptive_refresh_live="${ADAPTIVE_REFRESH_LIVE}" \
+    --parameters adaptive_rerank_model="${ADAPTIVE_RERANK_MODEL}" \
     --parameters pdf_bucket="${PDF_BUCKET}" \
     --parameters pdf_instructions_path="${PDF_INSTRUCTIONS_PATH}" \
     --parameters tasks_location="${TASKS_LOCATION}" \

@@ -315,6 +315,71 @@ upstream Pinecone delete/upsert and scoreboard edit races or exactly-once
 delivery of Cloud Tasks. Late-event reconciliation and failure replay remain
 deployment blockers. Do not run live adaptive timers until those are addressed.
 
+### Automatic adaptive refresh (isolated pilot mode)
+
+The separate `ADAPTIVE_REFRESH_LIVE=true` mode applies recommendations to
+actual per-user processing-time timers, without redeploying for each new
+interval. Also set `ADAPTIVE_REFRESH_LIVE=true` for the deployed marriage
+Cloud Functions producer/recovery handler. Stop the legacy matching consumer
+before enabling this mode in the same project; never run both against the
+same MATCHES and NEXT_QUESTION_SUGGESTIONS documents. Default remains false.
+
+**Recovery.** Answer transactions persist a content-free pending-work marker.
+Pub/Sub messages are wakeups; both delayed answers and explicit recovery wakes
+read the latest Firestore Q&A/profile/verification documents. No late-event
+watermark cutoff is used for this work. The existing five-minute recovery
+function reserves due queue records and republishes them. A failed attempt
+retains pending work and uses bounded retry backoff. A five-minute lease and
+unique attempt token fence concurrent attempts. Completed records are
+periodically reconciled (15-minute due time) to discover changes in candidate
+catalog or source versions, including candidate arrivals and edited profiles.
+A recovery sweep can take longer than five minutes under load.
+
+**Evidence.** The worker rebuilds changed source snapshots, reuses unchanged
+vector generations, uses unique generation-specific Pinecone IDs in the
+`adaptive-marriage-v1` namespace, verifies upsert visibility via fetch, and
+only activates a complete generation after a transactional version check.
+Retrieval filters on current eligible candidate generations and checks hit IDs.
+Candidate evidence is staged under attempt-specific Firestore documents in
+`MATCHING_REFRESH_EVIDENCE`. The final transaction validates the request,
+source documents, catalog revision and all scored candidate versions, then
+publishes the evidence pointer, MATCHES, optional next-question suggestion
+and queue completion together. Old-generation vector deletion targets only
+retired IDs. Inactive generations cannot affect retrieval, even if a crash
+leaves orphan vectors. Physical orphan/evidence retention and deletion policy
+still need operational cleanup.
+
+**Automatic policy.** A shared learner uses verified answer arrival timings
+(not recovery messages) and automatically writes the latest report to
+`MATCHING_REFRESH_CONTROL/interval`. New batches read that policy: 2, 5, 10,
+15 or 30 seconds; minimum 100 samples; at least 5% proxy improvement over
+baseline for a non-baseline interval; report expiry 30 minutes. Invalid,
+stale or unavailable recommendations revert to 15 seconds. A pending
+deadline is never extended by later arrivals or policy changes. The proxy
+compares aligned windows; it is not a measured inference-cost or
+end-to-end latency optimum. Retrying failures is independent of scheduling.
+
+**Pilot limits and behavior.** Maximum 200 active manifests, 512 statements
+per source, 1000 evidence hits per candidate and 10000 hits per attempt.
+The worker fails closed when limits are exceeded. Use a dedicated test index
+and Firestore project with fictional profiles first. This path uses exact
+Q&A snapshots for cross-encoding and LLM ranking, not stale profile summaries
+or inferred truthfulness scores. It uses the existing adaptive question
+layers, with optional question-stage errors preserving a suggestion when
+selection cannot safely proceed. The reranking model is configurable
+(default gpt-4o-mini; provider availability must be tested). It deliberately
+does not release notification or voice-call Cloud Tasks; a transactional
+notification outbox and consumer idempotency are required before enabling
+those production side effects. Changes that occur after a successful commit
+are reconciled on subsequent refreshes, not instantaneously invalidated
+in already-visible client results.
+
+Do not enable against production before staging validates provider APIs,
+Pinecone query visibility and cleanup, transaction conflicts, processing-time
+timers across job replacement, recovery sweeps, and model costs. The branch
+does not deploy or migrate existing users. Re-enroll existing pilot profiles
+with normal answer/recovery wakeups before comparing coverage.
+
 ### DLQ persistence contract
 
 Tagged streaming error branches are wired to `WriteToDLQFn`, which writes a

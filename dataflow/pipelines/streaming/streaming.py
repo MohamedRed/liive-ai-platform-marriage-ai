@@ -89,6 +89,7 @@ from .transforms.match_side_effect_input import FilterNonEmptyMatchesForSideEffe
 from .transforms.next_question_input import FormatInputForLayer3, KeyLayer2Candidates
 from .transforms.refresh_metrics import ObserveRefreshDoFn, StampRefreshWindowDoFn
 from .transforms.adaptive_refresh import AnalyzeRefreshTiming
+from .transforms.live_refresh_scheduler import build_live_refresh
 # Import utility functions if needed
 # from .utils import access_secret
 
@@ -127,6 +128,10 @@ def parse_pipeline_options(argv=None):
                         help='Event-time user refresh window (seconds); pilot default 15')
     parser.add_argument('--adaptive_refresh_shadow', choices=('true', 'false'), default='false',
                         help='Evaluate alternative refresh intervals without changing live scheduling')
+    parser.add_argument('--adaptive_refresh_live', choices=('true', 'false'), default='false',
+                        help='Use the exclusive, versioned adaptive timer consumer (pilot mode)')
+    parser.add_argument('--adaptive_rerank_model', default='gpt-4o-mini',
+                        help='JSON-compatible reranking model for the adaptive pilot')
 
     # Scoreboard Weights (New)
     parser.add_argument('--weight_preference_fulfillment', type=float, default=1.0, help='Weight for AP/PA matches in scoreboard')
@@ -217,9 +222,16 @@ def run_streaming_pipeline(argv=None, *, build_only=False):
             | "ReadImmediateEvents" >> beam.io.ReadFromPubSub(
                 topic=known_args.user_profile_updated_pubsub_topic,
                 with_attributes=True,
-                 id_label="event_id"
+                 id_label=None if known_args.adaptive_refresh_live == "true" else "event_id"
              ).with_output_types(PubsubMessage)
         )
+        if known_args.adaptive_refresh_live == "true":
+            # Exclusive alternative: no legacy event-time joins or destructive
+            # cleanup stages run alongside generation-fenced refreshes.
+            _, adaptive_decode_errors = build_live_refresh(immediate_events, known_args)
+            adaptive_decode_errors | "DLQ_AdaptiveWakeupErrors" >> dlq_sink("AdaptiveWakeupErrors")
+            return pipeline
+
         parsed_event_data, parsing_errors = (
              immediate_events
              | "ParseTriggerEvent" >> beam.ParDo(ParseFirestoreTriggerEventDoFn())

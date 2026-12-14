@@ -114,6 +114,21 @@
       "isOptional": true
     },
     {
+      "name": "adaptive_refresh_live",
+      "label": "Automatic Adaptive Refresh (Pilot)",
+      "helpText": "Exclusive versioned adaptive timer consumer; true/false, default false. Enable matching recovery producer too.",
+      "regexes": [
+        "^(true|false)$"
+      ],
+      "isOptional": true
+    },
+    {
+      "name": "adaptive_rerank_model",
+      "label": "Adaptive Reranking Model",
+      "helpText": "JSON-compatible OpenAI model for the adaptive pilot; default gpt-4o-mini.",
+      "isOptional": true
+    },
+    {
       "name": "top_k",
       "label": "Top K Vector Candidates",
       "helpText": "Number of nearest-neighbor candidates queried from Pinecone per statement.",
