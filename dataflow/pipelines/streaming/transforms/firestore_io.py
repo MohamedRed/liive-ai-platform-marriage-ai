@@ -1,4 +1,6 @@
 # apps/marriage-ai/dataflow/pipelines/streaming/transforms/firestore_io.py
+from __future__ import annotations
+
 import apache_beam as beam
 import logging
 import traceback
@@ -12,6 +14,8 @@ from .match_write_guard import (
     extract_match_write_source_version,
     should_apply_match_write,
 )
+
+from .refresh_write import REFRESH_WINDOW_FIELD, commit_refresh_document
 
 logger = logging.getLogger(__name__)
 
@@ -92,19 +96,8 @@ class UpdateFirestoreDoFn(beam.DoFn):
 
         try:
             doc_ref = self.db.collection(self.collection_name).document(user_id)
-            existing_snapshot = doc_ref.get()
-            existing_data = existing_snapshot.to_dict() if getattr(existing_snapshot, 'exists', False) else {}
             match_write_fingerprint = build_match_write_fingerprint(element)
             match_write_source_version = extract_match_write_source_version(element)
-
-            if not should_apply_match_write(existing_data, match_write_source_version, match_write_fingerprint):
-                self.skipped_write_counter.inc()
-                self.logger.info(
-                    "Skipping stale or duplicate match write for user %s with source version %s",
-                    user_id,
-                    match_write_source_version,
-                )
-                return
 
             update_data = {
                 "matches": matches_list,
@@ -132,7 +125,17 @@ class UpdateFirestoreDoFn(beam.DoFn):
             # Other numeric fields will default to 0 or 0.0 if not found by .get() and calculation had issues,
             # which is usually fine for Firestore.
             
-            doc_ref.set(update_data, merge=True)
+            committed = commit_refresh_document(
+                self.db, doc_ref, update_data, element.get(REFRESH_WINDOW_FIELD),
+                accept=lambda existing: should_apply_match_write(
+                    existing, match_write_source_version, match_write_fingerprint
+                ),
+                fingerprint_field="matchWriteFingerprint",
+            )
+            if not committed:
+                self.skipped_write_counter.inc()
+                self.logger.info("Skipped stale or unchanged match refresh")
+                return
 
             self.update_success_counter.inc()
             yield element
@@ -148,7 +151,7 @@ class UpdateFirestoreDoFn(beam.DoFn):
 
 
 @beam.ptransform_fn
-def WriteMatchesToFirestore(pcoll: beam.PCollection[dict], project_id: str, collection_name: str) -> beam.PCollectionTuple:
+def WriteMatchesToFirestore(pcoll: beam.PCollection[dict], project_id: str, collection_name: str) -> beam.pvalue.DoOutputsTuple:
     """Composite PTransform to write reranked matches to Firestore.
 
     Args:

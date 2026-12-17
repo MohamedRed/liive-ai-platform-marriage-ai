@@ -1,4 +1,6 @@
 # apps/marriage-ai/dataflow/pipelines/streaming/transforms/pinecone_ops.py
+from __future__ import annotations
+
 import apache_beam as beam
 import logging
 import time
@@ -103,7 +105,7 @@ class DeleteStaleQuestionVectorsDoFn(beam.DoFn):
 def DeleteStaleQuestionVectors(pcoll: beam.PCollection[Dict[str, Any]],
                                project_id: str,
                                pinecone_region: str,
-                               pinecone_index: str) -> beam.PCollectionTuple:
+                               pinecone_index: str) -> beam.pvalue.DoOutputsTuple:
     """Delete previous vectors for each edited question before re-embedding."""
     return (
         pcoll
@@ -430,7 +432,7 @@ def QueryMatchesFromPinecone(pcoll: beam.PCollection[Tuple[str, List[float], Dic
                              project_id: str, 
                              pinecone_region: str, 
                              pinecone_index: str, 
-                             top_k: int) -> beam.PCollectionTuple:
+                             top_k: int) -> beam.pvalue.DoOutputsTuple:
     """Composite PTransform to query Pinecone for matches based on individual statements.
 
     Args:
@@ -462,7 +464,7 @@ def StoreIndividualEmbeddingsInPinecone(
     pinecone_region: str,
     pinecone_index: str,
     batch_size: int = 100
-) -> beam.PCollectionTuple:
+) -> beam.pvalue.DoOutputsTuple:
     """Composite PTransform to store individual Q&A embeddings in Pinecone.
 
     Args:

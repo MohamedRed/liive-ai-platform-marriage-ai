@@ -115,6 +115,18 @@ class FlattenFinalSelectionInputDoFn(beam.DoFn):
             ))
             return
 
+        # A valid empty Q&A map is different from a failed/missing read.
+        # Never clear or replace a user's suggestion using an incomplete join.
+        if len(candidates_history_list) != 1 or len(flat_data[self.history_tag]) != 1 or len(reranking_results) > 1:
+            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, self._error_payload(
+                "Missing or ambiguous final selection groups",
+                user_id,
+                element,
+                history_group_count=len(flat_data[self.history_tag]),
+                reranking_group_count=len(reranking_results),
+            ))
+            return
+
         flat_data[self.reranking_results_tag] = reranking_results
         self.success_counter.inc()
         yield (user_id, flat_data)

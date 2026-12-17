@@ -7,10 +7,19 @@ import { QuestionLayer } from "@livve-1/database-types";
 
 export const MATCHING_TOPIC_ENV = "USER_PROFILE_UPDATED_PUBSUB_TOPIC";
 export const MATCHING_EVENT_OUTBOX_COLLECTION = "MATCHING_EVENT_OUTBOX";
+export const MATCHING_REFRESH_QUEUE_COLLECTION = "MATCHING_REFRESH_QUEUE";
+const REFRESH_RECOVERY_DELAY_MS = 5 * 60 * 1000;
 const MAX_REPUBLISH_BATCH_SIZE = 25;
 const MAX_REPUBLISH_ATTEMPTS = 5;
 
 const pubSub = new PubSub();
+
+/** Match the Dataflow default. Explicit false selects the legacy consumer. */
+export function adaptiveRefreshEnabled(value: string | undefined = process.env.ADAPTIVE_REFRESH_LIVE): boolean {
+  if (value === undefined || value === "" || value === "true") return true;
+  if (value === "false") return false;
+  throw new Error("ADAPTIVE_REFRESH_LIVE must be true or false.");
+}
 
 export type MatchingEventPayload = {
   event_type: "qa_answer_updated";
@@ -68,6 +77,19 @@ export function queueMatchingEvent(
     createdAt: timestamp,
     updatedAt: timestamp,
   });
+  // Persist a content-free work marker atomically with the authoritative answer.
+  // Keep this flag aligned with the exclusive Dataflow consumer.
+  if (adaptiveRefreshEnabled()) {
+    const refreshRef = matchingEventRef.firestore.collection(MATCHING_REFRESH_QUEUE_COLLECTION).doc(payload.user_id);
+    transaction.set(refreshRef, {
+      pending: true,
+      requestId: matchingEventRef.id,
+      attemptId: null,
+      leaseUntil: null,
+      nextRecoveryAt: timestamp,
+      updatedAt: timestamp,
+    }, { merge: true });
+  }
 }
 
 export async function publishMatchingEvent(payload: MatchingEventPayload): Promise<void> {
@@ -151,6 +173,46 @@ export async function publishQueuedMatchingEvent(
   }
 }
 
+/** Re-wake durable work, including work lost during a runner replacement.
+ * Reserve each due record transactionally; never overwrite a newer answer's
+ * request token. Failed publishes become eligible again automatically.
+ */
+export async function republishDueAdaptiveRefreshes(db: firestore.Firestore): Promise<void> {
+  if (!adaptiveRefreshEnabled()) return;
+  const topicName = process.env[MATCHING_TOPIC_ENV];
+  if (!topicName) throw new Error("Adaptive matching recovery topic is not configured");
+  const now = firestore.Timestamp.now();
+  const due = await db.collection(MATCHING_REFRESH_QUEUE_COLLECTION)
+    .where("nextRecoveryAt", "<=", now)
+    .orderBy("nextRecoveryAt", "asc")
+    .limit(MAX_REPUBLISH_BATCH_SIZE)
+    .get();
+  for (const doc of due.docs) {
+    try {
+      const reserved = await db.runTransaction(async (transaction) => {
+        const current = await transaction.get(doc.ref);
+        const data = current.data();
+        if (!data || !(data.nextRecoveryAt instanceof firestore.Timestamp)
+            || data.nextRecoveryAt.toMillis() > now.toMillis()) return false;
+        transaction.update(doc.ref, {
+          nextRecoveryAt: firestore.Timestamp.fromMillis(now.toMillis() + REFRESH_RECOVERY_DELAY_MS),
+        });
+        return true;
+      });
+      if (!reserved) continue;
+      await pubSub.topic(topicName).publishMessage({
+        data: Buffer.from(JSON.stringify({ event_type: "matching_refresh_requested", user_id: doc.id })),
+        attributes: { event_type: "matching_refresh_requested", user_id: doc.id },
+      });
+    } catch (error) {
+      // Do not include user IDs, answers or provider payloads in logs.
+      logger.error("Adaptive refresh recovery publish failed", {
+        errorType: error instanceof Error ? error.name : "unknown",
+      });
+    }
+  }
+}
+
 export async function republishPendingMatchingEventsHandler(): Promise<void> {
   const db = admin.firestore();
   const snapshot = await db
@@ -174,6 +236,8 @@ export async function republishPendingMatchingEventsHandler(): Promise<void> {
       failed += 1;
     }
   }
+
+  await republishDueAdaptiveRefreshes(db);
 
   logger.info("Republished pending Marriage AI matching events", {
     scanned: snapshot.size,

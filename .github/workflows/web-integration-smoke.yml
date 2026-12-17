@@ -1,0 +1,66 @@
+name: Web integration smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [before-release]
+    paths:
+      - '.github/workflows/web-integration-smoke.yml'
+      - 'src/**'
+      - 'index.html'
+      - 'functions-nodejs/**'
+      - 'scripts/registration-smoke/**'
+      - 'dataflow/pipelines/streaming/transforms/**'
+      - 'firebase.registration.json'
+      - 'firestore.rules'
+      - 'tsconfig.json'
+      - 'package.json'
+  push:
+    branches: [before-release, 'codex/**']
+    paths:
+      - '.github/workflows/web-integration-smoke.yml'
+      - 'src/**'
+      - 'index.html'
+      - 'functions-nodejs/**'
+      - 'scripts/registration-smoke/**'
+      - 'dataflow/pipelines/streaming/transforms/**'
+      - 'firebase.registration.json'
+      - 'firestore.rules'
+      - 'tsconfig.json'
+      - 'package.json'
+
+permissions:
+  contents: read
+
+jobs:
+  registration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            functions-nodejs/package-lock.json
+            scripts/registration-smoke/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build registration handlers and check web types
+        run: |
+          python3 -m pip install 'google-cloud-firestore==2.34.3'
+          npm --prefix scripts/registration-smoke ci --ignore-scripts --no-audit --no-fund
+          npm --prefix functions-nodejs install --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+          npm --prefix functions-nodejs run build
+          scripts/registration-smoke/node_modules/.bin/tsc -p scripts/registration-smoke/tsconfig.json
+      - name: Check shared network signup in Chrome with synthetic accounts
+        run: |
+          functions-nodejs/node_modules/.bin/firebase emulators:exec --only auth,firestore \
+            --config firebase.registration.json --project demo-just-married \
+            'node functions-nodejs/scripts/registration-emulator.cjs && node scripts/registration-smoke/check.cjs'

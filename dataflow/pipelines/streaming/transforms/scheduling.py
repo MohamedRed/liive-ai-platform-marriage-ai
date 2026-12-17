@@ -1,4 +1,6 @@
 # apps/marriage-ai/dataflow/pipelines/streaming/transforms/scheduling.py
+from __future__ import annotations
+
 import apache_beam as beam
 import logging
 import time
@@ -460,7 +462,7 @@ class HandleMatchActionsDoFn(beam.DoFn):
 # --- Composite PTransforms --- #
 
 @beam.ptransform_fn
-def ScheduleDelayedMatching(pcoll: beam.PCollection[dict], project_id: str, location: str, queue_name: str, topic_name: str, delay_seconds: int = 300, service_account_email: str | None = None) -> beam.PCollectionTuple:
+def ScheduleDelayedMatching(pcoll: beam.PCollection[dict], project_id: str, location: str, queue_name: str, topic_name: str, delay_seconds: int = 300, service_account_email: str | None = None) -> beam.pvalue.DoOutputsTuple:
     """Composite PTransform to schedule delayed matching tasks.
 
     Args:
@@ -488,7 +490,7 @@ def ScheduleDelayedMatching(pcoll: beam.PCollection[dict], project_id: str, loca
     )
 
 @beam.ptransform_fn
-def HandleMatchActions(pcoll: beam.PCollection[dict], project_id: str, location: str, notification_queue: str, voice_agent_queue: str, notification_function_url: str, voice_agent_function_url: str, service_account_email: str | None = None) -> beam.PCollectionTuple:
+def HandleMatchActions(pcoll: beam.PCollection[dict], project_id: str, location: str, notification_queue: str, voice_agent_queue: str, notification_function_url: str, voice_agent_function_url: str, service_account_email: str | None = None) -> beam.pvalue.DoOutputsTuple:
     """Composite PTransform to handle post-match actions (notifications/voice agent).
 
     Args:

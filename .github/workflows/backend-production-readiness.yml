@@ -67,6 +67,31 @@ jobs:
       - name: Run backend production-readiness tests
         run: python3 -m unittest dataflow.pipelines.streaming.tests.test_backend_production_readiness -v
 
+      - name: Test streaming imports and real Beam data contracts
+        run: python3 -m unittest dataflow.pipelines.streaming.tests.test_streaming_runtime_contracts -v
+
+      - name: Evaluate matching metrics on synthetic fixtures
+        run: |
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_matching_evaluation -v
+          python3 -m dataflow.pipelines.streaming.scripts.evaluate_matching dataflow/pipelines/streaming/tests/fixtures/matching_evaluation.json
+
+      - name: Exercise production matching stages on fictional profiles
+        run: |
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_network_source -v
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_compatibility_benchmark -v
+          python3 -m dataflow.pipelines.streaming.scripts.run_compatibility_benchmark
+
+      - name: Compare matching configurations on development and holdout fixtures
+        run: |
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_matching_experiments -v
+          python3 -m dataflow.pipelines.streaming.scripts.compare_matching_configurations
+
+      - name: Validate automatic policy promotion and runtime fencing
+        run: |
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_automatic_matching_policy -v
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_profile_context -v
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_embedding_migration -v
+
       - name: Run Python Functions unit tests
         run: PYTHONPATH=$PWD/functions-python python3 -m unittest discover -s functions-python/tests -v
 

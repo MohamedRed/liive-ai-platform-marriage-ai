@@ -23,9 +23,12 @@ and writes results to Firestore.
 from __future__ import annotations
 import apache_beam as beam
 from apache_beam.options.pipeline_options import PipelineOptions, StandardOptions
+from apache_beam.io.gcp.pubsub import PubsubMessage
+from apache_beam.transforms.window import FixedWindows
 import logging
 import argparse
 import warnings
+from contextlib import nullcontext
 from datetime import datetime
 import statistics # For calculating average aggregate score
 from apache_beam.metrics import Metrics # For custom DoFn metrics
@@ -84,6 +87,9 @@ from .transforms.lying_score_input import FormatForLyingScore
 from .transforms.scoreboard_update_input import ExtractTriggeringUserIdAfterScoreboardUpdate
 from .transforms.match_side_effect_input import FilterNonEmptyMatchesForSideEffects
 from .transforms.next_question_input import FormatInputForLayer3, KeyLayer2Candidates
+from .transforms.refresh_metrics import ObserveRefreshDoFn, StampRefreshWindowDoFn
+from .transforms.adaptive_refresh import AnalyzeRefreshTiming
+from .transforms.live_refresh_scheduler import build_live_refresh
 # Import utility functions if needed
 # from .utils import access_secret
 
@@ -118,6 +124,17 @@ def parse_pipeline_options(argv=None):
     parser.add_argument('--pinecone_index', required=True, help='Pinecone index name')
     parser.add_argument('--pinecone_region', required=True, help='Pinecone region (environment, e.g., us-west1-gcp)')
     parser.add_argument('--top_k', type=int, default=20, help='Number of nearest neighbors to query from Pinecone (per statement)')
+    parser.add_argument('--matching_window_seconds', type=int, default=15,
+                        help='Event-time user refresh window (seconds); pilot default 15')
+    parser.add_argument('--adaptive_refresh_shadow', choices=('true', 'false'), default='false',
+                        help='Evaluate alternative refresh intervals without changing live scheduling')
+    parser.add_argument('--adaptive_refresh_live', choices=('true', 'false'), default='true',
+                        help='Use the exclusive, versioned adaptive timer consumer (default true; false selects legacy mode)')
+    parser.add_argument('--adaptive_rerank_model', default='gpt-6-luna',
+                        help='Bootstrap approved reranking model for the adaptive pilot')
+    parser.add_argument('--adaptive_rerank_effort', default='none', choices=('none', 'low', 'medium'))
+    parser.add_argument('--adaptive_rerank_temperature', type=float, default=0.3)
+    parser.add_argument('--adaptive_rerank_max_tokens', type=int, default=4096)
 
     # Scoreboard Weights (New)
     parser.add_argument('--weight_preference_fulfillment', type=float, default=1.0, help='Weight for AP/PA matches in scoreboard')
@@ -146,6 +163,17 @@ def parse_pipeline_options(argv=None):
     parser.add_argument('--matches_collection_arg', default=None, help='[DEPRECATED - Use definitions.py] Firestore collection for storing matches')
 
     known_args, pipeline_args = parser.parse_known_args(argv)
+    if known_args.matching_window_seconds <= 0:
+        parser.error('--matching_window_seconds must be positive')
+    if known_args.adaptive_refresh_live == 'true' and known_args.adaptive_refresh_shadow == 'true':
+        parser.error('Shadow-only analysis requires --adaptive_refresh_live=false; live adaptive mode already learns automatically')
+
+    if known_args.adaptive_refresh_live == "true":
+        from .utils.matching_policy import defaults_from_args
+        try:
+            defaults_from_args(known_args)
+        except ValueError as exc:
+            parser.error(str(exc))
 
     # Log if deprecated args are used
     if known_args.profiles_collection_arg:
@@ -171,8 +199,11 @@ def parse_pipeline_options(argv=None):
 
     return known_args, pipeline_options
 
-def run_streaming_pipeline(argv=None):
-    """Defines and runs the modular streaming pipeline using CoGroupByKey."""
+def run_streaming_pipeline(argv=None, *, build_only=False):
+    """Build the streaming graph; optionally return it without starting a job.
+
+    build_only exists for credential-free graph validation in CI.
+    """
     known_args, pipeline_options = parse_pipeline_options(argv)
 
     # Get collection names from the central definition
@@ -189,10 +220,13 @@ def run_streaming_pipeline(argv=None):
     # For now, let's assume a pipeline argument or use default from the PTransform
     # parser.add_argument('--summarization_llm_model', default=DEFAULT_SUMMARIZATION_MODEL_FROM_TRANSFORM)
 
-    with beam.Pipeline(options=pipeline_options) as pipeline:
+    pipeline = beam.Pipeline(options=pipeline_options)
+    with (nullcontext(pipeline) if build_only else pipeline):
         logger.info("Building modular streaming pipeline graph (CoGroupByKey approach)...")
 
-        dlq_sink = lambda label: label >> f"Write{label}ToDLQ" >> beam.ParDo(WriteToDLQFn(known_args.dlq_gcs_path))
+        def dlq_sink(_label):
+            # The caller supplies a unique outer transform label.
+            return beam.ParDo(WriteToDLQFn(known_args.dlq_gcs_path))
 
         # --- Branch 1: Immediate Profile Updates (Triggered by Answer Update) ---
         immediate_events = (
@@ -200,32 +234,34 @@ def run_streaming_pipeline(argv=None):
             | "ReadImmediateEvents" >> beam.io.ReadFromPubSub(
                 topic=known_args.user_profile_updated_pubsub_topic,
                 with_attributes=True,
-                 id_label="event_id"
-             ).with_output_types(beam.io.ReadFromPubSub.PubsubMessage)
+                 id_label=None if known_args.adaptive_refresh_live == "true" else "event_id"
+             ).with_output_types(PubsubMessage)
         )
+        if known_args.adaptive_refresh_live == "true":
+            # Exclusive alternative: no legacy event-time joins or destructive
+            # cleanup stages run alongside generation-fenced refreshes.
+            _, adaptive_decode_errors = build_live_refresh(immediate_events, known_args)
+            adaptive_decode_errors | "DLQ_AdaptiveWakeupErrors" >> dlq_sink("AdaptiveWakeupErrors")
+            return pipeline
+
         parsed_event_data, parsing_errors = (
              immediate_events
              | "ParseTriggerEvent" >> beam.ParDo(ParseFirestoreTriggerEventDoFn())
                .with_outputs(ParseFirestoreTriggerEventDoFn.OUTPUT_ERROR_TAG, main="main")
         )
         parsing_errors | "DLQ_ParsingErrors" >> dlq_sink("ParsingErrors")
-        parsed_event_data | "DebugLogParsedEvent" >> DebugLogDoFn(label="ParsedEventData")
-
-        # --- Fetch User History (in parallel with other initial processing) --- #
-        # Assuming FetchUserHistoryDoFn is updated to use with_outputs for error handling
-        # and has defined FetchUserHistoryDoFn.OUTPUT_ERROR_TAG and a main output tag (e.g., FetchUserHistoryDoFn.OUTPUT_HISTORY_TAG or implicit 'main')
-        user_history_results = (
-             parsed_event_data # Contains user_id, or just user_id if mapped before
-             | "FetchUserHistoryData" >> beam.ParDo(FetchUserHistoryDoFn( # Renamed ParDo step for clarity
-                 project_id=known_args.project,
-                 qa_collection_name=qa_collection_name
-             )).with_outputs(FetchUserHistoryDoFn.ERROR_TAG, main='main') # Using ERROR_TAG as defined in placeholder
+        # All grouping branches share the same bounded event-time windows.
+        # Pub/Sub supplies publish timestamps. This intentionally coalesces
+        # refreshes per user/window, not individual answer-update events.
+        # No late panes: late-event reconciliation is required before deployment.
+        parsed_event_data = (
+            parsed_event_data
+            | "ObserveIncomingAnswers" >> beam.ParDo(ObserveRefreshDoFn("incoming_answers"))
+            | "AssignMatchingRefreshWindows" >> beam.WindowInto(
+                FixedWindows(known_args.matching_window_seconds), allowed_lateness=0
+            )
         )
-        user_history_results[FetchUserHistoryDoFn.ERROR_TAG] | "DLQ_UserHistoryErrors" >> dlq_sink("UserHistoryErrors")
-        user_history_keyed = user_history_results['main'] # Assuming default main output tag
-        # Output of main: (user_id, list_of_qa_dicts)
-        # TODO: Add error handling for FetchUserHistoryDoFn if needed <- This TODO can now be resolved if DoFn is updated.
-        user_history_keyed | "DebugLogUserHistory" >> DebugLogDoFn(label="UserHistoryKeyed")
+        parsed_event_data | "DebugLogParsedEvent" >> beam.ParDo(DebugLogDoFn("ParsedEventData"))
 
         # --- Process Profiles (Main User Document from USER_INFO) --- #
         processed_profile_results = (
@@ -245,7 +281,31 @@ def run_streaming_pipeline(argv=None):
         # Let's assume for now ProcessAndValidateProfile makes QAs available if they are central to the profile concept it handles.
         # If not, we need to fetch them separately for summarization.
 
-        processed_profile_data | "DebugLogProcessedProfile" >> DebugLogDoFn(label="ProcessedProfileData")
+        processed_profile_data | "DebugLogProcessedProfile" >> beam.ParDo(DebugLogDoFn("ProcessedProfileData"))
+        if known_args.adaptive_refresh_shadow == "true":
+            # Observe the same verified events without invoking extra AI calls or
+            # allowing a recommendation to mutate the live matching schedule.
+            processed_profile_data | "AdaptiveRefreshShadow" >> AnalyzeRefreshTiming()
+
+        # Read a single current Q&A snapshot per verified user/window. This
+        # avoids arbitrary selection among snapshots from simultaneous answers.
+        history_refresh_users = (
+            processed_profile_data
+            | "KeyHistoryRefreshUsers" >> beam.Map(lambda event: event["user_id"]).with_output_types(str)
+            | "DistinctHistoryRefreshUsers" >> beam.Distinct()
+            | "ObserveHistoryRefreshes" >> beam.ParDo(ObserveRefreshDoFn("history_refreshes"))
+            | "HistoryRefreshRequest" >> beam.Map(lambda user_id: {"user_id": user_id})
+        )
+        user_history_results = (
+            history_refresh_users
+            | "FetchUserHistoryData" >> beam.ParDo(FetchUserHistoryDoFn(
+                project_id=known_args.project,
+                qa_collection_name=qa_collection_name
+            )).with_outputs(FetchUserHistoryDoFn.ERROR_TAG, main='main')
+        )
+        user_history_results[FetchUserHistoryDoFn.ERROR_TAG] | "DLQ_UserHistoryErrors" >> dlq_sink("UserHistoryErrors")
+        user_history_keyed = user_history_results['main']
+        user_history_keyed | "DebugLogUserHistory" >> beam.ParDo(DebugLogDoFn("UserHistoryKeyed"))
 
         # --- Fetch Full Q&A data for these users --- #
         # Input: processed_profile_data (dict containing user_id)
@@ -260,7 +320,7 @@ def run_streaming_pipeline(argv=None):
             # FetchFullQAsForUser is a PTransformTuple with .main and .error
         )
         fetch_qas_errors | "DLQ_FetchQAsErrors" >> dlq_sink("FetchQAsErrors")
-        profile_with_qas_data | "DebugLogProfileWithQAs" >> DebugLogDoFn(label="ProfileWithQAsData")
+        profile_with_qas_data | "DebugLogProfileWithQAs" >> beam.ParDo(DebugLogDoFn("ProfileWithQAsData"))
         # profile_with_qas_data is PCollection of (user_id, profile_data_dict_with_qas)
         # where profile_data_dict_with_qas is {'user_id': ..., 'profile_data': {..., 'questions_answers': fetched_map}}
         # No, FetchFullQAsDoFn yields (user_id, output_profile_data_for_summary) where output_profile_data_for_summary is the dict with QAs.
@@ -276,7 +336,7 @@ def run_streaming_pipeline(argv=None):
         )
         summary_results_tuple.generation_errors | "DLQ_SummaryGenerationErrors" >> dlq_sink("SummaryGenerationErrors")
         summary_results_tuple.storage_errors | "DLQ_SummaryStorageErrors" >> dlq_sink("SummaryStorageErrors")
-        summary_results_tuple.main | "DebugLogStoredSummaries" >> DebugLogDoFn(label="StoredSummaries")
+        summary_results_tuple.main | "DebugLogStoredSummaries" >> beam.ParDo(DebugLogDoFn("StoredSummaries"))
 
         # --- Lying Score Calculation Branch (Updates Q&As in Firestore) ---
         # Input: parsed_event_data (which now contains 'user_id', 'question_id', 'question_text', 'answer_text')
@@ -287,7 +347,7 @@ def run_streaming_pipeline(argv=None):
         lying_score_input_results.error | "DLQ_LyingScoreInputErrors" >> dlq_sink("LyingScoreInputErrors")
         lying_score_input = lying_score_input_results.main
 
-        lying_score_input | "DebugLogLyingScoreInput" >> DebugLogDoFn(label="LyingScoreInput")
+        lying_score_input | "DebugLogLyingScoreInput" >> beam.ParDo(DebugLogDoFn("LyingScoreInput"))
 
         calculated_lying_scores_results = (
             lying_score_input
@@ -297,7 +357,7 @@ def run_streaming_pipeline(argv=None):
         lying_score_errors = calculated_lying_scores_results[CalculateLyingScoreDoFn.OUTPUT_ERROR_TAG]
         lying_score_errors | "DLQ_LyingScoreErrors" >> dlq_sink("LyingScoreErrors")
         calculated_lying_scores = calculated_lying_scores_results.main
-        calculated_lying_scores | "DebugLogCalculatedLyingScores" >> DebugLogDoFn(label="CalculatedLyingScores")
+        calculated_lying_scores | "DebugLogCalculatedLyingScores" >> beam.ParDo(DebugLogDoFn("CalculatedLyingScores"))
         
         update_lying_score_results = ( # Sink operation
             calculated_lying_scores
@@ -317,7 +377,7 @@ def run_streaming_pipeline(argv=None):
         )
         parsed_statements_results.error | "DLQ_ParseStatementsErrors" >> dlq_sink("ParseStatementsErrors")
         # parsed_statements_results.main is PCollection of elements like input, augmented with 'parsed_statements' list
-        parsed_statements_results.main | "DebugLogParsedStatementsElement" >> DebugLogDoFn(label="ParsedStatementsElement")
+        parsed_statements_results.main | "DebugLogParsedStatementsElement" >> beam.ParDo(DebugLogDoFn("ParsedStatementsElement"))
 
         # 2. Delete stale scoreboard evidence and vectors for this edited
         # answer before generating replacement statement embeddings. This keeps
@@ -352,7 +412,7 @@ def run_streaming_pipeline(argv=None):
         )
         statement_embedding_results.error | "DLQ_StatementEmbeddingErrors" >> dlq_sink("StatementEmbeddingErrors")
         statement_embeddings = statement_embedding_results.main
-        statement_embeddings | "DebugLogStatementEmbeddings" >> DebugLogDoFn(label="StatementEmbeddingsGenerated")
+        statement_embeddings | "DebugLogStatementEmbeddings" >> beam.ParDo(DebugLogDoFn("StatementEmbeddingsGenerated"))
 
         # 4. Store Statement Embeddings (Sink)
         store_statement_embeddings_results = (
@@ -364,11 +424,11 @@ def run_streaming_pipeline(argv=None):
             )
         )
         store_statement_embeddings_results.error | "DLQ_StoreStatementEmbeddingsErrors" >> dlq_sink("StoreStatementEmbeddingsErrors")
-        store_statement_embeddings_results.main | "DebugLogStoredStatementEmbeddings" >> DebugLogDoFn("StoredStatementEmbeddings")
+        store_statement_embeddings_results.main | "DebugLogStoredStatementEmbeddings" >> beam.ParDo(DebugLogDoFn("StoredStatementEmbeddings"))
 
         # 5. Query Pinecone for Matches per Statement
         statement_match_hits_results = (
-            statement_embeddings
+            store_statement_embeddings_results.main
             | "QueryStatementMatches" >> QueryMatchesFromPinecone( # This is the NEW PTransform from pinecone_ops.py
                 project_id=known_args.project,
                 pinecone_region=known_args.pinecone_region,
@@ -377,7 +437,7 @@ def run_streaming_pipeline(argv=None):
             )
         )
         statement_match_hits_results.error | "DLQ_StatementQueryErrors" >> dlq_sink("StatementQueryErrors")
-        statement_match_hits_results.main | "DebugLogStatementMatchHits" >> DebugLogDoFn(label="StatementMatchHits")
+        statement_match_hits_results.main | "DebugLogStatementMatchHits" >> beam.ParDo(DebugLogDoFn("StatementMatchHits"))
 
         # 6. Update Scoreboard
         scoreboard_update_results = (
@@ -390,7 +450,7 @@ def run_streaming_pipeline(argv=None):
             )
         )
         scoreboard_update_results.error | "DLQ_ScoreboardUpdateErrors" >> dlq_sink("ScoreboardUpdateErrors")
-        scoreboard_update_results.main | "DebugLogScoreboardUpdates" >> DebugLogDoFn(label="ScoreboardUpdatePColl") # Debug the pass-through elements
+        scoreboard_update_results.main | "DebugLogScoreboardUpdates" >> beam.ParDo(DebugLogDoFn("ScoreboardUpdatePColl")) # Debug the pass-through elements
         
         # 7. Prepare for Fetching Top Candidates only after successful
         # scoreboard writes. This prevents reranking from reading candidate
@@ -404,7 +464,7 @@ def run_streaming_pipeline(argv=None):
             triggering_user_extraction_results.main
             | "DistinctTriggeringUsersAfterScoreboardUpdate" >> beam.Distinct()
         )
-        distinct_triggering_users | "DebugLogDistinctUsersForRerank" >> DebugLogDoFn(label="DistinctTriggeringUsersForRerank")
+        distinct_triggering_users | "DebugLogDistinctUsersForRerank" >> beam.ParDo(DebugLogDoFn("DistinctTriggeringUsersForRerank"))
 
         # 8. Fetch Top Candidates from Scoreboard
         top_candidates_for_reranking_results = (
@@ -422,7 +482,7 @@ def run_streaming_pipeline(argv=None):
         top_candidates_for_reranking = top_candidates_for_reranking_results.main
         # This 'top_candidates_for_reranking' PCollection is now correctly defined.
         # The existing "DebugLogTopCandidatesForReranking" can be applied to this PCollection (line 416).
-        top_candidates_for_reranking | "DebugLogTopCandidatesForReranking" >> DebugLogDoFn(label="TopCandidatesForReranking")
+        top_candidates_for_reranking | "DebugLogTopCandidatesForReranking" >> beam.ParDo(DebugLogDoFn("TopCandidatesForReranking"))
 
         # --- END OF NEW GRANULAR EMBEDDING & SCOREBOARD FLOW ---
 
@@ -473,7 +533,7 @@ def run_streaming_pipeline(argv=None):
         )
         layer3_input_results.error | "DLQ_Layer3InputErrors" >> dlq_sink("Layer3InputErrors")
         layer3_input = layer3_input_results.main
-        layer3_input | "DebugLogLayer3Input" >> DebugLogDoFn(label="Layer3Input")
+        layer3_input | "DebugLogLayer3Input" >> beam.ParDo(DebugLogDoFn("Layer3Input"))
 
         layer3_results = (
             layer3_input
@@ -483,20 +543,20 @@ def run_streaming_pipeline(argv=None):
                 profiles_collection=user_info_collection, # Pass relevant collections
                 qa_collection_name=qa_collection_name
                 # model_name uses default from Layer3CandidateDoFn definition
-            )).with_outputs(Layer3CandidateDoFn.OUTPUT_ERROR_TAG, main=Layer3CandidateDoFn.OUTPUT_CANDIDATES_TAG)
+            )).with_outputs(Layer3CandidateDoFn.OUTPUT_CANDIDATES_TAG, Layer3CandidateDoFn.OUTPUT_ERROR_TAG)
         )
         layer3_errors = layer3_results[Layer3CandidateDoFn.OUTPUT_ERROR_TAG]
         layer3_candidates_tagged = layer3_results[Layer3CandidateDoFn.OUTPUT_CANDIDATES_TAG] # This is (user_id, list_of_L3_cands])
         
         layer3_errors | "DLQ_Layer3Errors" >> dlq_sink("Layer3Errors")
-        layer3_candidates_tagged | "DebugLogLayer3Candidates" >> DebugLogDoFn(label="Layer3CandidatesOutput")
+        layer3_candidates_tagged | "DebugLogLayer3Candidates" >> beam.ParDo(DebugLogDoFn("Layer3CandidatesOutput"))
 
         # Layer 4: Assessment Templates (Needs user history)
         layer4_results = (
              user_history_keyed # Input is (user_id, list_of_qa_dicts)
              | "GenerateLayer4Candidates" >> beam.ParDo(Layer4CandidateDoFn(
                  project_id=known_args.project
-             )).with_outputs(Layer4CandidateDoFn.OUTPUT_ERROR_TAG, main=Layer4CandidateDoFn.OUTPUT_CANDIDATES_TAG)
+             )).with_outputs(Layer4CandidateDoFn.OUTPUT_CANDIDATES_TAG, Layer4CandidateDoFn.OUTPUT_ERROR_TAG)
         )
         layer4_candidates_tagged = layer4_results[Layer4CandidateDoFn.OUTPUT_CANDIDATES_TAG]
         layer4_errors = layer4_results[Layer4CandidateDoFn.OUTPUT_ERROR_TAG]
@@ -513,25 +573,9 @@ def run_streaming_pipeline(argv=None):
             }
             | "CombineAllCandidatesAndHistory" >> beam.CoGroupByKey()
         )
-        all_candidates_and_history | "DebugLogCombinedCandidates" >> DebugLogDoFn("CombinedCandidatesForNextQ")
+        all_candidates_and_history | "DebugLogCombinedCandidates" >> beam.ParDo(DebugLogDoFn("CombinedCandidatesForNextQ"))
 
-        # --- Select and Update Next Question (First Pass - before full reranking results) --- #
-        # This selection happens based on candidate questions generated so far.
-        # The reranking results will be used in a second pass of SelectBestQuestionDoFn later.
-        selected_next_question_first_pass, selection_errors_first_pass = ( # Renamed to avoid conflict
-            all_candidates_and_history 
-            | "SelectBestNextQuestionFirstPass" >> beam.ParDo(SelectBestQuestionDoFn(
-                 project_id=known_args.project,
-                location=known_args.region,
-                # reranking_results_tag=None # No reranking results for this pass yet
-            ))
-            .with_outputs(SelectBestQuestionDoFn.OUTPUT_ERROR_TAG, main='main')
-        )
-        selection_errors_first_pass | "DLQ_SelectionErrorsFirstPass" >> dlq_sink("SelectionErrorsFirstPass")
-
-        # Note: UpdateNextQuestionDoFn for the first pass is deferred until after reranking
-        # to potentially include insights from the top match. Or it can be done here if immediate update is preferred.
-        # For now, the main `selected_next_question` and `update_next_q_errors` are later in the code.
+        # Select once after reranking. The former first pass did not persist its result.
 
         # --- Reranking Logic using new top_candidates_for_reranking --- #
         
@@ -556,7 +600,7 @@ def run_streaming_pipeline(argv=None):
         )
         cross_encoded_candidates_results.error | "DLQ_CrossEncodeErrors" >> dlq_sink("CrossEncodeErrors")
         cross_encoded_candidates = cross_encoded_candidates_results.main
-        cross_encoded_candidates | "DebugLogCrossEncodedCandidates" >> DebugLogDoFn(label="CrossEncodedCandidates")
+        cross_encoded_candidates | "DebugLogCrossEncodedCandidates" >> beam.ParDo(DebugLogDoFn("CrossEncodedCandidates"))
 
         # Prepare input for the final LLM Reranking stage
         # We need: 
@@ -588,8 +632,12 @@ def run_streaming_pipeline(argv=None):
         )
         prepared_for_llm_rerank_results.error | "DLQ_FormatForLLMRerankErrors" >> dlq_sink("FormatForLLMRerankErrors")
         prepared_for_llm_rerank = prepared_for_llm_rerank_results.main
+        prepared_for_llm_rerank = (
+            prepared_for_llm_rerank
+            | "ObserveRerankRequests" >> beam.ParDo(ObserveRefreshDoFn("rerank_requests"))
+        )
 
-        prepared_for_llm_rerank | "DebugLogPreparedForLLMRerank" >> DebugLogDoFn(label="PreparedForLLMRerank")
+        prepared_for_llm_rerank | "DebugLogPreparedForLLMRerank" >> beam.ParDo(DebugLogDoFn("PreparedForLLMRerank"))
 
         # Stage 2 Reranking: LLM-based (uses the adapted RerankAndScoreMatches)
         # Input: (triggering_user_id, {'candidates': list_of_candidates_with_scores, 'user_qas': user_qas_dict})
@@ -632,6 +680,18 @@ def run_streaming_pipeline(argv=None):
         )
         match_percentage_results.error | "DLQ_MatchPercentageErrors" >> dlq_sink("MatchPercentageErrors")
         matches_with_percentage = match_percentage_results.main
+        matches_with_percentage = (
+            matches_with_percentage
+            | "StampMatchRefreshWindow" >> beam.ParDo(StampRefreshWindowDoFn())
+        )
+        # CoGroupByKey expects (key, value) elements. Keep the unkeyed
+        # dictionaries for the existing Firestore write and side-effect path.
+        keyed_reranking_results = (
+            matches_with_percentage
+            | "KeyRerankingResultsForFinalSelection" >> beam.Map(
+                lambda match_data: (match_data['user_id'], match_data)
+            )
+        )
 
         # --- Combine Candidate Layers, History, AND Reranking Results (FOR FINAL NEXT QUESTION SELECTION) --- #
         RERANKING_RESULTS_TAG = 'reranking_results' 
@@ -648,11 +708,11 @@ def run_streaming_pipeline(argv=None):
                 # This CoGroupByKey combines the output of the *first* "CombineAllCandidatesAndHistory"
                 # with the *new* "keyed_reranked_matches".
                 'candidates_and_history_grouped': all_candidates_and_history, # (user_id, {tag: [values], ...})
-                RERANKING_RESULTS_TAG: matches_with_percentage # (user_id, reranked_match_data_dict)
+                RERANKING_RESULTS_TAG: keyed_reranking_results # (user_id, reranked_match_data_dict)
             }
             | "CombineAllInputsForFinalSelection" >> beam.CoGroupByKey()
         )
-        all_inputs_for_final_selection | "DebugLogCombinedForFinalSelect" >> DebugLogDoFn("CombinedForAllInputsFinalSelect")
+        all_inputs_for_final_selection | "DebugLogCombinedForFinalSelect" >> beam.ParDo(DebugLogDoFn("CombinedForAllInputsFinalSelect"))
 
         flattened_input_results = (
             all_inputs_for_final_selection
@@ -668,7 +728,7 @@ def run_streaming_pipeline(argv=None):
         flattened_input_results.error | "DLQ_FlattenFinalSelectionInputErrors" >> dlq_sink("FlattenFinalSelectionInputErrors")
         flattened_input_for_final_selection = flattened_input_results.main
 
-        flattened_input_for_final_selection | "DebugLogFlattenedFinalSelect" >> DebugLogDoFn("FlattenedInputForFinalSelect")
+        flattened_input_for_final_selection | "DebugLogFlattenedFinalSelect" >> beam.ParDo(DebugLogDoFn("FlattenedInputForFinalSelect"))
 
         # --- Select and Update Next Question (Second Pass - with Reranking Results) --- #
         # This SelectBestQuestionDoFn call should ideally use the reranking_results
@@ -685,7 +745,9 @@ def run_streaming_pipeline(argv=None):
         selection_errors_final | "DLQ_SelectionErrorsFinalPass" >> dlq_sink("SelectionErrorsFinalPass") # Changed DLQ label
 
         _, update_next_q_errors = ( # This uses the final selected question
-             selected_next_question_final 
+             selected_next_question_final
+            | "StampQuestionRefreshWindow" >> beam.ParDo(StampRefreshWindowDoFn())
+            | "ObserveQuestionRefreshes" >> beam.ParDo(ObserveRefreshDoFn("question_refreshes"))
             | "UpdateNextQuestionSuggestion" >> beam.ParDo(UpdateNextQuestionDoFn(
                 project_id=known_args.project
             )).with_outputs(UpdateNextQuestionDoFn.OUTPUT_ERROR_TAG, main='main')
@@ -707,6 +769,10 @@ def run_streaming_pipeline(argv=None):
         write_match_errors = write_match_results.error
         write_match_errors | "DLQ_WriteMatchErrors" >> dlq_sink("WriteMatchErrors")
         successful_match_writes = write_match_results.main
+        successful_match_writes = (
+            successful_match_writes
+            | "ObserveCommittedMatches" >> beam.ParDo(ObserveRefreshDoFn("committed_matches"))
+        )
 
         side_effect_filter_results = (
             successful_match_writes
@@ -747,6 +813,8 @@ def run_streaming_pipeline(argv=None):
         action_errors | "DLQ_ActionErrors" >> dlq_sink("ActionErrors")
 
         logger.info("Streaming pipeline graph built.")
+
+    return pipeline
 
 if __name__ == "__main__":
     run_streaming_pipeline()

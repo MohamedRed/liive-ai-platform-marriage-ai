@@ -404,7 +404,8 @@ class BackendProductionReadinessTests(unittest.TestCase):
         self.assertIn("error_message = self.setup_error_message or \"SelectBestQuestionDoFn setup failed\"", next_question_source)
         self.assertIn("error_message = self.setup_error_message or \"SelectBestQuestionDoFn selector LLM failed\"", next_question_source)
         self.assertIn("yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG", next_question_source)
-        self.assertIn("selection_errors_first_pass | \"DLQ_SelectionErrorsFirstPass\" >> dlq_sink(\"SelectionErrorsFirstPass\")", streaming_source)
+        # The first pass never persisted its selection; only the final pass is needed.
+        self.assertNotIn("SelectBestNextQuestionFirstPass", streaming_source)
         self.assertIn("selection_errors_final | \"DLQ_SelectionErrorsFinalPass\" >> dlq_sink(\"SelectionErrorsFinalPass\")", streaming_source)
         self.assertNotIn("SelectBestQuestionDoFn: Failed to initialize Prediction client in setup: {e}", next_question_source)
         self.assertNotIn("Selector LLM client not initialized", next_question_source)
@@ -1898,7 +1899,10 @@ class BackendProductionReadinessTests(unittest.TestCase):
         self.assertIn("build_match_write_fingerprint", firestore_source)
         self.assertIn("extract_match_write_source_version", firestore_source)
         self.assertIn("should_apply_match_write", firestore_source)
-        self.assertIn("doc_ref.get()", firestore_source)
+        refresh_source = read("dataflow/pipelines/streaming/transforms/refresh_write.py")
+        self.assertIn("commit_refresh_document", firestore_source)
+        self.assertIn("doc_ref.get(transaction=transaction)", refresh_source)
+        self.assertIn("transaction.set(doc_ref, update, merge=True)", refresh_source)
         self.assertIn("matchWriteFingerprint", firestore_source)
         self.assertIn("matchWriteSourceVersion", firestore_source)
         self.assertIn("lastMatchWriteAt", firestore_source)
@@ -1912,6 +1916,92 @@ class BackendProductionReadinessTests(unittest.TestCase):
         ]
         self.assertIn("successful_match_writes", side_effect_filter_block)
         self.assertNotIn("matches_with_percentage", side_effect_filter_block)
+
+
+    def test_debug_stages_are_wrapped_in_par_do(self):
+        tree = ast.parse(read("dataflow/pipelines/streaming/streaming.py"))
+        direct_calls = [
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.BinOp)
+            and isinstance(node.op, ast.RShift)
+            and isinstance(node.right, ast.Call)
+            and isinstance(node.right.func, ast.Name)
+            and node.right.func.id == "DebugLogDoFn"
+        ]
+        self.assertEqual(direct_calls, [])
+        calls = [
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "DebugLogDoFn"
+        ]
+        self.assertTrue(calls)
+        self.assertTrue(all(len(call.args) == 1 and not call.keywords for call in calls))
+
+    def test_debug_stage_passes_through_without_logging_interview_payload(self):
+        import logging
+
+        tree = ast.parse(read("dataflow/pipelines/streaming/transforms/common.py"))
+        debug_class = next(
+            node for node in tree.body
+            if isinstance(node, ast.ClassDef) and node.name == "DebugLogDoFn"
+        )
+        namespace = {
+            "beam": types.SimpleNamespace(DoFn=object),
+            "logging": logging,
+            "__name__": "test_private_debug_stage",
+        }
+        exec(compile(ast.Module(body=[debug_class], type_ignores=[]), "<debug-stage>", "exec"), namespace)
+        payload = {"answer": "synthetic confidential marriage answer"}
+        stage = namespace["DebugLogDoFn"]("TestStage")
+        with self.assertLogs("test_private_debug_stage", level="DEBUG") as captured:
+            output = list(stage.process(payload))
+        self.assertIs(output[0], payload)
+        self.assertIn("TestStage", " ".join(captured.output))
+        self.assertNotIn(payload["answer"], " ".join(captured.output))
+
+    def test_dlq_factory_returns_par_do_without_string_shift(self):
+        tree = ast.parse(read("dataflow/pipelines/streaming/streaming.py"))
+        factory = next(
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef) and node.name == "dlq_sink"
+        )
+        namespace = {
+            "beam": types.SimpleNamespace(ParDo=lambda sink: ("ParDo", sink)),
+            "WriteToDLQFn": lambda path: ("DLQ", path),
+            "known_args": types.SimpleNamespace(dlq_gcs_path="gs://synthetic-test/dlq"),
+        }
+        exec(compile(ast.Module(body=[factory], type_ignores=[]), "<dlq-factory>", "exec"), namespace)
+        self.assertEqual(
+            namespace["dlq_sink"]("SyntheticErrors"),
+            ("ParDo", ("DLQ", "gs://synthetic-test/dlq")),
+        )
+
+    def test_final_selection_joins_keyed_reranking_results_only(self):
+        source = read("dataflow/pipelines/streaming/streaming.py")
+        tree = ast.parse(source)
+        keying_assignment = next(
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == "keyed_reranking_results" for t in node.targets)
+        )
+        keyer = next(node for node in ast.walk(keying_assignment) if isinstance(node, ast.Lambda))
+        key = eval(compile(ast.Expression(body=keyer), "<key-reranking>", "eval"))
+        payload = {"user_id": "synthetic-user", "matches": []}
+        self.assertEqual(key(payload), ("synthetic-user", payload))
+        self.assertIn("RERANKING_RESULTS_TAG: keyed_reranking_results", source)
+        self.assertNotIn("RERANKING_RESULTS_TAG: matches_with_percentage", source)
+
+    def test_candidate_tags_are_explicit_side_outputs(self):
+        source = read("dataflow/pipelines/streaming/streaming.py")
+        for layer in (3, 4):
+            with self.subTest(layer=layer):
+                name = f"Layer{layer}CandidateDoFn"
+                self.assertIn(
+                    f".with_outputs({name}.OUTPUT_CANDIDATES_TAG, {name}.OUTPUT_ERROR_TAG)",
+                    source,
+                )
+                self.assertNotIn(f"main={name}.OUTPUT_CANDIDATES_TAG", source)
 
 
 if __name__ == "__main__":

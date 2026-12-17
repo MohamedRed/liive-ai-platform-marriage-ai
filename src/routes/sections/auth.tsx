@@ -5,7 +5,7 @@ import { AuthSplitLayout } from 'src/layouts/auth-split';
 
 import { SplashScreen } from 'src/components/loading-screen';
 
-import { GuestGuard } from 'src/auth/guard';
+import { AuthGuard, GuestGuard } from 'src/auth/guard';
 
 // ----------------------------------------------------------------------
 
@@ -108,6 +108,7 @@ const authAmplify = {
  * Firebase
  *************************************** */
 const Firebase = {
+  Participation: lazy(() => import('src/sections/auth/firebase/registration/participation')),
   SignInPage: lazy(() => import('src/pages/auth/firebase/sign-in')),
   SignUpPage: lazy(() => import('src/pages/auth/firebase/sign-up')),
   VerifyPage: lazy(() => import('src/pages/auth/firebase/verify')),
@@ -117,6 +118,10 @@ const Firebase = {
 const authFirebase = {
   path: 'firebase',
   children: [
+    {
+      path: 'participation',
+      element: <AuthGuard><Firebase.Participation /></AuthGuard>,
+    },
     {
       path: 'sign-in',
       element: (
@@ -131,9 +136,7 @@ const authFirebase = {
       path: 'sign-up',
       element: (
         <GuestGuard>
-          <AuthSplitLayout>
-            <Firebase.SignUpPage />
-          </AuthSplitLayout>
+          <Firebase.SignUpPage />
         </GuestGuard>
       ),
     },

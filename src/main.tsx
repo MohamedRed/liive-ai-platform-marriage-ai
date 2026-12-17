@@ -1,3 +1,4 @@
+import './auth/context/firebase/referral-entry';
 import ReactDOM from 'react-dom/client';
 import { Suspense, StrictMode } from 'react';
 import { BrowserRouter } from 'react-router-dom';

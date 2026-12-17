@@ -1,5 +1,5 @@
 import logging
-# utils.py - Common utility functions for the pipeline
+# Shared utility functions for the pipeline.
 
 def access_secret(project_id: str, secret_name: str) -> str:
     """Fetch secret from GCP Secret Manager"""
@@ -17,4 +17,4 @@ def access_secret(project_id: str, secret_name: str) -> str:
          # return None, or return a default value. Raising is often safest.
          raise RuntimeError(f"Failed to access secret {secret_name}") from e
 
-# Add other pipeline-wide utility functions here if needed 
+# Add other pipeline-wide utility functions here if needed

@@ -1,4 +1,6 @@
 # apps/marriage-ai/dataflow/pipelines/streaming/transforms/answer_parsing.py
+from __future__ import annotations
+
 import apache_beam as beam
 import logging
 import openai
@@ -57,7 +59,7 @@ class ParseAnswerStatementsDoFn(beam.DoFn):
             # Expected: {"statements": [{"statement": "...", "facet": "attribute"}]}
             parsed_payload = json.loads(llm_response_content)
             if isinstance(parsed_payload, dict):
-                parsed_statements = parsed_payload.get("statements", [])
+                parsed_statements = parsed_payload.get("statements")
             else:
                 parsed_statements = parsed_payload
             if not isinstance(parsed_statements, list):
@@ -126,11 +128,16 @@ class ParseAnswerStatementsDoFn(beam.DoFn):
             response = self.client.chat.completions.create(
                 model=self.model_name,
                 messages=[{"role": "user", "content": prompt}],
-                temperature=0.2, # Moderately low for consistency but allowing some nuance
+                reasoning_effort=config.ANSWER_PARSING_REASONING_EFFORT,
+                temperature=config.ANSWER_PARSING_TEMPERATURE,
+                max_completion_tokens=config.ANSWER_PARSING_MAX_COMPLETION_TOKENS,
                 response_format={"type": "json_object"} # Request JSON output if model supports
             )
             if response and response.choices and len(response.choices) > 0:
-                content = response.choices[0].message.content
+                choice = response.choices[0]
+                if choice.finish_reason != "stop" or getattr(choice.message, "refusal", None):
+                    raise RuntimeError("Answer parsing response incomplete or refused")
+                content = choice.message.content
                 if not content:
                     raise RuntimeError(f"ParseAnswerStatementsDoFn response parse failed: empty response content for Q: '{question_text}'")
                 statements, parse_error_message = self._parse_llm_response_for_statements(content, question_text, answer_text)
@@ -229,7 +236,7 @@ class ParseAnswerStatementsDoFn(beam.DoFn):
 
 
 @beam.ptransform_fn
-def ParseAnswerIntoStatements(pcoll: beam.PCollection[Dict[str, Any]], project_id: str) -> beam.PCollectionTuple:
+def ParseAnswerIntoStatements(pcoll: beam.PCollection[Dict[str, Any]], project_id: str) -> beam.pvalue.DoOutputsTuple:
     """
     PTransform to parse a user's answer into distinct statements with facets.
     Input PCollection elements should be dictionaries containing:

@@ -3,14 +3,17 @@ import apache_beam as beam
 import logging
 import traceback
 import openai # Keep import here as it's specific to this DoFn
-import hashlib # For creating unique statement IDs if needed
+import time
+
+from ..utils.embedding_models import EMBEDDING_MODELS, embedding_usage, indexed_embedding
 from types import SimpleNamespace
 from apache_beam.metrics import Metrics
-from typing import Dict, Any, Tuple, List
+from typing import Dict, Any, List
 
 # Import constants and metrics from common
 # from .common import MetricNames # Assuming MetricNames might be defined elsewhere if needed globally
 from ..utils import access_secret
+from ..common import config
 from .eligibility import build_match_metadata
 
 logger = logging.getLogger(__name__)
@@ -44,21 +47,19 @@ class GenerateStatementEmbeddingsDoFn(beam.DoFn): # Renamed class
             self.setup_error_message = f"GenerateStatementEmbeddingsDoFn setup failed: {e}"
             self.logger.error(self.setup_error_message, exc_info=True)
 
-    def _get_embedding(self, text: str) -> List[float]:
+    def _get_embedding(self, text: str, *, model=config.STATEMENT_EMBEDDING_MODEL_NAME) -> List[float]:
         """Get embedding for a single text using the initialized client."""
         if not self.client:
             error_message = self.setup_error_message or "GenerateStatementEmbeddingsDoFn setup failed"
             raise RuntimeError(error_message)
-        try:
-            response = self.client.embeddings.create(
-                model="text-embedding-3-large", # Consider making model configurable via config.py
-                input=text,
-                encoding_format="float"
-            )
-            return response.data[0].embedding
-        except Exception as e:
-            self.logger.error(f"OpenAI embedding API call failed for text '{text[:100]}...': {e}", exc_info=True)
-            raise
+        if model not in EMBEDDING_MODELS:
+            raise ValueError("Unapproved embedding model")
+        self.last_request_metrics = None
+        started = time.perf_counter()
+        response = self.client.embeddings.create(model=model, input=text, encoding_format="float")
+        vector = indexed_embedding(response, model)
+        self.last_request_metrics = embedding_usage(response, model, time.perf_counter() - started)
+        return vector
 
     def process(self, element: Dict[str, Any]):
         """Processes an element containing parsed statements and generates embeddings for each."""
