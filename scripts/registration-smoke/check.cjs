@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { chromium } = require('playwright-core');
 const { start } = require('./server.cjs');
+const { checkNetwork } = require('./network.cjs');
 
 async function main() {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -108,6 +109,7 @@ async function main() {
     }
     assert.equal((await db.collection('REGISTRATION_CAMPAIGNS').doc(link.campaignId).get()).get('signups'), 1);
     assert.deepEqual(errors, []);
+    await checkNetwork(fixture);
     console.log('Four layouts, registration, private attribution, separate participation and withdrawal passed.');
   } finally {
     await browser.close();

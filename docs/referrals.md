@@ -33,9 +33,10 @@ A recorded adult age is required. The identity integration still needs a trustwo
 
 ## Offline verification
 
-Run the registration smoke workflow with the demo project only. It uses Chromium, the real registration component, Firebase Authentication and Firestore emulators, and a loopback adapter that verifies the emulator ID token before invoking the built callable handlers. It exercises no deployed endpoints, social OAuth, real SMS, email delivery or paid providers.
+Run the registration smoke workflow with the demo project only. It uses Chromium, the real registration component, Firebase Authentication and Firestore emulators, and a loopback adapter that verifies the emulator ID token before invoking the built callable handlers. The cross-language check seeds synthetic age, identity and wali facts, then runs the actual adaptive source query and withdrawal fence against the same documents. It exercises no deployed endpoints, social OAuth, real SMS, email delivery or paid providers.
 
 ```sh
+python3 -m pip install 'google-cloud-firestore==2.34.3'
 npm --prefix scripts/registration-smoke ci --ignore-scripts
 npm --prefix functions-nodejs install --legacy-peer-deps --ignore-scripts
 npm --prefix functions-nodejs run build
