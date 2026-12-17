@@ -131,9 +131,7 @@ const authFirebase = {
       path: 'sign-up',
       element: (
         <GuestGuard>
-          <AuthSplitLayout>
-            <Firebase.SignUpPage />
-          </AuthSplitLayout>
+          <Firebase.SignUpPage />
         </GuestGuard>
       ),
     },

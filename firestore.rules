@@ -15,6 +15,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Aggregate acquisition statistics and replay guards are server-only.
+    match /REGISTRATION_CAMPAIGNS/{document=**} {
+      allow read, write: if false;
+    }
+    match /REGISTRATION_RECEIPTS/{document=**} {
+      allow read, write: if false;
+    }
+
     // Main user profile documents. Clients may read their own profile only;
     // profile writes must go through vetted Cloud Functions.
     match /USER_INFO/{userId} {

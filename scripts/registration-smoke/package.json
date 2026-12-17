@@ -1,0 +1,15 @@
+{
+  "name": "just-married-registration-smoke",
+  "private": true,
+  "devDependencies": {
+    "@types/react": "18.3.33",
+    "@types/react-dom": "18.3.7",
+    "axios": "1.8.3",
+    "esbuild": "0.25.12",
+    "firebase": "10.14.1",
+    "playwright-core": "1.56.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "typescript": "5.6.3"
+  }
+}

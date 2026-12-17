@@ -1,9 +1,13 @@
-import { onCall } from "firebase-functions/v2/https";
+import { HttpsError, onCall } from "firebase-functions/v2/https";
 import * as functions from 'firebase-functions/v1';
 import { logger } from "firebase-functions";
 import * as admin from 'firebase-admin';
 import { firestore } from "firebase-admin";
 import { UserRecord } from "firebase-admin/auth";
+import { initializeRegistration, profileChanges } from "./registration";
+import { receiptFor } from "./referrals";
+
+export { recordReferral } from "./referrals";
 
 import { 
   UserInfo,
@@ -61,34 +65,12 @@ export async function getUserSettings(userID: string): Promise<UserSettings | nu
  * Update user profile information
  */
 export const updateUserProfile = onCall(async (request) => {
-  if (!request.auth) {
-    throw new Error("Unauthorized. You must be logged in to update your profile.");
-  }
-
-  const userID = request.auth.uid;
-  const data = request.data;
-  const timestamp = firestore.Timestamp.now();
-
-  try {
-    // Using legacy collections until migration to separate databases is complete
-    const db = admin.firestore();
-    
-    // Validate data fields here...
-    
-    await db
-      .collection(LEGACY_COLLECTIONS.USER_INFO)
-      .doc(userID)
-      .update({
-        ...data,
-        updatedAt: timestamp
-      });
-
-    logger.info(`User profile updated for ${userID}`);
-    return { success: true };
-  } catch (error) {
-    logger.error(`Error updating user profile for ${userID}:`, error);
-    throw new Error("Failed to update user profile");
-  }
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to edit your profile.");
+  const changes = profileChanges(request.data);
+  const user = await admin.auth().getUser(request.auth.uid);
+  if (user.disabled) throw new HttpsError("permission-denied", "Account unavailable.");
+  await initializeRegistration(admin.firestore(), user, changes);
+  return { success: true };
 });
 
 /**
@@ -130,59 +112,11 @@ export const updateUserSettings = onCall(async (request) => {
  * Triggered when a new Firebase Authentication user is created.
  */
 export const createUserDocuments = functions.auth.user().onCreate(async (user: UserRecord) => {
-  const userID: string = user.uid;
-  const email: string | undefined = user.email;
-  const displayName: string | undefined = user.displayName;
-  const timestamp = firestore.Timestamp.now();
+  await initializeRegistration(admin.firestore(), user);
+});
 
-  logger.info(`New user created: ${userID}, Email: ${email}`);
-
-  try {
-    // Using legacy collections until migration is complete
-    const db = admin.firestore();
-    const userRef = db.collection(LEGACY_COLLECTIONS.USER_INFO).doc(userID);
-
-    // Create the initial user profile document
-    await userRef.set({
-      userId: userID,
-      email: email || null,
-      displayName: displayName || null,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-      userMetadata: {
-        acceptedTerms: false,
-      }
-    });
-
-    logger.info(`Successfully created initial UserInfo document for user: ${userID}`);
-
-    // Create default settings document
-    const settingsRef = db.collection(LEGACY_COLLECTIONS.USER_SETTINGS).doc(userID);
-    await settingsRef.set({
-      userId: userID,
-      notification: {
-        fcmToken: null,
-        updatedAt: timestamp.toDate().toISOString(),
-        preferences: {
-          enabled: true,
-        }
-      },
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    });
-    logger.info(`Successfully created default UserSettings document for user: ${userID}`);
-
-    // Create empty QuestionsAnswers document
-    const qaRef = db.collection(LEGACY_COLLECTIONS.QUESTIONS_ANSWERS).doc(userID);
-    await qaRef.set({
-      userId: userID,
-      questions: {}
-    });
-    logger.info(`Successfully created empty QuestionsAnswers document for user: ${userID}`);
-
-  } catch (error) {
-    logger.error(`Error creating documents for user ${userID}:`, error);
-  }
+export const deleteRegistrationReceipt = functions.auth.user().onDelete(async (user: UserRecord) => {
+  await receiptFor(admin.firestore(), user.uid).delete();
 });
 
 /**
