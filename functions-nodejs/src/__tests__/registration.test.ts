@@ -1,4 +1,5 @@
 import { parseAttribution, recordReferral, issueCampaign } from "../domains/users/referrals";
+import { setNetworkParticipation } from "../domains/users/participation";
 import { profileChanges } from "../domains/users/registration";
 
 const code = "b".repeat(48);
@@ -15,6 +16,8 @@ describe("participant registration", () => {
 
   it("rejects anonymous and unauthenticated calls before DB access", async () => {
     for (const auth of [undefined, { uid: "one", token: { firebase: { sign_in_provider: "anonymous" } } }]) {
+      await expect(setNetworkParticipation.run({ auth, data: { enabled: false } } as any))
+        .rejects.toHaveProperty("code", "unauthenticated");
       await expect(recordReferral.run({ auth, data: { code, consent: true } } as any))
         .rejects.toHaveProperty("code", "unauthenticated");
     }
@@ -30,7 +33,7 @@ describe("participant registration", () => {
       .toEqual({ name: { firstName: "A", lastName: "B" } });
     for (const invalid of [
       {}, { role: "admin" }, { userId: "other" }, { verified: true },
-      { communityId: "school" }, { campaign: code }, { blockedUserIds: [] },
+      { "matching.enabled": true }, { matching: { enabled: true } }, { communityId: "school" }, { campaign: code }, { blockedUserIds: [] },
       { "userMetadata.isDeleted": false }, { userMetadata: { isHidden: false } },
       { name: { firstName: "A", lastName: "B", source: "mosque" } },
     ]) expect(() => profileChanges(invalid)).toThrow("Invalid profile fields");

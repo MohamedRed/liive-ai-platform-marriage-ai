@@ -12,12 +12,13 @@ from datetime import timedelta
 from uuid import uuid4
 
 from google.cloud import firestore
+from google.cloud.firestore_v1.base_query import FieldFilter
 from .live_refresh_records import (LEASE_SECONDS, SupersededRefresh, owns_attempt,
-                                   snapshot_data, snapshot_version, utcnow)
+                                   snapshot_data, utcnow)
 from .live_vector_registry import VectorRegistry
 
 from ..common.definitions import COLLECTIONS
-from .eligibility import is_profile_matchable, verification_is_verified
+from .network_source import read_network_source
 from ..utils.incremental_refresh import embedding_recipe, restore_query_cache
 from ..utils.matching_policy import defaults_from_args, runtime_recipe, legacy_runtime_recipe, resolve_policy
 
@@ -65,34 +66,12 @@ class RefreshStore(VectorRegistry):
         return apply(self.db.transaction())
 
     def source(self, user, transaction=None):
-        names = (
-            COLLECTIONS["MARRIAGE"]["QAS"],
-            COLLECTIONS["USERS"]["USER_INFO"],
-            COLLECTIONS["MARRIAGE"]["IDENTITY_VERIFICATIONS"],
-            COLLECTIONS["MARRIAGE"]["USER_WALI_RELATION_VERIFICATIONS"],
+        relations = (
+            self.db.collection(COLLECTIONS["MARRIAGE"]["USER_WALI_RELATION_VERIFICATIONS"])
+            .where(filter=FieldFilter("userId", "==", user))
+            .where(filter=FieldFilter("status", "==", "verified"))
         )
-        docs = [
-            self.db.collection(name).document(user).get(transaction=transaction)
-            for name in names
-        ]
-        qa, profile, identity, wali = map(snapshot_data, docs)
-        questions = qa.get("questions", {})
-        if not isinstance(questions, dict):
-            raise ValueError("Invalid authoritative Q&A map")
-        profile = {**profile, "id": user} if docs[1].exists else None
-        return {
-            "user": user,
-            "versions": [snapshot_version(doc) for doc in docs],
-            "questions": questions,
-            "profile": profile,
-            "identity": identity,
-            "wali": wali,
-            "eligible": bool(
-                is_profile_matchable(profile)
-                and verification_is_verified(identity)
-                and verification_is_verified(wali)
-            ),
-        }
+        return read_network_source(self.db, user, transaction, relations)
 
     def wake(self, user, recovery=False):
         """Accept a wakeup idempotently; do not replace a newer producer token."""

@@ -54,6 +54,18 @@ class CompatibilityBenchmarkTests(unittest.TestCase):
         self.assertGreater(sum(case["reranked_pairs"] for case in report["cases"]), 0)
         self.assertGreater(sum(case["vector_queries"] for case in report["cases"]), 0)
 
+    def test_acquisition_cannot_partition_or_reorder_candidates(self):
+        original = run_benchmark(self.fixture, smoke_models())
+        tagged = copy.deepcopy(self.fixture)
+        for case in tagged["cases"]:
+            case["source"]["profile"]["communityId"] = "campus"
+            for n, row in enumerate(case["candidates"]):
+                row["profile"].update({"communityId": f"unrelated-{n}", "referral": "synthetic"})
+        changed = run_benchmark(tagged, smoke_models())
+        for before, after in zip(original["cases"], changed["cases"]):
+            for key in ("retrieved", "scoreboard_ranked", "ranked"):
+                self.assertEqual(before[key], after[key])
+
     def test_ranking_outputs_do_not_depend_on_labels(self):
         first = run_benchmark(self.fixture, smoke_models())
         relabeled = copy.deepcopy(self.fixture)

@@ -23,6 +23,14 @@ The ID is the SHA-256 digest of a random 192-bit token. The campaign holds only 
 - A Firestore transaction updates the aggregate and creates a separate deduplication receipt keyed by a hash of the UID. It stores only a boolean. The auth deletion trigger removes the receipt. This is pseudonymous operational data. Do not log requests, infer affiliation or use the receipt to select candidates.
 - Counts reflect optional registration attribution. They do not measure verified users, matches or marriages. Direct and declined registrations are indistinguishable in campaign statistics. A report of mutually eligible pairs must come from the matching system separately.
 
+## Matching participation
+
+Signed-in participants can open **Matching preferences** from the account menu. The authenticated participation callable accepts an explicit opt-in for `unified-network-v1` or an unconditional opt-out. It writes the choice and a fresh refresh request together, invalidating stale work. Repeated identical choices are idempotent. Registration and attribution cannot set this choice.
+
+The adaptive worker requires this version of consent on both sides. It queries the canonical verified relationship by participant and status, rejects multiple active records, and checks the participant and wali identity documents. Changes to the relationship or either verification invalidate a pending result. Existing accounts must opt in themselves. Never backfill consent. The legacy pipeline is not approved for this network.
+
+A recorded adult age is required. The identity integration still needs a trustworthy age source for new participants before a real pilot. A missing age or verification leaves the participant ineligible. Withdrawal stops new adaptive matching. Revocation of already issued contact, video and notification rights is separate P0 work.
+
 ## Offline verification
 
 Run the registration smoke workflow with the demo project only. It uses Chromium, the real registration component, Firebase Authentication and Firestore emulators, and a loopback adapter that verifies the emulator ID token before invoking the built callable handlers. It exercises no deployed endpoints, social OAuth, real SMS, email delivery or paid providers.

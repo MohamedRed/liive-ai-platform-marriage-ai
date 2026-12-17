@@ -3,7 +3,8 @@ import type { Language } from './copy';
 
 import { useRef, useState } from 'react';
 
-import { copy, languages } from './copy';
+import { copy } from './copy';
+import { RegistrationHeader } from './header';
 
 import './registration.css';
 
@@ -69,13 +70,7 @@ export function Registration({ referral, signInPath, startEmail, startSocial }: 
 
   return (
     <main className="jm-join" lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'}>
-      <header>
-        <span dir="ltr">Just Married</span>
-        <select value={language} aria-label={text.language}
-          onChange={(e) => setLanguage(e.target.value as Language)}>
-          {Object.entries(languages).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
-      </header>
+      <RegistrationHeader language={language} onChange={setLanguage} />
       <div className="jm-grid">
         <section>
           <h1>{text.heading}</h1>

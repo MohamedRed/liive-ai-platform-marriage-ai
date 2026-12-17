@@ -12,6 +12,7 @@
   },
   "include": [
     "env.d.ts",
+    "../../src/sections/auth/firebase/registration/participation.tsx",
     "../../src/auth/context/firebase/*.ts",
     "../../src/auth/context/firebase/*.tsx",
     "../../src/sections/auth/firebase/firebase-sign-up-view.tsx"

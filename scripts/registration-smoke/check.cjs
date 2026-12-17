@@ -80,11 +80,35 @@ async function main() {
       }
       assert.deepEqual(calls.splice(0), ['userFunctions-updateUserProfile',
         ...(optIn ? ['userFunctions-recordReferral'] : [])]);
+      assert.equal(profile.matching, undefined);
+      if (optIn || !fragment) {
+        await auth.updateUser(uid, { emailVerified: true });
+        await page.setViewportSize({ width: optIn ? 1440 : 375, height: 900 });
+        await page.goto(url.replace('sign-up', 'participation'));
+        await page.getByText('You’re not taking part').waitFor();
+        if (process.env.CAPTURE_DIR) {
+          await page.screenshot({ path: process.env.CAPTURE_DIR + '/choice-' + (optIn ? 'desktop' : 'mobile') + '.png', fullPage: true });
+        }
+        await page.getByRole('button', { name: 'I agree to take part in matching' }).click();
+        await page.getByText('You’ve opted in').waitFor();
+        const queue = db.collection('MATCHING_REFRESH_QUEUE').doc(uid);
+        const before = (await queue.get()).data();
+        assert.equal(before.pending, true);
+        const enrolled = (await db.collection('USER_INFO').doc(uid).get()).get('matching');
+        assert.equal(enrolled.enabled, true);
+        assert.equal(enrolled.consentVersion, 'unified-network-v1');
+        await page.reload();
+        await page.getByRole('button', { name: 'Stop new matching' }).click();
+        await page.getByText('You’re not taking part').waitFor();
+        assert.equal((await db.collection('USER_INFO').doc(uid).get()).get('matching.enabled'), false);
+        assert.notEqual((await queue.get()).get('requestId'), before.requestId);
+        assert.deepEqual(calls.splice(0), Array(2).fill('userFunctions-setNetworkParticipation'));
+      }
       await page.close();
     }
     assert.equal((await db.collection('REGISTRATION_CAMPAIGNS').doc(link.campaignId).get()).get('signups'), 1);
     assert.deepEqual(errors, []);
-    console.log('Four signup layouts and direct, malformed, declined and consented email registrations passed.');
+    console.log('Four layouts, registration, private attribution, separate participation and withdrawal passed.');
   } finally {
     await browser.close();
     await fixture?.close();

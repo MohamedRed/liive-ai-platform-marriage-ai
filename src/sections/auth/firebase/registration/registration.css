@@ -76,3 +76,4 @@
   .jm-names { grid-template-columns: 1fr; }
   .jm-social span { flex-basis: 100%; text-align: center; }
 }
+.jm-join .jm-participate { margin-top: 28px; }

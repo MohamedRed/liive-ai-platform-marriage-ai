@@ -8,6 +8,7 @@ import { initializeRegistration, profileChanges } from "./registration";
 import { receiptFor } from "./referrals";
 
 export { recordReferral } from "./referrals";
+export { setNetworkParticipation } from "./participation";
 
 import { 
   UserInfo,

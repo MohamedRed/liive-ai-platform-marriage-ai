@@ -77,6 +77,7 @@ jobs:
 
       - name: Exercise production matching stages on fictional profiles
         run: |
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_network_source -v
           python3 -m unittest dataflow.pipelines.streaming.tests.test_compatibility_benchmark -v
           python3 -m dataflow.pipelines.streaming.scripts.run_compatibility_benchmark
 
