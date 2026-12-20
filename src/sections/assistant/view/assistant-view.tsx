@@ -22,7 +22,6 @@ import {UserProfile} from "../user-profile";
 import {WaliCreateView} from "../wali-create-view";
 import {AgentProvider} from "../../../hooks/use-agent";
 import {LivekitRoomContent} from "../livekit-room-content";
-import { useNavigate } from 'react-router-dom';
 import {AnimateLogo1, AnimateLogo2} from "../../../components/animate";
 import { MatchSummaryWidget } from '../match-summary-widget';
 import { EcommerceWidgetSummary } from "src/sections/overview/e-commerce/ecommerce-widget-summary";
@@ -40,7 +39,6 @@ export function AssistantView() {
 
   const functions = useFunctions();
 
-  const navigate = useNavigate();
   const [openMatchMakingModal, setOpenMatchMakingModal] = useState(false);
   const [openMyProfileModal, setOpenMyProfileModal] = useState(false);
   const [openChatVideoModal, setOpenChatVideoModal] = useState(false);
@@ -63,10 +61,6 @@ export function AssistantView() {
     setLivekitToken(accessToken)
     setLivekitUrl(url)
   }, [functions])
-
-  const handleOpenVerification = useCallback(() => {
-    navigate('/dashboard/onboarding');
-  }, [navigate]);
 
   const handleOpenMatchMaking = useCallback(() => {
     setOpenMatchMakingModal(true)
@@ -191,7 +185,6 @@ export function AssistantView() {
               main: (
                 <>
                   <LivekitRoomContent 
-                    onOpenVerification={handleOpenVerification}
                     onOpenMatchMaking={handleOpenMatchMaking}
                     onOpenMyProfile={handleOpenMyProfile}
                     onOpenChatVideo={handleOpenChatVideo}

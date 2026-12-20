@@ -63,9 +63,12 @@ function sandbox(db) {
 async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   const { url, calls, db, provider } = fixture;
   const onboarding = new URL('/dashboard/onboarding', url).href;
+  const voiceCheck = (caller, subject = uid) =>
+    page.evaluate(([agent, id]) => window.checkVoiceIdentity(agent, id), [caller, subject]);
   await page.goto(onboarding + '?verification_status=verified');
   const button = page.getByRole('button', { name: 'Continue to Stripe' });
   await button.waitFor();
+  assert.equal(await voiceCheck('synthetic-agent'), 'false');
   assert.deepEqual(calls, []);
   assert.equal(await page.getByText('Continue to my account').count(), 0);
   if (desktop) {
@@ -113,8 +116,14 @@ async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   }
   await page.getByText('Continue to my account').click();
   await page.getByText('Protected account').waitFor();
+  assert.equal(await voiceCheck('synthetic-agent'), 'true');
+  assert.equal(await voiceCheck('other-participant'), 'false');
+  assert.equal(await voiceCheck('synthetic-agent', randomUUID()), 'false');
+  assert.equal(new URL(page.url()).pathname, '/dashboard/assistant');
+  assert.deepEqual(calls, []);
   await provider.deliver(session, 'redacted');
   await page.getByText('Your verification was removed').waitFor();
+  assert.equal(await voiceCheck('synthetic-agent'), 'false');
   assert.equal(await page.getByText('Protected account').count(), 0);
   assert.equal((await db.doc('ID_VERIFICATIONS/' + uid).get()).get('ageProof'), undefined);
   await provider.deliver(session, 'verified');

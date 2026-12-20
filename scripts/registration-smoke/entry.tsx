@@ -1,5 +1,6 @@
 import '../../src/auth/context/firebase/referral-entry';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { registerVoiceIdentity } from '../../src/sections/onboarding/voice-identity';
 import { OnboardingGuard } from '../../src/auth/guard/onboarding-guard';
 import { OnboardingView } from '../../src/sections/onboarding/view/onboarding-view';
 import { StrictMode, useContext } from 'react';
@@ -17,6 +18,23 @@ import { FirebaseSignUpView } from '../../src/sections/auth/firebase/firebase-si
 connectAuthEmulator(AUTH, 'http://127.0.0.1:9198', { disableWarnings: true });
 connectFirestoreEmulator(FIRESTORE, '127.0.0.1', 8876);
 connectFunctionsEmulator(getFunctions(firebaseApp), '127.0.0.1', Number(location.port));
+// Only the test bundle exposes this in-memory room. No call or microphone is opened.
+Object.assign(window, {
+  async checkVoiceIdentity(callerIdentity: string, uid: string) {
+    const methods = new Map<string, (data: { callerIdentity: string }) => Promise<string>>();
+    const close = registerVoiceIdentity({
+      localParticipant: { identity: uid },
+      registerRpcMethod: (key, handler) => methods.set(key, handler),
+      unregisterRpcMethod: (key) => methods.delete(key),
+    }, { identity: 'synthetic-agent', isAgent: true });
+    const handler = methods.get('verify_identity')!;
+    const result = await handler({ callerIdentity });
+    close();
+    if (methods.size || await handler({ callerIdentity }) !== 'false') throw Error('Stale voice handler');
+    return result;
+  },
+});
+
 function SmokeRoute() {
   const session = useContext(AuthContext);
   if (location.pathname.startsWith('/dashboard/')) {

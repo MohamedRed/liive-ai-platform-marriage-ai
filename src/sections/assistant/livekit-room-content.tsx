@@ -1,12 +1,14 @@
 import type {SSE} from "sse.js";
 
 import {useState, useEffect, useCallback} from "react";
-import {StartAudio, RoomAudioRenderer, useLocalParticipant, VoiceAssistantControlBar, useConnectionState} from "@livekit/components-react";
+import {StartAudio, RoomAudioRenderer, useRoomContext, VoiceAssistantControlBar, useConnectionState} from "@livekit/components-react";
 import {ConnectionState} from "livekit-client";
 
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 
+import {useAgent} from "../../hooks/use-agent";
+import {registerVoiceIdentity} from "../onboarding/voice-identity";
 import {useAuthContext} from "../../auth/hooks";
 import {useRouter, useSearchParams} from "../../routes/hooks";
 import {converseWithAssistant2} from "../../actions/assistant";
@@ -14,7 +16,6 @@ import {converseWithAssistant2} from "../../actions/assistant";
 import type {IChatMessage, IChatParticipant, IChatConversation} from "../../types/chat";
 
 type Props = {
-  onOpenVerification: () => void
   onOpenMatchMaking: () => void
   onOpenMyProfile: () => void
   onOpenChatVideo: () => void
@@ -26,7 +27,7 @@ type Props = {
   onConnect: () => void
 };
 
-export function LivekitRoomContent({onOpenVerification, onOpenMatchMaking, onOpenMyProfile, onOpenChatVideo,
+export function LivekitRoomContent({onOpenMatchMaking, onOpenMyProfile, onOpenChatVideo,
                                      onOpenCreateProfile, onOpenUpdateProfile, onOpenWaliCreateView, 
                                      onOpenUserStatistics, onOpenUserSettings, onConnect}: Props) {
 
@@ -49,20 +50,15 @@ export function LivekitRoomContent({onOpenVerification, onOpenMatchMaking, onOpe
   const [newConversation, setNewConversation] = useState<IChatConversation>(null);
   const [recipients, setRecipients] = useState<IChatParticipant[]>([]);
   const [isInputDisabled, setIsInputDisabled] = useState<boolean>(false)
-  const {localParticipant} = useLocalParticipant()
   const connectionState = useConnectionState();
   const isDisconnected = connectionState === ConnectionState.Disconnected;
 
-  const registerRPCMethods = useCallback(async () => {
-    localParticipant.registerRpcMethod(
-      'verify_identity',
-      async (data) => {
-        console.log(`Received verification identity request from ${data.callerIdentity}: ${data.payload}`);
-        onOpenVerification()
-        return `Hello, ${data.callerIdentity}!`;
-      }
-    );
-    localParticipant.registerRpcMethod(
+  const room = useRoomContext();
+  const {agent} = useAgent();
+  useEffect(() => registerVoiceIdentity(room, agent), [room, agent]);
+
+  useEffect(() => {
+    room.registerRpcMethod(
       'create_profile',
       async (data) => {
         console.log(`Received creation profile request from ${data.callerIdentity}: ${data.payload}`);
@@ -70,7 +66,7 @@ export function LivekitRoomContent({onOpenVerification, onOpenMatchMaking, onOpe
         return `Hello, ${data.callerIdentity}!`;
       }
     );
-    localParticipant.registerRpcMethod(
+    room.registerRpcMethod(
       'update_profile',
       async (data) => {
         console.log(`Received update profile request from ${data.callerIdentity}: ${data.payload}`);
@@ -78,7 +74,7 @@ export function LivekitRoomContent({onOpenVerification, onOpenMatchMaking, onOpe
         return `Hello, ${data.callerIdentity}!`;
       }
     );
-    localParticipant.registerRpcMethod(
+    room.registerRpcMethod(
       'start_chat',
       async (data) => {
         console.log(`Received starting chat request from ${data.callerIdentity}: ${data.payload}`);
@@ -86,7 +82,7 @@ export function LivekitRoomContent({onOpenVerification, onOpenMatchMaking, onOpe
         return `Hello, ${data.callerIdentity}!`;
       }
     );
-    localParticipant.registerRpcMethod(
+    room.registerRpcMethod(
       'start_video_conference',
       async (data) => {
         console.log(`Received starting video conference request from ${data.callerIdentity}: ${data.payload}`);
@@ -94,7 +90,7 @@ export function LivekitRoomContent({onOpenVerification, onOpenMatchMaking, onOpe
         return `Hello, ${data.callerIdentity}!`;
       }
     );
-    localParticipant.registerRpcMethod(
+    room.registerRpcMethod(
       'show_profile_question',
       async (data) => {
         const { section, questionId } = JSON.parse(data.payload);
@@ -106,14 +102,14 @@ export function LivekitRoomContent({onOpenVerification, onOpenMatchMaking, onOpe
         return 'Profile opened';
       }
     );
-    localParticipant.registerRpcMethod(
+    room.registerRpcMethod(
       'show_matches',
       async (data) => {
         onOpenMatchMaking();
         return 'Matches opened';
       }
     );
-    localParticipant.registerRpcMethod(
+    room.registerRpcMethod(
       'manage_wali',
       async (data) => {
         const { action } = JSON.parse(data.payload);
@@ -123,11 +119,11 @@ export function LivekitRoomContent({onOpenVerification, onOpenMatchMaking, onOpe
         return 'Wali management opened';
       }
     );
-  }, [localParticipant, onOpenCreateProfile, onOpenUpdateProfile, onOpenVerification, onOpenMatchMaking, onOpenWaliCreateView])
-
-  useEffect(() => {
-    if (localParticipant) registerRPCMethods()
-  }, [registerRPCMethods, localParticipant])
+    return () => {
+      for (const method of ['create_profile', 'update_profile', 'start_chat', 'start_video_conference',
+        'show_profile_question', 'show_matches', 'manage_wali']) room.unregisterRpcMethod(method);
+    };
+  }, [room, onOpenCreateProfile, onOpenUpdateProfile, onOpenMatchMaking, onOpenWaliCreateView]);
 
   const handleAddRecipients = useCallback((selected: IChatParticipant[]) => {
     setRecipients(selected);
@@ -163,19 +159,6 @@ export function LivekitRoomContent({onOpenVerification, onOpenMatchMaking, onOpe
 
   return (
     <>
-
-      {/* <Button color="inherit" variant="outlined" onClick={onOpenVerification}>
-        ID verification
-      </Button>
-      <Button color="inherit" variant="outlined" onClick={onOpenMatchMaking}>
-        Match making
-      </Button>
-      <Button color="inherit" variant="outlined" onClick={onOpenMyProfile}>
-        My profile
-      </Button>
-      <Button color="inherit" variant="outlined" onClick={onOpenChatVideo}>
-        Chat / Video
-      </Button> */}
 
       <Box sx={{display: "flex", flexDirection: "column", justifyContent: "center", pt: 3}}>
         {isDisconnected ? (

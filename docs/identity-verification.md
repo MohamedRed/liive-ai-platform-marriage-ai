@@ -12,9 +12,11 @@ This slice covers participant web onboarding and the adaptive sandbox. The backe
 4. The private `ID_VERIFICATIONS` document contains session-bound age in completed years and the check time for adults. The service discards the birth date and does not store names from the document, ID images or hosted URLs. `ID_SESSION_OWNERS` resolves signed events even when redaction has stripped the subject. Superseded and redacted bindings are removed. Owners can read only the status and role projection at `IDENTITY_STATUS/{uid}`.
 5. A transaction writes the result and projection and invalidates affected opted-in matching work. The adaptive worker checks both identities again. Missing, underage, inconsistent, redacted and legacy proofs fail closed. Existing accounts must verify again. Age preferences currently use age at verification. Define a freshness policy before an external pilot.
 
+The voice assistant can ask for a yes or no answer during an interview. The web handler checks the room agent, local participant and current account, reads the owner projection directly from the server, and returns no personal details. The response cannot authorize matching or contact. It never starts verification or leaves the room.
+
 ## Validation and configuration
 
-The web integration smoke workflow uses loopback Auth and Firestore emulators, an in-memory provider, Stripe SDK test signatures, real Firestore rules and the adaptive worker. It covers desktop, mobile and RTL layouts, protected navigation, mismatched subjects, concurrent starts, missing dates, forged return parameters, replay, redaction and withdrawal. It does not call Stripe.
+The web integration smoke workflow uses loopback Auth and Firestore emulators, an in-memory provider, Stripe SDK test signatures, real Firestore rules and the adaptive worker. It covers desktop, mobile and RTL layouts, protected navigation, mismatched subjects, concurrent starts, missing dates, forged return parameters, replay, redaction and withdrawal. An in-memory room exercises the voice status handler, including other callers, mismatched accounts and cleanup. These tests do not open a microphone or call LiveKit or Stripe.
 
 For a separately approved sandbox run, isolate test data and configure the following before deployment.
 
