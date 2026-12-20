@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 
-from .support import read
+from .support import read, read_graph
 
 
 class TaskDeliveryChecks:
     def test_firestore_match_writer_client_initialization_failures_are_tagged_not_raised(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         firestore_source = read("dataflow/pipelines/streaming/transforms/firestore_io.py")
 
         self.assertIn("class UpdateFirestoreDoFn", firestore_source)
@@ -23,7 +23,7 @@ class TaskDeliveryChecks:
         self.assertNotIn("Firestore client not initialized in UpdateFirestoreDoFn", firestore_source)
 
     def test_cloud_tasks_side_effect_setup_failures_are_tagged_not_raised(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         scheduling_source = read("dataflow/pipelines/streaming/transforms/scheduling.py")
 
         self.assertIn("ScheduleDelayedMatchingDoFn.ERROR_TAG", scheduling_source)
@@ -46,7 +46,7 @@ class TaskDeliveryChecks:
         self.assertNotIn("Clients not initialized in HandleMatchActionsDoFn", scheduling_source)
 
     def test_schedule_delayed_matching_missing_query_time_is_tagged_not_log_only(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         scheduling_source = read("dataflow/pipelines/streaming/transforms/scheduling.py")
 
         self.assertIn("if not query_time:", scheduling_source)
@@ -65,7 +65,7 @@ class TaskDeliveryChecks:
         self.assertNotIn("No query_time found for user {user_id} in element. Using current time + delay for scheduling.", scheduling_source)
 
     def test_schedule_delayed_matching_tracking_write_failures_are_tagged_after_task_creation(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         scheduling_source = read("dataflow/pipelines/streaming/transforms/scheduling.py")
 
         self.assertIn("response = self.tasks_client.create_task(", scheduling_source)
@@ -91,7 +91,7 @@ class TaskDeliveryChecks:
         ])
 
     def test_handle_match_actions_validates_matches_shape_before_side_effects(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         scheduling_source = read("dataflow/pipelines/streaming/transforms/scheduling.py")
 
         self.assertIn("HandleMatchActionsDoFn.ERROR_TAG", scheduling_source)
@@ -112,7 +112,7 @@ class TaskDeliveryChecks:
         )
 
     def test_handle_match_actions_task_failures_are_tagged_not_log_only(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         scheduling_source = read("dataflow/pipelines/streaming/transforms/scheduling.py")
 
         self.assertIn("def _schedule_task(", scheduling_source)
@@ -131,7 +131,7 @@ class TaskDeliveryChecks:
         self.assertNotIn("# Don't raise here, just log the failure for this specific action", scheduling_source)
 
     def test_handle_match_actions_availability_fallback_is_tagged_not_log_only(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         scheduling_source = read("dataflow/pipelines/streaming/transforms/scheduling.py")
 
         self.assertIn("def _check_notification_availability(self, prefs, user_id: str):", scheduling_source)
@@ -148,7 +148,7 @@ class TaskDeliveryChecks:
         self.assertNotIn("# Default to available on error to avoid blocking notifications due to bad settings", scheduling_source)
 
     def test_handle_match_actions_missing_settings_are_tagged_not_log_only(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         scheduling_source = read("dataflow/pipelines/streaming/transforms/scheduling.py")
 
         self.assertIn("if not user_settings_doc.exists:", scheduling_source)

@@ -7,13 +7,13 @@ import tempfile
 import types
 from pathlib import Path
 
-from .support import read
+from .support import read, read_graph
 
 
 class ProfileHistoryChecks:
     def test_trigger_event_parser_dlq_error_paths_do_not_assume_pubsub_data(self):
         common_source = read("dataflow/pipelines/streaming/transforms/common.py")
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
 
         self.assertIn("class ParseFirestoreTriggerEventDoFn", common_source)
         self.assertIn("def _raw_data_for_dlq", common_source)
@@ -24,7 +24,7 @@ class ProfileHistoryChecks:
         self.assertNotIn("repr(element.data)", common_source)
 
     def test_fetch_user_history_setup_failures_are_tagged_not_generic(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         common_source = read("dataflow/pipelines/streaming/transforms/common.py")
 
         self.assertIn("FetchUserHistoryDoFn.ERROR_TAG", streaming_source)
@@ -39,7 +39,7 @@ class ProfileHistoryChecks:
         self.assertNotIn("# raise # Uncomment to fail fast", common_source)
 
     def test_fetch_full_qas_setup_failures_are_tagged_not_raised(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         common_source = read("dataflow/pipelines/streaming/transforms/common.py")
 
         self.assertIn("FetchFullQAsDoFn.OUTPUT_ERROR_TAG", common_source)
@@ -54,7 +54,7 @@ class ProfileHistoryChecks:
         self.assertNotIn("raise\n\n    def process(self, element: Tuple[str, Dict[str, Any]]):", common_source)
 
     def test_fetch_full_qas_input_keying_errors_are_tagged_not_inline_lambda_failures(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         common_source = read("dataflow/pipelines/streaming/transforms/common.py")
 
         self.assertIn("class KeyProfileForQAFetchDoFn", common_source)
@@ -69,7 +69,7 @@ class ProfileHistoryChecks:
         self.assertNotIn("| 'KeyByUserForQAFetch' >> beam.Map(lambda x: (x['user_id'], x))", common_source)
 
     def test_profile_summary_setup_failures_are_tagged_not_raised(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         summary_source = read("dataflow/pipelines/streaming/transforms/profile_summarization.py")
 
         self.assertIn("GenerateProfileSummaryDoFn.OUTPUT_ERROR_TAG", summary_source)
@@ -91,7 +91,7 @@ class ProfileHistoryChecks:
         self.assertNotIn("raise # Critical setup failure", summary_source)
 
     def test_profile_summary_empty_llm_output_is_tagged_not_silently_dropped(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         summary_source = read("dataflow/pipelines/streaming/transforms/profile_summarization.py")
 
         self.assertIn("GenerateProfileSummaryDoFn.OUTPUT_ERROR_TAG", summary_source)
@@ -104,7 +104,7 @@ class ProfileHistoryChecks:
         self.assertNotIn("# Decide if we should yield to error or just log and not yield", summary_source)
 
     def test_profile_summary_missing_or_unformattable_qas_are_tagged_not_silently_dropped(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         summary_source = read("dataflow/pipelines/streaming/transforms/profile_summarization.py")
 
         self.assertIn("GenerateProfileSummaryDoFn.OUTPUT_ERROR_TAG", summary_source)
@@ -117,7 +117,7 @@ class ProfileHistoryChecks:
         self.assertNotIn("# For now, just return and don't yield to main output. Consider error tag if this is unexpected.", summary_source)
 
     def test_profile_summary_qas_formatting_exceptions_are_tagged_not_bundle_failures(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         summary_source = read("dataflow/pipelines/streaming/transforms/profile_summarization.py")
 
         self.assertIn("GenerateProfileSummaryDoFn.OUTPUT_ERROR_TAG", summary_source)
@@ -134,7 +134,7 @@ class ProfileHistoryChecks:
         )
 
     def test_profile_summary_qas_hash_failures_are_tagged_not_silent_empty_versions(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         summary_source = read("dataflow/pipelines/streaming/transforms/profile_summarization.py")
 
         self.assertIn("GenerateProfileSummaryDoFn.OUTPUT_ERROR_TAG", summary_source)

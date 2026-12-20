@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import ast
 
-from .support import REPO_ROOT, read
+from .support import REPO_ROOT, read, read_graph
 
 
 class StreamingInputsChecks:
     def test_streaming_uses_ptransform_wrappers_and_imports_update_lying_score(self):
-        source = read("dataflow/pipelines/streaming/streaming.py")
+        source = read_graph()
         tree = ast.parse(source)
         imported_names = {
             alias.asname or alias.name
@@ -22,7 +22,7 @@ class StreamingInputsChecks:
         self.assertNotIn(">> ParseAnswerStatementsDoFn(", source)
 
     def test_streaming_graph_has_no_known_composite_transform_wiring_blockers(self):
-        source = read("dataflow/pipelines/streaming/streaming.py")
+        source = read_graph()
 
         self.assertNotIn("RerankMatchesDoFn.OUTPUT_ERROR_TAG", source)
         self.assertNotIn("RerankAndScoreMatches(\n                project_id=known_args.project,\n                profiles_collection=user_info_collection, \n                pdf_bucket=known_args.pdf_bucket,\n                pdf_instructions_path=known_args.pdf_instructions_path\n            ).with_outputs", source)
@@ -33,7 +33,7 @@ class StreamingInputsChecks:
         self.assertNotIn(".with_outputs(HandleMatchActions", source)
 
     def test_lying_score_input_format_errors_are_tagged_not_lambda_failures(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         formatter_path = REPO_ROOT / "dataflow/pipelines/streaming/transforms/lying_score_input.py"
         self.assertTrue(formatter_path.exists(), "lying score input formatter transform must exist")
         formatter_source = formatter_path.read_text()
@@ -51,7 +51,7 @@ class StreamingInputsChecks:
         self.assertNotIn("| \"FormatForLyingScore\" >> beam.Map(\n                lambda x:", streaming_source)
 
     def test_streaming_lying_score_errors_are_tagged_and_written_to_dlq(self):
-        source = read("dataflow/pipelines/streaming/streaming.py")
+        source = read_graph()
         reranking_source = read("dataflow/pipelines/streaming/transforms/reranking.py")
 
         reranking_tree = ast.parse(reranking_source)
@@ -77,7 +77,7 @@ class StreamingInputsChecks:
         self.assertNotIn("raise # Propagate error for DLQ", reranking_source)
 
     def test_streaming_pinecone_embedding_store_errors_are_tagged_and_written_to_dlq(self):
-        source = read("dataflow/pipelines/streaming/streaming.py")
+        source = read_graph()
         pinecone_source = read("dataflow/pipelines/streaming/transforms/pinecone_ops.py")
         pinecone_tree = ast.parse(pinecone_source)
         class_error_tags = {
@@ -98,7 +98,7 @@ class StreamingInputsChecks:
         self.assertNotIn("raise\n        finally:\n            self.batch = []", pinecone_source)
 
     def test_active_pinecone_setup_failures_are_tagged_not_raised(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         pinecone_source = read("dataflow/pipelines/streaming/transforms/pinecone_ops.py")
 
         for class_name in (
@@ -137,7 +137,7 @@ class StreamingInputsChecks:
         self.assertNotIn("raise\n\n    def process(self, item: Tuple[str, List[float], Dict[str, Any]]):", pinecone_source)
 
     def test_next_question_candidate_setup_failures_are_tagged_not_raised(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         next_question_source = read("dataflow/pipelines/streaming/transforms/next_question.py")
 
         for class_name in (
@@ -187,7 +187,7 @@ class StreamingInputsChecks:
         self.assertNotIn("# Propagate exception to potentially fail the pipeline startup", next_question_source)
 
     def test_layer2_candidate_keying_errors_are_tagged_not_inline_lambda_failures(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         layer_input_path = REPO_ROOT / "dataflow/pipelines/streaming/transforms/next_question_input.py"
         self.assertTrue(layer_input_path.exists(), "next-question input formatting transform must exist")
         layer_input_source = layer_input_path.read_text()
@@ -205,7 +205,7 @@ class StreamingInputsChecks:
         self.assertNotIn("| \"KeyLayer2Candidates\" >> beam.Map(lambda x: (x['user_id'], x.get('candidates', [])))", streaming_source)
 
     def test_layer3_input_format_errors_are_tagged_not_inline_lambda_failures(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         layer_input_path = REPO_ROOT / "dataflow/pipelines/streaming/transforms/next_question_input.py"
         self.assertTrue(layer_input_path.exists(), "next-question input formatting transform must exist")
         layer_input_source = layer_input_path.read_text()
@@ -223,7 +223,7 @@ class StreamingInputsChecks:
         self.assertNotIn("| \"FormatInputForLayer3\" >> beam.Map(lambda x: {'user_id': x[0], 'matches': x[1]})", streaming_source)
 
     def test_select_best_question_setup_failures_are_tagged_not_silent_fallbacks(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         next_question_source = read("dataflow/pipelines/streaming/transforms/next_question.py")
 
         self.assertIn("class SelectBestQuestionDoFn", next_question_source)
@@ -242,7 +242,7 @@ class StreamingInputsChecks:
         self.assertNotIn("pass # Ensure it yields fallback", next_question_source)
 
     def test_update_next_question_setup_failures_are_tagged_not_raised(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         next_question_source = read("dataflow/pipelines/streaming/transforms/next_question.py")
 
         self.assertIn("class UpdateNextQuestionDoFn", next_question_source)

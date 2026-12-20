@@ -39,13 +39,19 @@ def retry_delay_seconds(failures):
 def decode_request(message):
     data = json.loads(message.data.decode("utf-8"))
     user = data.get("user_id")
-    kind = data.get("event_type", "qa_answer_updated")
-    if not isinstance(user, str) or not user or "/" in user or len(user.encode("utf-8")) > 1500 or user in (".", ".."):
+    kind = data.get("event_type")
+    if not isinstance(user, str) or not user.strip() or user.strip() != user or "/" in user or len(user.encode("utf-8")) > 1500 or user in (".", ".."):
         raise ValueError("Invalid refresh user key")
     if kind not in ("qa_answer_updated", "matching_refresh_requested"):
         raise ValueError("Unknown refresh event type")
-    if kind == "qa_answer_updated" and not isinstance(data.get("triggering_qa"), dict):
-        raise ValueError("Missing answer event structure")
+    attrs = getattr(message, "attributes", None) or {}
+    if attrs.get("user_id", user) != user or attrs.get("event_type", kind) != kind:
+        raise ValueError("Inconsistent refresh routing")
+    if kind == "qa_answer_updated":
+        qa = data.get("triggering_qa")
+        qid = qa.get("qa_id") if isinstance(qa, dict) else None
+        if not isinstance(qid, str) or not qid.strip() or attrs.get("question_id", qid) != qid:
+            raise ValueError("Invalid answer routing")
     return user, kind == "matching_refresh_requested"
 
 

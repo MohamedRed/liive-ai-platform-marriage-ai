@@ -75,17 +75,7 @@ Before using this module, you'll need:
 
 ## Dependencies
 
-The pipelines require the following main dependencies:
-
-```
-apache-beam[gcp]>=2.46.0
-google-cloud-firestore>=2.11.0
-google-cloud-pubsub>=2.28.0
-google-cloud-secret-manager>=2.16.0
-pinecone[grpc]>=5.4.2
-openai>=1.3.0
-sentence-transformers>=2.7.0
-```
+The streaming launcher and Beam workers use Python 3.11 and the same [requirements file](pipelines/streaming/requirements.txt). Linux x86-64 builds use the pinned CPU wheel for PyTorch.
 
 ## Setup and Deployment
 
@@ -107,24 +97,15 @@ a different env file:
 DEPLOY_CONFIG=/secure/path/streaming-prod.env ./deploy_flex_templates.sh
 ```
 
-The deploy script refuses to continue when required variables are missing; do not
-add project IDs, service URLs, or placeholder production values directly to the
-script.
+The deploy script rejects missing settings. Keep credentials and project-specific files outside the build context.
 
-### 2. Deploy Flex Templates
+### 2. Deploy the streaming Flex Template
 
-Run the deployment script to build Docker containers and deploy the flex templates:
+Running `deploy_flex_templates.sh` creates or updates cloud resources, builds a container and starts a billable job. Use it only for an approved environment. Run the local delivery check below first.
 
-```bash
-cd dataflow/pipelines/streaming
-./deploy_flex_templates.sh
-```
-
-This will:
-- Build Docker images for both pipelines
-- Push the images to Google Container Registry
-- Create Dataflow flex templates
-- Configure the templates with default parameters
+1. Set `FUNCTIONS_REGION` to the actual region of the deployed Gen 2 answer publisher and scheduled retry function. The [route check](pipelines/streaming/scripts/check_routes.py) reads each function's state, topic and adaptive mode using [gcloud functions describe](https://docs.cloud.google.com/sdk/gcloud/reference/functions/describe). Both functions must be active and target the immediate topic in the selected project. The delayed topic must be distinct. An omitted adaptive flag follows the existing Functions default of true.
+2. After the route and infrastructure checks, the script stages only the active Python package, entry point, dependency files and build checks in a new temporary directory. It submits this context to Cloud Build. A missing image digest stops the release. The [Flex Template](https://docs.cloud.google.com/dataflow/docs/guides/templates/configuring-flex-templates) references the verified digest in Artifact Registry.
+3. The launcher runs `launch.py`. Beam stages the worker source distribution through `setup.py` and installs the requirements separately. The [launcher owns the runner, project, region, job name and template location](https://docs.cloud.google.com/dataflow/docs/guides/templates/run-flex-templates). Keep those fields out of the template parameters.
 
 ### 3. Streaming deployment preflight
 
@@ -190,33 +171,7 @@ gcloud iam service-accounts add-iam-policy-binding \
 
 #### Streaming Pipeline
 
-To launch the streaming pipeline:
-
-```bash
-gcloud dataflow flex-template run "user-matching-streaming-$(date +%Y%m%d-%H%M%S)" \
-    --project="your-project-id" \
-    --region="your-region" \
-    --template-file-gcs-location="gs://your-bucket/templates/streaming-pipeline.json" \
-    --service-account-email="dataflow-worker@your-project-id.iam.gserviceaccount.com" \
-    --staging-location="gs://your-bucket/dataflow/streaming/staging" \
-    --temp-location="gs://your-bucket/dataflow/streaming/temp" \
-    --parameters project="your-project-id" \
-    --parameters region="your-region" \
-    --parameters runner="DataflowRunner" \
-    --parameters temp_location="gs://your-bucket/dataflow/streaming/temp" \
-    --parameters staging_location="gs://your-bucket/dataflow/streaming/staging" \
-    --parameters service_account_email="dataflow-worker@your-project-id.iam.gserviceaccount.com" \
-    --parameters requirements_file="/template/requirements.txt" \
-    --parameters user_profile_updated_pubsub_topic="projects/your-project-id/topics/user-profile-updated" \
-    --parameters delayed_matching_pubsub_topic="projects/your-project-id/topics/delayed-matching" \
-    --parameters pinecone_region="us-west1-gcp" \
-    --parameters pinecone_index="user-embeddings" \
-    --parameters pdf_bucket="your-instructions-bucket" \
-    --parameters notification_function_url="https://example.com/notify" \
-    --parameters voice_agent_function_url="https://example.com/voice" \
-    --parameters dlq_gcs_path="gs://your-bucket/dataflow/streaming/dlq/" \
-    --parameters top_k="50"
-```
+Use the streaming deployment command in section 2. It also starts the job. Confirm that no legacy or second adaptive consumer is writing to the same project before launch.
 
 #### Batch Pipeline
 
@@ -232,6 +187,25 @@ gcloud dataflow flex-template run "user-matching-batch-$(date +%Y%m%d-%H%M%S)" \
 
 ## Testing the Pipelines
 
+### Confirmed answer delivery
+
+Use Python 3.11, Node with the Functions dependencies installed and Java 21. From the repository root, run the following in an isolated Python environment.
+
+```bash
+python3 -m pip install wheel setuptools -r dataflow/pipelines/streaming/requirements.txt
+npm --prefix functions-nodejs install --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+npm --prefix functions-nodejs run build
+functions-nodejs/node_modules/.bin/firebase emulators:exec --only firestore,pubsub \
+  --config firebase.matching.json --project demo-jm-routing \
+  'bash scripts/matching-smoke/run.sh'
+```
+
+This check stages the launcher, builds and installs a worker source distribution outside the checkout and verifies the imported worker path. A synthetic verified adult confirms one answer while the topic is absent. The outbox retains the request. After creating the emulator topic and subscription, the scheduled handler delivers the retry and recovery messages. The test feeds those bytes into a Beam TestStream, injects a transient worker failure and advances processing time. It checks that one retry commits the current version, duplicate deliveries leave it unchanged and a mismatched message produces a content-free error.
+
+The account has no matching opt-in. The expected result is an empty match set with no model or vector service calls. This test does not exercise cloud IAM, Dataflow-managed subscriptions or paid ranking.
+
+For a separately approved staging run, record the image digest and job ID, check both deployed publishers, then trace one synthetic confirmation by event ID from the outbox to the refresh queue and committed evidence generation. Verify that recovery keeps the original request ID and replay leaves the completed generation unchanged. Collect identifiers and counts only. Keep the environment isolated from real accounts and stop the staging job after verification.
+
 ### Runtime import smoke
 
 Before building or deploying the streaming Flex Template, install the streaming
@@ -244,7 +218,7 @@ python3 dataflow/pipelines/streaming/scripts/runtime_smoke.py
 This checks import-time dependencies such as `apache_beam`, Google Cloud SDK
 clients, Pinecone, OpenAI, `sentence_transformers`, and `PyPDF2` without
 initializing cloud clients or downloading model weights. The streaming pipeline
-Dockerfile runs `python scripts/runtime_smoke.py` during image build, and the
+Dockerfile runs `python runtime_smoke.py` during image build, and the
 backend production readiness GitHub Action runs the repository-level smoke after
 installing `dataflow/pipelines/streaming/requirements.txt`, so missing runtime
 packages fail before deployment.

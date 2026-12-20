@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import importlib
 
-from .support import read
+from .support import read, read_graph
 
 
 class ScoreNormalizationChecks:
@@ -75,7 +75,7 @@ class ScoreNormalizationChecks:
         )
 
     def test_matching_pipeline_deletes_stale_question_vectors_before_embedding(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         pinecone_source = read("dataflow/pipelines/streaming/transforms/pinecone_ops.py")
 
         self.assertIn("DeleteStaleQuestionVectors", streaming_source)

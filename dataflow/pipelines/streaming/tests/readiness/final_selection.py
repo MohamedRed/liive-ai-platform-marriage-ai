@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 
-from .support import REPO_ROOT, read
+from .support import REPO_ROOT, read, read_graph
 
 
 class FinalSelectionChecks:
@@ -16,7 +16,7 @@ class FinalSelectionChecks:
         self.assertIn('"fieldPath": "status"', indexes)
 
     def test_scoreboard_cleanup_removes_stale_question_evidence_before_reembedding(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         scoreboard_source = read("dataflow/pipelines/streaming/transforms/scoreboard.py")
 
         self.assertIn("DeleteStaleScoreboardEvidence", streaming_source)
@@ -31,7 +31,7 @@ class FinalSelectionChecks:
         self.assertIn("_score_from_remaining_evidence_docs", scoreboard_source)
 
     def test_scoreboard_setup_failures_are_tagged_not_raised(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         scoreboard_source = read("dataflow/pipelines/streaming/transforms/scoreboard.py")
 
         for class_name in (
@@ -69,7 +69,7 @@ class FinalSelectionChecks:
         self.assertNotIn("yield (triggering_user_id, [])\n                return\n\n            self.logger.info(f\"Fetching top", scoreboard_source)
 
     def test_candidate_fetch_waits_for_successful_scoreboard_updates(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
 
         self.assertIn("scoreboard_update_results.main", streaming_source)
         self.assertIn("ExtractTriggeringUserIdAfterScoreboardUpdate", streaming_source)
@@ -88,7 +88,7 @@ class FinalSelectionChecks:
         )
 
     def test_scoreboard_update_trigger_user_extraction_errors_are_tagged(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         extraction_path = REPO_ROOT / "dataflow/pipelines/streaming/transforms/scoreboard_update_input.py"
         self.assertTrue(extraction_path.exists(), "scoreboard update input transform must exist")
         extraction_source = extraction_path.read_text()
@@ -100,11 +100,11 @@ class FinalSelectionChecks:
         self.assertIn('"Missing triggering_user_id after scoreboard update"', extraction_source)
         self.assertIn('"element": element', extraction_source)
         self.assertIn("triggering_user_extraction_results.error | \"DLQ_ScoreboardTriggerUserExtractionErrors\" >> dlq_sink(\"ScoreboardTriggerUserExtractionErrors\")", streaming_source)
-        self.assertIn("distinct_triggering_users = (\n            triggering_user_extraction_results.main", streaming_source)
+        self.assertIn("distinct_triggering_users = (\n        triggering_user_extraction_results.main", streaming_source)
         self.assertNotIn("beam.Map(lambda x: x['triggering_user_id'])", streaming_source)
 
     def test_final_match_eligibility_setup_failures_are_tagged_not_raised(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         final_gate_source = read("dataflow/pipelines/streaming/transforms/final_eligibility.py")
 
         self.assertIn("class FinalMatchEligibilityGateDoFn", final_gate_source)
@@ -131,7 +131,7 @@ class FinalSelectionChecks:
         self.assertNotIn("yield filtered_element\n                return", final_gate_source)
 
     def test_final_selection_input_flatten_errors_are_tagged_not_inline_unchecked(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         flatten_path = REPO_ROOT / "dataflow/pipelines/streaming/transforms/final_selection_input.py"
         self.assertTrue(flatten_path.exists(), "final selection input flatten transform must exist")
         flatten_source = flatten_path.read_text()
@@ -150,7 +150,7 @@ class FinalSelectionChecks:
         self.assertNotIn("class FlattenFinalSelectionInputDoFn(beam.DoFn):", streaming_source)
 
     def test_match_percentage_calculation_errors_are_tagged_not_logged_only(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         percentage_path = REPO_ROOT / "dataflow/pipelines/streaming/transforms/match_percentage.py"
         self.assertTrue(percentage_path.exists(), "match percentage transform must exist")
         percentage_source = percentage_path.read_text()
@@ -169,7 +169,7 @@ class FinalSelectionChecks:
         self.assertNotIn("Error calculating adjusted top score", streaming_source)
 
     def test_final_match_write_and_actions_are_authoritatively_eligibility_gated(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         final_gate_path = REPO_ROOT / "dataflow/pipelines/streaming/transforms/final_eligibility.py"
         self.assertTrue(final_gate_path.exists(), "final eligibility gate module must exist")
         final_gate_source = final_gate_path.read_text()
@@ -199,7 +199,7 @@ class FinalSelectionChecks:
         self.assertIn("filtered_matches", final_gate_source)
 
     def test_empty_final_matches_are_written_but_do_not_trigger_side_effects(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         side_effect_path = REPO_ROOT / "dataflow/pipelines/streaming/transforms/match_side_effect_input.py"
         self.assertTrue(side_effect_path.exists(), "side-effect input filter transform must exist")
         side_effect_source = side_effect_path.read_text()

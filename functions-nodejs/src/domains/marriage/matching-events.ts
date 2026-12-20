@@ -93,57 +93,66 @@ export function queueMatchingEvent(
   }
 }
 
-export async function publishMatchingEvent(payload: MatchingEventPayload): Promise<void> {
-  const topicName = process.env[MATCHING_TOPIC_ENV];
-  if (!topicName) {
-    throw new Error(`${MATCHING_TOPIC_ENV} is not configured; matching event remains queued.`);
+function matchingTopic() {
+  const topic = process.env[MATCHING_TOPIC_ENV];
+  const project = process.env.GCLOUD_PROJECT;
+  if (!project || !topic) throw new Error("Matching route is not configured.");
+  const prefix = `projects/${project}/topics/`;
+  const name = topic.startsWith(prefix) ? topic.slice(prefix.length) : topic;
+  if (!/^[a-zA-Z][a-zA-Z0-9_.~%+-]{2,254}$/.test(name) || name.startsWith("goog")) {
+    throw new Error("Invalid matching topic or project.");
   }
+  return pubSub.topic(prefix + name);
+}
 
-  await pubSub.topic(topicName).publishMessage({
-    data: Buffer.from(JSON.stringify(payload)),
-    attributes: {
-      event_type: payload.event_type,
-      user_id: payload.user_id,
-      question_id: payload.triggering_qa.qa_id,
-    },
+export async function publishMatchingEvent(payload: MatchingEventPayload, eventId: string): Promise<void> {
+  // Old outbox records can carry full answers. Enforce today's wire contract on retries too.
+  const { event_type, user_id, published_at, triggering_qa } = payload;
+  const { qa_id, layer } = triggering_qa;
+  const data = adaptiveRefreshEnabled()
+    ? { event_type, user_id, published_at, triggering_qa: { qa_id, layer } }
+    : payload;
+  await matchingTopic().publishMessage({
+    data: Buffer.from(JSON.stringify(data)),
+    attributes: { event_type, user_id, question_id: qa_id, event_id: eventId },
   });
 }
 
-export async function markMatchingEventPublished(
-  db: firestore.Firestore,
-  matchingEventId: string,
-): Promise<void> {
-  await db.collection(MATCHING_EVENT_OUTBOX_COLLECTION).doc(matchingEventId).set({
+export async function markMatchingEventPublished(db: firestore.Firestore, id: string): Promise<void> {
+  await db.collection(MATCHING_EVENT_OUTBOX_COLLECTION).doc(id).update({
     status: "published",
+    lastError: firestore.FieldValue.delete(),
+    deadLetteredAt: firestore.FieldValue.delete(),
     publishedAt: firestore.FieldValue.serverTimestamp(),
     updatedAt: firestore.FieldValue.serverTimestamp(),
-  }, { merge: true });
+  });
 }
 
-export async function markMatchingEventPublishFailed(
-  db: firestore.Firestore,
-  matchingEventId: string,
-  error: unknown,
-): Promise<void> {
-  await db.collection(MATCHING_EVENT_OUTBOX_COLLECTION).doc(matchingEventId).set({
+// The initial publish and the scheduled sweep can overlap. A late failure must
+// never resurrect an acknowledged event, or persist a provider response body.
+async function recordFailure(db: firestore.Firestore, id: string, fields: firestore.UpdateData<firestore.DocumentData>) {
+  const ref = db.collection(MATCHING_EVENT_OUTBOX_COLLECTION).doc(id);
+  await db.runTransaction(async tx => {
+    const current = await tx.get(ref);
+    if (!["pending", "publish_failed"].includes(current.get("status"))) return;
+    tx.update(ref, { ...fields, updatedAt: firestore.FieldValue.serverTimestamp() });
+  });
+}
+
+export function markMatchingEventPublishFailed(db: firestore.Firestore, id: string) {
+  return recordFailure(db, id, {
     status: "publish_failed",
     attempts: firestore.FieldValue.increment(1),
-    lastError: error instanceof Error ? error.message : String(error),
-    updatedAt: firestore.FieldValue.serverTimestamp(),
-  }, { merge: true });
+    lastError: "publish_failed",
+  });
 }
 
-export async function markMatchingEventDeadLetter(
-  db: firestore.Firestore,
-  matchingEventId: string,
-  error: unknown,
-): Promise<void> {
-  await db.collection(MATCHING_EVENT_OUTBOX_COLLECTION).doc(matchingEventId).set({
+export function markMatchingEventDeadLetter(db: firestore.Firestore, id: string) {
+  return recordFailure(db, id, {
     status: "dead_letter",
-    lastError: error instanceof Error ? error.message : String(error),
+    lastError: "publish_attempts_exhausted",
     deadLetteredAt: firestore.FieldValue.serverTimestamp(),
-    updatedAt: firestore.FieldValue.serverTimestamp(),
-  }, { merge: true });
+  });
 }
 
 export async function publishQueuedMatchingEvent(
@@ -154,22 +163,22 @@ export async function publishQueuedMatchingEvent(
   const payload = data.payload as MatchingEventPayload | undefined;
 
   if (data.attempts >= MAX_REPUBLISH_ATTEMPTS) {
-    await markMatchingEventDeadLetter(db, doc.id, "Maximum matching outbox publish attempts exceeded");
+    await markMatchingEventDeadLetter(db, doc.id);
     return "dead_letter";
   }
 
-  if (!payload || payload.event_type !== "qa_answer_updated" || !payload.triggering_qa?.qa_id) {
-    await markMatchingEventPublishFailed(db, doc.id, "Invalid matching outbox payload");
+  if (!payload || payload.event_type !== "qa_answer_updated" || !payload.triggering_qa?.qa_id ||
+      !payload.user_id || payload.user_id !== data.userId || payload.triggering_qa.qa_id !== data.questionId) {
+    await markMatchingEventPublishFailed(db, doc.id);
     return "failed";
   }
 
   try {
-    await publishMatchingEvent(payload);
+    await publishMatchingEvent(payload, doc.id);
     await markMatchingEventPublished(db, doc.id);
     return "published";
-  } catch (error) {
-    logger.error(`Failed to publish queued matching event ${doc.id}:`, error);
-    await markMatchingEventPublishFailed(db, doc.id, error);
+  } catch {
+    await markMatchingEventPublishFailed(db, doc.id);
     return "failed";
   }
 }
@@ -180,8 +189,7 @@ export async function publishQueuedMatchingEvent(
  */
 export async function republishDueAdaptiveRefreshes(db: firestore.Firestore): Promise<void> {
   if (!adaptiveRefreshEnabled()) return;
-  const topicName = process.env[MATCHING_TOPIC_ENV];
-  if (!topicName) throw new Error("Adaptive matching recovery topic is not configured");
+  const topic = matchingTopic();
   const now = firestore.Timestamp.now();
   const due = await db.collection(MATCHING_REFRESH_QUEUE_COLLECTION)
     .where("nextRecoveryAt", "<=", now)
@@ -201,7 +209,7 @@ export async function republishDueAdaptiveRefreshes(db: firestore.Firestore): Pr
         return true;
       });
       if (!reserved) continue;
-      await pubSub.topic(topicName).publishMessage({
+      await topic.publishMessage({
         data: Buffer.from(JSON.stringify({ event_type: "matching_refresh_requested", user_id: doc.id })),
         attributes: { event_type: "matching_refresh_requested", user_id: doc.id },
       });

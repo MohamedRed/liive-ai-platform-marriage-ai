@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 
-from .support import REPO_ROOT, read
+from .support import REPO_ROOT, read, read_graph
 
 
 class AnswerExtractionChecks:
     def test_llm_rerank_input_format_errors_are_tagged_not_silently_dropped(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         formatter_path = REPO_ROOT / "dataflow/pipelines/streaming/transforms/llm_rerank_input.py"
         self.assertTrue(formatter_path.exists(), "LLM rerank input formatter transform must exist")
         formatter_source = formatter_path.read_text()
@@ -25,7 +25,7 @@ class AnswerExtractionChecks:
         self.assertNotIn("Skipping LLM rerank", streaming_source)
 
     def test_answer_parsing_setup_and_llm_failures_are_tagged_not_silently_main(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         answer_parsing_source = read("dataflow/pipelines/streaming/transforms/answer_parsing.py")
 
         self.assertIn("ParseAnswerStatementsDoFn.OUTPUT_ERROR_TAG", answer_parsing_source)
@@ -47,7 +47,7 @@ class AnswerExtractionChecks:
         self.assertNotIn("return []\n        except Exception as e:\n            self.logger.error(f\"LLM call failed for answer parsing", answer_parsing_source)
 
     def test_answer_parsing_invalid_input_shape_is_tagged_before_field_access(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         answer_parsing_source = read("dataflow/pipelines/streaming/transforms/answer_parsing.py")
 
         self.assertIn("ParseAnswerStatementsDoFn.OUTPUT_ERROR_TAG", answer_parsing_source)
@@ -62,7 +62,7 @@ class AnswerExtractionChecks:
         )
 
     def test_statement_embedding_errors_are_tagged_and_written_to_dlq(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         embedding_source = read("dataflow/pipelines/streaming/transforms/embedding.py")
 
         self.assertIn("GenerateStatementEmbeddingsDoFn.OUTPUT_ERROR_TAG", embedding_source)
@@ -89,7 +89,7 @@ class AnswerExtractionChecks:
         self.assertNotIn("OpenAI client for embedding is not initialized", embedding_source)
 
     def test_statement_embedding_rejects_invalid_facets_before_embedding(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         embedding_source = read("dataflow/pipelines/streaming/transforms/embedding.py")
 
         self.assertIn("GenerateStatementEmbeddingsDoFn.OUTPUT_ERROR_TAG", embedding_source)

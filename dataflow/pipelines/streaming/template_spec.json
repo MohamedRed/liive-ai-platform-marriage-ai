@@ -3,27 +3,6 @@
   "description": "Streaming pipeline that processes Marriage AI profile updates, scoring evidence, reranks candidates, and writes match results.",
   "parameters": [
     {
-      "name": "project",
-      "label": "Project ID",
-      "helpText": "GCP project ID for Dataflow and Google Cloud resources.",
-      "regexes": [
-        "^[a-z0-9-]+$"
-      ],
-      "isOptional": false
-    },
-    {
-      "name": "region",
-      "label": "Dataflow Region",
-      "helpText": "GCP region for the Dataflow job.",
-      "isOptional": false
-    },
-    {
-      "name": "runner",
-      "label": "Beam Runner",
-      "helpText": "Beam runner to use, usually DataflowRunner for production.",
-      "isOptional": false
-    },
-    {
       "name": "temp_location",
       "label": "Temp Location",
       "helpText": "GCS path for temporary Dataflow files, e.g. gs://bucket/dataflow/streaming/temp.",
@@ -39,12 +18,6 @@
       "name": "service_account_email",
       "label": "Worker Service Account",
       "helpText": "Service account email used by Dataflow workers.",
-      "isOptional": false
-    },
-    {
-      "name": "requirements_file",
-      "label": "Requirements File",
-      "helpText": "Path to requirements.txt inside the Flex Template image.",
       "isOptional": false
     },
     {

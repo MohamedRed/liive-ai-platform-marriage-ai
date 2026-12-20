@@ -4,7 +4,7 @@ import ast
 import importlib
 import types
 
-from .support import read
+from .support import read, read_graph
 
 
 class WriteGuardsChecks:
@@ -59,7 +59,7 @@ class WriteGuardsChecks:
 
     def test_final_match_writer_audits_guarded_writes_and_side_effects_follow_successful_writes(self):
         firestore_source = read("dataflow/pipelines/streaming/transforms/firestore_io.py")
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
 
         self.assertIn("build_match_write_fingerprint", firestore_source)
         self.assertIn("extract_match_write_source_version", firestore_source)
@@ -77,14 +77,14 @@ class WriteGuardsChecks:
         self.assertIn("non_empty_matches_for_side_effects", streaming_source)
         side_effect_filter_block = streaming_source[
             streaming_source.index("side_effect_filter_results = ("):
-            streaming_source.index("# Schedule Delayed Matching")
+            streaming_source.index("schedule_results = (")
         ]
         self.assertIn("successful_match_writes", side_effect_filter_block)
         self.assertNotIn("matches_with_percentage", side_effect_filter_block)
 
 
     def test_debug_stages_are_wrapped_in_par_do(self):
-        tree = ast.parse(read("dataflow/pipelines/streaming/streaming.py"))
+        tree = ast.parse(read_graph())
         direct_calls = [
             node for node in ast.walk(tree)
             if isinstance(node, ast.BinOp)
@@ -126,7 +126,7 @@ class WriteGuardsChecks:
         self.assertNotIn(payload["answer"], " ".join(captured.output))
 
     def test_dlq_factory_returns_par_do_without_string_shift(self):
-        tree = ast.parse(read("dataflow/pipelines/streaming/streaming.py"))
+        tree = ast.parse(read_graph())
         factory = next(
             node for node in ast.walk(tree)
             if isinstance(node, ast.FunctionDef) and node.name == "dlq_sink"
@@ -143,7 +143,7 @@ class WriteGuardsChecks:
         )
 
     def test_final_selection_joins_keyed_reranking_results_only(self):
-        source = read("dataflow/pipelines/streaming/streaming.py")
+        source = read_graph()
         tree = ast.parse(source)
         keying_assignment = next(
             node for node in ast.walk(tree)
@@ -158,7 +158,7 @@ class WriteGuardsChecks:
         self.assertNotIn("RERANKING_RESULTS_TAG: matches_with_percentage", source)
 
     def test_candidate_tags_are_explicit_side_outputs(self):
-        source = read("dataflow/pipelines/streaming/streaming.py")
+        source = read_graph()
         for layer in (3, 4):
             with self.subTest(layer=layer):
                 name = f"Layer{layer}CandidateDoFn"

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import importlib
 
-from .support import read
+from .support import read, read_graph
 
 
 class MatchEligibilityChecks:
@@ -18,7 +18,7 @@ class MatchEligibilityChecks:
         self.assertIn("with_outputs(HandleMatchActionsDoFn.ERROR_TAG", source)
 
     def test_matching_branch_only_embeds_verified_processed_profiles(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         profile_processing_source = read("dataflow/pipelines/streaming/transforms/profile_processing.py")
 
         self.assertIn("ParseAnswerToStatements", streaming_source)
@@ -29,7 +29,7 @@ class MatchEligibilityChecks:
         self.assertIn("'question_text': event_dict.get('question_text')", profile_processing_source)
 
     def test_profile_processing_errors_are_tagged_and_written_to_dlq(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         profile_processing_source = read("dataflow/pipelines/streaming/transforms/profile_processing.py")
 
         self.assertIn("FetchProfileDoFn.OUTPUT_ERROR_TAG", profile_processing_source)
@@ -44,7 +44,7 @@ class MatchEligibilityChecks:
         self.assertNotIn("raise\n", profile_processing_source)
 
     def test_profile_processing_setup_failures_are_tagged_not_generic(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         profile_processing_source = read("dataflow/pipelines/streaming/transforms/profile_processing.py")
 
         for class_name in ("FetchProfileDoFn", "ValidateProfileDoFn"):
@@ -114,7 +114,7 @@ class MatchEligibilityChecks:
         self.assertIn("candidate_wali_verification_coll", scoreboard_source)
 
     def test_lying_score_setup_failures_are_tagged_not_raised(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         reranking_source = read("dataflow/pipelines/streaming/transforms/reranking.py")
 
         self.assertIn("class CalculateLyingScoreDoFn", reranking_source)
@@ -137,7 +137,7 @@ class MatchEligibilityChecks:
         self.assertNotIn("Setup failed for UpdateLyingScoreDoFn", reranking_source)
 
     def test_cross_encoder_setup_failures_are_tagged_not_raised(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         reranking_source = read("dataflow/pipelines/streaming/transforms/reranking.py")
 
         self.assertIn("class CrossEncodeDoFn", reranking_source)
@@ -163,7 +163,7 @@ class MatchEligibilityChecks:
         self.assertNotIn("# Do not increment profile_fetch_error_counter here yet, as fallback might succeed.", reranking_source)
 
     def test_llm_reranker_setup_failures_are_tagged_not_raised(self):
-        streaming_source = read("dataflow/pipelines/streaming/streaming.py")
+        streaming_source = read_graph()
         reranking_source = read("dataflow/pipelines/streaming/transforms/reranking.py")
 
         self.assertIn("class RerankMatchesDoFn", reranking_source)

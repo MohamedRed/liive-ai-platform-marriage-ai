@@ -102,10 +102,10 @@ export async function saveConfirmedAnswer(db: Firestore, uid: string, data: unkn
   });
   if (!result.duplicate) {
     try {
-      await publishMatchingEvent(result.payload);
+      await publishMatchingEvent(result.payload, result.eventId);
       await markMatchingEventPublished(db, result.eventId);
-    } catch (error) {
-      await markMatchingEventPublishFailed(db, result.eventId, error);
+    } catch {
+      await markMatchingEventPublishFailed(db, result.eventId);
     }
   }
   return { success: true, revision: requestId, matchingEventId: result.eventId };

@@ -187,11 +187,12 @@ class RefreshVectors:
             return
         self.last_cleanup = time.monotonic()
         try:
-            self.ensure_index()
             for doc in self.store.cleanup_candidates():
                 ids = self.store.fence_cleanup(doc.id)
                 if ids is None:
                     continue
+                if ids:
+                    self.ensure_index()
                 for _ in self.delete_batching.execute(
                     ids, lambda batch: self.index.delete(ids=batch, namespace=NAMESPACE, timeout=30),
                     metrics=lambda size, ok: self.observe_batch("delete", size, ok),

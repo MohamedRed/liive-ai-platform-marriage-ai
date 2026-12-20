@@ -44,15 +44,16 @@ class DeploymentChecks:
             dockerfile.index("pip install --no-cache-dir -r ${WORKDIR}/requirements.txt"),
         )
         self.assertNotIn("-r $FLEX_TEMPLATE_PYTHON_REQUIREMENTS_FILE", dockerfile)
-        self.assertIn("COPY ./common ./common", dockerfile)
-        self.assertIn("COPY ./utils ./utils", dockerfile)
-        self.assertIn("COPY ./scripts ./scripts", dockerfile)
-        self.assertIn("python scripts/runtime_smoke.py", dockerfile)
+        self.assertIn('ENV FLEX_TEMPLATE_PYTHON_SETUP_FILE="${WORKDIR}/setup.py"', dockerfile)
+        self.assertIn('ENV FLEX_TEMPLATE_PYTHON_PY_FILE="${WORKDIR}/launch.py"', dockerfile)
+        self.assertIn("COPY ./dataflow ./dataflow", dockerfile)
+        self.assertIn("python runtime_smoke.py", dockerfile)
+        self.assertIn("python check_package.py", dockerfile)
         self.assertIn("pip download --no-cache-dir --dest /tmp/dataflow-requirements-cache -r ${WORKDIR}/requirements.txt", dockerfile)
         for line in dockerfile.splitlines():
             if line.lstrip().startswith(("COPY ", "RUN ")):
                 self.assertNotIn(" #", line, f"Dockerfile instruction has inline shell-style comment: {line}")
-        self.assertIn("Dockerfile runs `python scripts/runtime_smoke.py`", readme)
+        self.assertIn("Dockerfile runs `python runtime_smoke.py`", readme)
 
     def test_streaming_deploy_script_requires_external_config_without_baked_in_placeholders(self):
         deploy_script = read("dataflow/pipelines/streaming/deploy_flex_templates.sh")
@@ -73,6 +74,7 @@ class DeploymentChecks:
         required_config_vars = (
             "PROJECT_ID",
             "REGION",
+            "FUNCTIONS_REGION",
             "BUCKET_NAME",
             "ARTIFACT_REPO",
             "IMAGE_NAME_STREAMING",
@@ -166,6 +168,7 @@ class DeploymentChecks:
         for shell_variable in (
             "PROJECT_ID",
             "REGION",
+            "FUNCTIONS_REGION",
             "DATAFLOW_WORKER_SA",
             "IMMEDIATE_TOPIC",
             "DELAYED_TOPIC",
@@ -230,6 +233,11 @@ class DeploymentChecks:
                 "dlq_gcs_path",
             },
         )
+        supplied_by_launcher = {"runner", "project", "region", "requirements_file"}
+        self.assertFalse(supplied_by_launcher & template_parameter_names)
+        for key in supplied_by_launcher:
+            self.assertNotIn(f"--parameters {key}=", deploy_script)
+        required_args -= supplied_by_launcher
         self.assertTrue(
             required_args.issubset(template_parameter_names),
             f"template_spec.json missing required parser args: {sorted(required_args - template_parameter_names)}",
