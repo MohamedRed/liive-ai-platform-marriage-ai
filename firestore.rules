@@ -30,6 +30,10 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /VOICE_INTERVIEWS/{document=**} {
+      allow read, write: if false;
+    }
+
     // Marriage Q&A answers are sensitive. Clients may read their own answers;
     // all writes go through updateUserAnswers so validation/audit logging runs.
     match /QAS/{userId} {
@@ -37,7 +41,7 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Edit logs include IP/device metadata and are server-only.
+    // Confirmation receipts and historical edit logs are server-only.
     match /QA_EDIT_LOGS/{logId} {
       allow read, write: if false;
     }

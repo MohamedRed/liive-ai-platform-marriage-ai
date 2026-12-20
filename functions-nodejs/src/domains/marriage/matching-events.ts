@@ -26,8 +26,8 @@ export type MatchingEventPayload = {
   user_id: string;
   triggering_qa: {
     qa_id: string;
-    question: string;
-    answer: string;
+    question?: string;
+    answer?: string;
     layer: QuestionLayer;
     section?: string;
   };
@@ -49,10 +49,11 @@ export function buildMatchingEventPayload(params: MatchingEventParams): Matching
     user_id: params.userID,
     triggering_qa: {
       qa_id: params.questionId,
-      question: params.questionText,
-      answer: params.answer,
       layer: params.layer,
-      section: params.section,
+      ...(!adaptiveRefreshEnabled() && {
+        question: params.questionText, answer: params.answer,
+        ...(params.section ? { section: params.section } : {}),
+      }),
     },
     published_at: new Date().toISOString(),
   };

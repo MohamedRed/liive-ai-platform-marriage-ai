@@ -1,6 +1,3 @@
-import {useState, useCallback} from 'react';
-import { motion } from 'framer-motion';
-
 import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
 import Card from '@mui/material/Card';
@@ -12,7 +9,7 @@ import {_userAbout} from 'src/_mock';
 
 import {Iconify} from 'src/components/iconify';
 
-import {useMockedUser} from 'src/auth/hooks';
+import {useAuthContext} from 'src/auth/hooks';
 
 import {ProfileHome} from '../profile-home';
 import {ProfileCover} from '../profile-cover';
@@ -27,16 +24,16 @@ const TABS = [
 
 // ----------------------------------------------------------------------
 
-export function UserProfileView() {
-  const {user} = useMockedUser();
+export function UserProfileView({ questionId }: { questionId?: string }) {
+  const {user} = useAuthContext();
   const tabs = useTabs('profile');
-  const { userInfo, qas, profileLoading, profileError, profileEmpty } = useProfile();
+  const { userInfo, qas, profileLoading, profileError } = useProfile();
 
   return (
     <Box sx={{ pl: 2, pr: 2, pb: 2 }}>
       <Card sx={{ mb: 3, height: 290 }}>
         <ProfileCover
-          role={'User Role'}
+          role=""
           name={userInfo?.name ? `${userInfo.name.firstName} ${userInfo.name.lastName}` : user?.displayName}
           avatarUrl={user?.photoURL}
           coverUrl={_userAbout.coverUrl}
@@ -66,13 +63,10 @@ export function UserProfileView() {
         <MatchSummaryWidget />
       </Box>
       <Box sx={{ mb: 3 }}>
-        {tabs.value === 'profile' && 
-          <ProfileHome 
-            userInfo={userInfo} 
-            qasData={qas} 
-            isLoading={profileLoading} 
-          />
-        }
+        {profileError && <p role="alert">We couldn’t load your profile.</p>}
+        {!profileError && tabs.value === 'profile' && (
+          <ProfileHome questionId={questionId} qasData={qas} isLoading={profileLoading} />
+        )}
       </Box>
     </Box>
   );

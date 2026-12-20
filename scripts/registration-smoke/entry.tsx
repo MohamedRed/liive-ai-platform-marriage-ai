@@ -1,5 +1,6 @@
 import '../../src/auth/context/firebase/referral-entry';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { InterviewHarness } from './interview';
 import { registerVoiceIdentity } from '../../src/sections/onboarding/voice-identity';
 import { OnboardingGuard } from '../../src/auth/guard/onboarding-guard';
 import { OnboardingView } from '../../src/sections/onboarding/view/onboarding-view';
@@ -43,7 +44,7 @@ function SmokeRoute() {
         <Routes>
           <Route path="/dashboard/onboarding" element={<OnboardingView />} />
           <Route path="/dashboard/assistant" element={
-            <OnboardingGuard pending={null}>Protected account</OnboardingGuard>
+            <OnboardingGuard pending={null}><div>Protected account</div><InterviewHarness /></OnboardingGuard>
           } />
         </Routes>
       </BrowserRouter>

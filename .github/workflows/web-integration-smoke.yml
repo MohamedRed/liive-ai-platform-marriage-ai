@@ -10,6 +10,7 @@ on:
       - 'index.html'
       - 'functions-nodejs/**'
       - 'scripts/registration-smoke/**'
+      - 'livekit-openai-agent/**'
       - 'dataflow/pipelines/streaming/transforms/**'
       - 'firebase.registration.json'
       - 'firestore.rules'
@@ -23,6 +24,7 @@ on:
       - 'index.html'
       - 'functions-nodejs/**'
       - 'scripts/registration-smoke/**'
+      - 'livekit-openai-agent/**'
       - 'dataflow/pipelines/streaming/transforms/**'
       - 'firebase.registration.json'
       - 'firestore.rules'
@@ -33,6 +35,17 @@ permissions:
   contents: read
 
 jobs:
+  voice-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify the packaged voice worker without provider access
+        run: |
+          docker build --tag jm-voice:ci livekit-openai-agent
+          docker run --rm --network=none jm-voice:ci python main.py start --help
+          docker run --rm --network=none jm-voice:ci python -c 'from counselor import instructions; assert instructions()'
+
   registration:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -52,6 +65,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Check the voice worker without provider credentials
+        run: |
+          python3 -m pip install -r livekit-openai-agent/requirements.txt
+          python3 -m pip check
+          python3 -m compileall -q livekit-openai-agent
+          python3 livekit-openai-agent/main.py start --help
+          python3 -m unittest discover -s livekit-openai-agent -v
       - name: Build registration handlers and check web types
         run: |
           python3 -m pip install 'google-cloud-firestore==2.34.3'
@@ -59,7 +79,7 @@ jobs:
           npm --prefix functions-nodejs install --legacy-peer-deps --ignore-scripts --no-audit --no-fund
           npm --prefix functions-nodejs run build
           scripts/registration-smoke/node_modules/.bin/tsc -p scripts/registration-smoke/tsconfig.json
-      - name: Check signup, synthetic identity verification, shared matching and revocation in Chrome
+      - name: Check signup, identity, voice confirmation and matching in Chrome
         run: |
           functions-nodejs/node_modules/.bin/firebase emulators:exec --only auth,firestore \
             --config firebase.registration.json --project demo-just-married \

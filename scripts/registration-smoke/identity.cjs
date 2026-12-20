@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { checkInterview } = require('./interview.cjs');
 const { randomUUID } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { join } = require('node:path');
@@ -121,6 +122,7 @@ async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   assert.equal(await voiceCheck('synthetic-agent', randomUUID()), 'false');
   assert.equal(new URL(page.url()).pathname, '/dashboard/assistant');
   assert.deepEqual(calls, []);
+  await checkInterview(page, fixture, uid, endpoint, headers);
   await provider.deliver(session, 'redacted');
   await page.getByText('Your verification was removed').waitFor();
   assert.equal(await voiceCheck('synthetic-agent'), 'false');

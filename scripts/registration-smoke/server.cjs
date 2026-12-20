@@ -9,6 +9,7 @@ const { getAuth } = backend('firebase-admin/auth');
 const { getFirestore } = backend('firebase-admin/firestore');
 const { issueCampaign } = backend('./lib/domains/users/referrals');
 const { sandbox, action } = require('./identity.cjs');
+const marriage = backend('./lib/domains/marriage');
 const users = backend('./lib/domains/users');
 const projectId = 'demo-just-married';
 
@@ -17,6 +18,10 @@ async function start() {
       process.env.FIREBASE_AUTH_EMULATOR_HOST !== '127.0.0.1:9198') {
     throw new Error('Both local demo emulators are required.');
   }
+  process.env.LIVEKIT_API_KEY = 'synthetic-key';
+  process.env.LIVEKIT_API_SECRET = 'only-a-local-test-fixture-secret-for-signing';
+  process.env.LIVEKIT_WEBSOCKET_URL = 'wss://room.example.invalid';
+  delete process.env.USER_PROFILE_UPDATED_PUBSUB_TOPIC;
   const app = initializeApp({ projectId });
   const db = getFirestore(app);
   const auth = getAuth(app);
@@ -53,6 +58,8 @@ async function start() {
       if (request.method === 'POST') {
         const name = request.url.split('/').at(-1);
         const handlers = {
+          'marriageFunctions-startVoiceInterview': marriage.startVoiceInterview,
+          'marriageFunctions-updateUserAnswers': marriage.updateUserAnswers,
           [action]: { run: ({ auth }) => provider.start(auth.uid) },
           'userFunctions-updateUserProfile': users.updateUserProfile,
           'userFunctions-recordReferral': users.recordReferral,

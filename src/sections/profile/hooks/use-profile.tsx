@@ -1,69 +1,35 @@
-import { doc, WithFieldValue, getDoc } from "firebase/firestore";
-import { useFirestore } from "reactfire";
-import { useMemo, useState, useEffect } from "react";
-import { useAuthContext } from "../../../auth/hooks";
-import { COLLECTIONS, UserInfo, QuestionsAnswers } from '@livve-1/database-types';
+import type { UserInfo, QuestionsAnswers } from '@livve-1/database-types';
 
-const userInfoConverter = {
-  toFirestore: (info: WithFieldValue<UserInfo>) => info,
-  fromFirestore: (snap: any): UserInfo => snap.data() as UserInfo,
-};
-const qasConverter = {
-  toFirestore: (qas: WithFieldValue<QuestionsAnswers>) => qas,
-  fromFirestore: (snap: any): QuestionsAnswers => snap.data() as QuestionsAnswers,
-};
+import { doc, onSnapshot } from 'firebase/firestore';
+import { useState, useEffect } from 'react';
+
+import { FIRESTORE } from 'src/lib/firebase';
+import { useAuthContext } from 'src/auth/hooks';
+
+type Profile = { owner: string; info?: UserInfo | null; qas?: QuestionsAnswers | null; error?: Error };
 
 export function useProfile() {
-  const { user } = useAuthContext();
-  const firestore = useFirestore();
-
-  const [userInfoData, setUserInfoData] = useState<UserInfo | null>(null);
-  const [qasData, setQasData] = useState<QuestionsAnswers | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<Error | null>(null);
+  const uid = useAuthContext().user?.uid;
+  const [profile, setProfile] = useState<Profile>();
 
   useEffect(() => {
-    const fetchData = async () => {
-      const userId = user?.id;
-      if (!userId) {
-        setUserInfoData(null);
-        setQasData(null);
-        setIsLoading(false);
-        setError(null);
-        return;
-      }
+    setProfile(undefined);
+    if (!uid) return undefined;
+    const failed = (error: Error) => setProfile({ owner: uid, error });
+    const stopInfo = onSnapshot(doc(FIRESTORE, 'USER_INFO', uid), snap => {
+      setProfile(previous => ({ ...previous, owner: uid, info: snap.exists() ? snap.data() as UserInfo : null }));
+    }, failed);
+    const stopAnswers = onSnapshot(doc(FIRESTORE, 'QAS', uid), { includeMetadataChanges: true }, snap => {
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+      setProfile(previous => ({ ...previous, owner: uid, qas: snap.exists() ? snap.data() as QuestionsAnswers : null }));
+    }, failed);
+    return () => { stopInfo(); stopAnswers(); };
+  }, [uid]);
 
-      setIsLoading(true);
-      setError(null);
-      try {
-        const userInfoRef = doc(firestore, COLLECTIONS.USERS.USER_INFO, userId).withConverter(userInfoConverter);
-        const userInfoSnap = await getDoc(userInfoRef);
-        setUserInfoData(userInfoSnap.exists() ? userInfoSnap.data() : null);
-
-        const qasRef = doc(firestore, COLLECTIONS.MARRIAGE.QUESTIONS_ANSWERS, userId).withConverter(qasConverter);
-        const qasSnap = await getDoc(qasRef);
-        setQasData(qasSnap.exists() ? qasSnap.data() : null);
-
-      } catch (err) {
-        console.error("Error fetching profile data:", err);
-        setError(err instanceof Error ? err : new Error('Failed to fetch profile data'));
-        setUserInfoData(null);
-        setQasData(null);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchData();
-  }, [user, firestore]);
-
-  const memoizedValue = useMemo(() => ({
-      userInfo: userInfoData,
-      qas: qasData,
-      profileLoading: isLoading,
-      profileError: error,
-      profileEmpty: !isLoading && !userInfoData && !qasData,
-    }), [userInfoData, qasData, error, isLoading]);
-
-  return memoizedValue;
+  const current = profile?.owner === uid ? profile : undefined;
+  return {
+    userInfo: current?.info ?? null, qas: current?.qas ?? null, profileError: current?.error ?? null,
+    profileLoading: Boolean(uid && !current?.error && (current?.info === undefined || current.qas === undefined)),
+    profileEmpty: current?.info === null && current.qas === null,
+  };
 }

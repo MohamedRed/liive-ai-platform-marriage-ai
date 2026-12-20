@@ -8,10 +8,11 @@ import { UserProfileView } from "../profile/view/user-profile-view";
 
 type Props = {
   isOpen: boolean;
+  questionId?: string;
   onClose: () => void;
 }
 
-export function UserProfile({isOpen, onClose}: Props) {
+export function UserProfile({isOpen, onClose, questionId}: Props) {
   const theme = useTheme();
 
   return (
@@ -21,7 +22,7 @@ export function UserProfile({isOpen, onClose}: Props) {
           <Sheet.Header/>
           <Sheet.Content>
             <Sheet.Scroller draggableAt="top">
-              <UserProfileView/>
+              <UserProfileView questionId={questionId} />
             </Sheet.Scroller>
           </Sheet.Content>
         </Sheet.Container>
