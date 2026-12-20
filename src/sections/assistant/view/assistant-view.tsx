@@ -22,7 +22,7 @@ import {UserProfile} from "../user-profile";
 import {WaliCreateView} from "../wali-create-view";
 import {AgentProvider} from "../../../hooks/use-agent";
 import {LivekitRoomContent} from "../livekit-room-content";
-import {VerificationIdentity} from "../verification-identity";
+import { useNavigate } from 'react-router-dom';
 import {AnimateLogo1, AnimateLogo2} from "../../../components/animate";
 import { MatchSummaryWidget } from '../match-summary-widget';
 import { EcommerceWidgetSummary } from "src/sections/overview/e-commerce/ecommerce-widget-summary";
@@ -40,7 +40,7 @@ export function AssistantView() {
 
   const functions = useFunctions();
 
-  const [openVerificationModal, setOpenVerificationModal] = useState(false);
+  const navigate = useNavigate();
   const [openMatchMakingModal, setOpenMatchMakingModal] = useState(false);
   const [openMyProfileModal, setOpenMyProfileModal] = useState(false);
   const [openChatVideoModal, setOpenChatVideoModal] = useState(false);
@@ -49,7 +49,6 @@ export function AssistantView() {
   const [openWaliCreateView, setOpenWaliCreateView] = useState(false);
   const [openUserStatistics, setOpenUserStatistics] = useState(false);
   const [openUserSettings, setOpenUserSettings] = useState(false);
-  const [isUserIdentityVerified, setIsUserIdentityVerified] = useState(false);
   const [livekitToken, setLivekitToken] = useState<string>('');
   const [livekitUrl, setLivekitUrl] = useState<string>('');
   const [isConnected, setIsConnected] = useState(false);
@@ -66,12 +65,8 @@ export function AssistantView() {
   }, [functions])
 
   const handleOpenVerification = useCallback(() => {
-    setOpenVerificationModal(true)
-  }, [])
-
-  const handleCloseVerification = useCallback(() => {
-    setOpenVerificationModal(false)
-  }, [])
+    navigate('/dashboard/onboarding');
+  }, [navigate]);
 
   const handleOpenMatchMaking = useCallback(() => {
     setOpenMatchMakingModal(true)
@@ -225,7 +220,6 @@ export function AssistantView() {
       </LiveKitRoom>
       <Box sx={{ width: '50%', maxWidth: { sm: 600 }, mx: 'auto'}}>
         <ChatVideo isOpen={openChatVideoModal} onClose={handleCloseChatVideo}/>
-        <VerificationIdentity isOpen={openVerificationModal} onClose={handleCloseVerification}/>
         <MatchMaking isOpen={openMatchMakingModal} onClose={handleCloseMatchMaking}/>
         <UserProfile isOpen={openMyProfileModal} onClose={handleCloseMyProfile}/>
         <UserProfile isOpen={openCreateProfile} onClose={handleCloseCreateProfile}/>

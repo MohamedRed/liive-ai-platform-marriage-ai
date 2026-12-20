@@ -29,11 +29,11 @@ Signed-in participants can open **Matching preferences** from the account menu. 
 
 The adaptive worker requires this version of consent on both sides. It queries the canonical verified relationship by participant and status, rejects multiple active records, and checks the participant and wali identity documents. Changes to the relationship or either verification invalidate a pending result. Existing accounts must opt in themselves. Never backfill consent. The legacy pipeline is not approved for this network.
 
-A recorded adult age is required. The identity integration still needs a trustworthy age source for new participants before a real pilot. A missing age or verification leaves the participant ineligible. Withdrawal stops new adaptive matching. Revocation of already issued contact, video and notification rights is separate P0 work.
+The sandbox requires [verified adult evidence](identity-verification.md) for the participant and wali. Profile ages, return URL parameters and legacy status flags cannot grant eligibility. Withdrawal stops new adaptive matching. Revocation of already issued contact, video and notification rights is separate P0 work.
 
 ## Offline verification
 
-Run the registration smoke workflow with the demo project only. It uses Chromium, the real registration component, Firebase Authentication and Firestore emulators, and a loopback adapter that verifies the emulator ID token before invoking the built callable handlers. The cross-language check seeds synthetic age, identity and wali facts, then runs the actual adaptive source query and withdrawal fence against the same documents. It exercises no deployed endpoints, social OAuth, real SMS, email delivery or paid providers.
+Run the registration smoke workflow with the demo project only. It uses Chromium, the real registration component, Firebase Authentication and Firestore emulators, and a loopback adapter that verifies the emulator ID token before invoking the built callable handlers. The cross-language check creates synthetic wali relationships and processes signed fixture events through the identity service. It exercises the actual adaptive source query, revoked wali identity and withdrawal against the same documents. It exercises no deployed endpoints, social OAuth, real SMS, email delivery or paid providers.
 
 ```sh
 python3 -m pip install 'google-cloud-firestore==2.34.3'

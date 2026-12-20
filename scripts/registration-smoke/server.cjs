@@ -8,6 +8,7 @@ const { initializeApp } = backend('firebase-admin/app');
 const { getAuth } = backend('firebase-admin/auth');
 const { getFirestore } = backend('firebase-admin/firestore');
 const { issueCampaign } = backend('./lib/domains/users/referrals');
+const { sandbox, action } = require('./identity.cjs');
 const users = backend('./lib/domains/users');
 const projectId = 'demo-just-married';
 
@@ -19,11 +20,12 @@ async function start() {
   const app = initializeApp({ projectId });
   const db = getFirestore(app);
   const auth = getAuth(app);
+  const provider = sandbox(db);
   const link = await issueCampaign(db, 'student-association', new Date(Date.now() + 300000));
   const { outputFiles } = await build({
     entryPoints: [join(__dirname, 'entry.tsx')],
     outdir: 'build', bundle: true, write: false, jsx: 'automatic',
-    alias: Object.fromEntries(['react', 'react-dom', 'firebase', 'axios'].map((name) =>
+    alias: Object.fromEntries(['react', 'react-dom', 'react-router-dom', 'firebase', 'axios'].map((name) =>
       [name, realpathSync(join(__dirname, 'node_modules', name))])),
     tsconfig: join(__dirname, '../../tsconfig.json'),
     define: {
@@ -51,6 +53,7 @@ async function start() {
       if (request.method === 'POST') {
         const name = request.url.split('/').at(-1);
         const handlers = {
+          [action]: { run: ({ auth }) => provider.start(auth.uid) },
           'userFunctions-updateUserProfile': users.updateUserProfile,
           'userFunctions-recordReferral': users.recordReferral,
           'userFunctions-setNetworkParticipation': users.setNetworkParticipation,
@@ -78,7 +81,7 @@ async function start() {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return {
     url: 'http://127.0.0.1:' + server.address().port + '/auth/firebase/sign-up',
-    link, calls, db, auth,
+    link, calls, db, auth, provider,
     close: async () => { server.close(); await db.terminate(); },
   };
 }

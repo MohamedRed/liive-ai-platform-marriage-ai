@@ -59,7 +59,7 @@ jobs:
           npm --prefix functions-nodejs install --legacy-peer-deps --ignore-scripts --no-audit --no-fund
           npm --prefix functions-nodejs run build
           scripts/registration-smoke/node_modules/.bin/tsc -p scripts/registration-smoke/tsconfig.json
-      - name: Check shared network signup in Chrome with synthetic accounts
+      - name: Check signup, synthetic identity verification, shared matching and revocation in Chrome
         run: |
           functions-nodejs/node_modules/.bin/firebase emulators:exec --only auth,firestore \
             --config firebase.registration.json --project demo-just-married \

@@ -1,9 +1,10 @@
 """Credential-free examples of shared-network enrollment and revocation."""
 
-from datetime import datetime, timezone
+import os
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from ..transforms.eligibility import build_match_metadata, is_candidate_hard_eligible
 from ..transforms.network_source import CONSENT_VERSION, read_network_source
@@ -14,8 +15,18 @@ def snapshot(key, data):
                            update_time=datetime(2026, 1, 1, tzinfo=timezone.utc))
 
 
+def identity(field, key):
+    session = "vs_" + key
+    return {field: key, "status": "verified", "sessionId": session, "provider": "stripe",
+            "environment": "sandbox", "policy": "stripe-document-v1",
+            "ageProof": {"years": 27, "sessionId": session, "checkedAt": datetime.now(timezone.utc)}}
+
+
 class NetworkSourceTests(TestCase):
     def setUp(self):
+        env = patch.dict(os.environ, JM_IDENTITY_ENVIRONMENT="sandbox")
+        env.start()
+        self.addCleanup(env.stop)
         self.db = MagicMock()
         self.tx = object()
         self.profile = {"userId": "a", "age": 27, "gender": "male", "lookingFor": ["female"],
@@ -23,8 +34,8 @@ class NetworkSourceTests(TestCase):
         self.docs = {
             ("QAS", "a"): {"questions": {}},
             ("USER_INFO", "a"): self.profile,
-            ("ID_VERIFICATIONS", "a"): {"userId": "a", "status": "verified"},
-            ("ID_VERIFICATIONS", "w"): {"waliId": "w", "status": "verified"},
+            ("ID_VERIFICATIONS", "a"): identity("userId", "a"),
+            ("ID_VERIFICATIONS", "w"): identity("waliId", "w"),
         }
         self.relation = {"userId": "a", "waliId": "w", "status": "verified"}
         self.rows = [snapshot("a_w", self.relation)]
@@ -50,7 +61,7 @@ class NetworkSourceTests(TestCase):
         before = self.source()
         self.assertTrue(before["eligible"])
         self.rows = [snapshot("a_w2", {**self.relation, "waliId": "w2"})]
-        self.docs["ID_VERIFICATIONS", "w2"] = {"waliId": "w2", "status": "verified"}
+        self.docs["ID_VERIFICATIONS", "w2"] = identity("waliId", "w2")
         after = self.source()
         self.assertTrue(after["eligible"])
         self.assertNotEqual(before["versions"], after["versions"])
@@ -84,10 +95,35 @@ class NetworkSourceTests(TestCase):
             self.assertFalse(self.source()["eligible"])
 
     def test_adult_and_discovery_checks_are_independent(self):
-        for field in ({"age": 17}, {"age": None}, {"privacy": {"discoverable": False}},
+        for field in ({"privacy": {"discoverable": False}},
                       {"matchingPaused": True}, {"userMetadata": {"isDeleted": True}}):
             self.docs["USER_INFO", "a"] = {**self.profile, **field}
             self.assertFalse(self.source()["eligible"])
+
+    def test_only_verified_age_is_used_for_preferences_and_metadata(self):
+        for reported in (None, 17, 46):
+            self.profile.update(age=reported, demographics={"age": 42})
+            source = self.source()
+            self.assertTrue(source["eligible"])
+            self.assertEqual(build_match_metadata(source["profile"])["age"], 27)
+            self.assertEqual(source["identity"], {"status": "verified"})
+
+    def test_missing_legacy_forged_and_underage_proofs_are_excluded(self):
+        for key in ("a", "w"):
+            original = self.docs["ID_VERIFICATIONS", key]
+            for change in ({"ageProof": None}, {"sessionId": "vs_different"},
+                           {"environment": "live"}, {"policy": "legacy"}, {"provider": "other"},
+                           {"userId": "a", "waliId": "w"}):
+                self.docs["ID_VERIFICATIONS", key] = {**original, **change}
+                self.assertFalse(self.source()["eligible"])
+            for change in ({"years": 17}, {"years": "26"}, {"years": 120}, {"years": 26.5},
+                           {"checkedAt": None}, {"checkedAt": datetime.now(timezone.utc) + timedelta(days=1)}):
+                self.docs["ID_VERIFICATIONS", key] = {
+                    **original, "ageProof": {**original["ageProof"], **change}}
+                self.assertFalse(self.source()["eligible"])
+            self.docs["ID_VERIFICATIONS", key] = original
+        del os.environ["JM_IDENTITY_ENVIRONMENT"]
+        self.assertFalse(self.source()["eligible"])
 
     def test_direct_and_referred_profiles_have_identical_matching_rules(self):
         other = {"id": "b", "gender": "female", "age": 28, "lookingFor": ["male"]}

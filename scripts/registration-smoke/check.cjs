@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { chromium } = require('playwright-core');
 const { start } = require('./server.cjs');
+const { checkIdentity } = require('./identity.cjs');
 const { checkNetwork } = require('./network.cjs');
 
 async function main() {
@@ -104,13 +105,14 @@ async function main() {
         assert.equal((await db.collection('USER_INFO').doc(uid).get()).get('matching.enabled'), false);
         assert.notEqual((await queue.get()).get('requestId'), before.requestId);
         assert.deepEqual(calls.splice(0), Array(2).fill('userFunctions-setNetworkParticipation'));
+        await checkIdentity(page, fixture, uid, headers, endpoint, optIn);
       }
       await page.close();
     }
     assert.equal((await db.collection('REGISTRATION_CAMPAIGNS').doc(link.campaignId).get()).get('signups'), 1);
     assert.deepEqual(errors, []);
     await checkNetwork(fixture);
-    console.log('Four layouts, registration, private attribution, separate participation and withdrawal passed.');
+    console.log('Four layouts, signup, private attribution, identity, adult access, matching and withdrawal passed.');
   } finally {
     await browser.close();
     await fixture?.close();

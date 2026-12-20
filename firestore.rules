@@ -76,8 +76,15 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    match /IDENTITY_VERIFICATIONS/{subjectId} {
-      allow read: if isOwner(subjectId);
+    // Provider identifiers and verified ages are never client-readable.
+    match /ID_VERIFICATIONS/{document=**} {
+      allow read, write: if false;
+    }
+    match /ID_SESSION_OWNERS/{document=**} {
+      allow read, write: if false;
+    }
+    match /IDENTITY_STATUS/{subjectId} {
+      allow get: if isOwner(subjectId);
       allow write: if false;
     }
 

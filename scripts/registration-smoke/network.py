@@ -18,9 +18,12 @@ left, right = store.source(direct), store.source(invited)
 
 if state == "registered":
     assert not left["eligible"] and not right["eligible"]
+elif state == "underage":
+    assert left["eligible"] and not right["eligible"]
+    assert right["profile"]["age"] is None
 elif state == "enrolled":
     for first, second in ((left, right), (right, left)):
-        assert first["eligible"]
+        assert first["eligible"] and first["profile"]["age"] == 28
         assert is_candidate_hard_eligible(
             first["profile"], second["profile"], second["identity"], second["wali"])
     claim, _ = store.claim(invited)
@@ -30,13 +33,13 @@ elif state == "enrolled":
         "user": invited, "request_id": claim["request_id"], "attempt_id": claim["attempt_id"],
         "source": {"versions": claim["source"]["versions"]},
     })
-elif state == "withdrawn":
+elif state in ("revoked", "withdrawn"):
     assert left["eligible"] and not right["eligible"]
     previous = db.document("SMOKE_CLAIMS", invited).get().to_dict()
     try:
         store.renew(previous)
     except SupersededRefresh:
-        print("Direct and referred participants shared eligibility. Withdrawal invalidated a claim.")
+        print(f"Direct and referred accounts shared eligibility. Claim invalidated ({state}).")
     else:
         raise AssertionError("Stale match work was renewed")
 else:

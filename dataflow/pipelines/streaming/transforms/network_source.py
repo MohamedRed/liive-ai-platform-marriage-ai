@@ -5,9 +5,12 @@ verified relationship's fields, reject ambiguity, and fence both identities.
 No campaign or referral read belongs in the matching transaction.
 """
 
+import os
+import re
+from datetime import datetime, timezone
 from hashlib import sha256
 
-from .eligibility import is_profile_matchable, profile_age, verification_is_verified
+from .eligibility import is_profile_matchable
 from .live_refresh_records import snapshot_data, snapshot_version
 from ..common.definitions import COLLECTIONS
 
@@ -22,6 +25,27 @@ def network_opted_in(profile):
         and matching.get("enabled") is True
         and matching.get("consentVersion") == CONSENT_VERSION
     )
+
+
+def verified_age(identity, role, uid):
+    """Accept only session-bound adult evidence in an explicitly selected environment."""
+    proof = identity.get("ageProof")
+    session = identity.get("sessionId")
+    if (
+        os.environ.get("JM_IDENTITY_ENVIRONMENT") != "sandbox"
+        or identity.get("environment") != "sandbox"
+        or identity.get("policy") != "stripe-document-v1"
+        or identity.get("provider") != "stripe" or identity.get("status") != "verified"
+        or identity.get(role) != uid or ("userId" in identity and "waliId" in identity)
+        or not isinstance(session, str) or not re.fullmatch(r"vs_[a-zA-Z0-9]+", session)
+        or not isinstance(proof, dict) or proof.get("sessionId") != session
+    ):
+        return None
+    checked = proof.get("checkedAt")
+    if not isinstance(checked, datetime) or checked.tzinfo is None or checked > datetime.now(timezone.utc):
+        return None
+    years = proof.get("years")
+    return years if type(years) is int and 18 <= years < 120 else None
 
 
 def verified_relationship(user, rows):
@@ -65,15 +89,17 @@ def read_network_source(db, user, transaction, relations):
         snapshot_version(relation) if relation else None,
         snapshot_version(wali_identity_doc) if wali_identity_doc else None,
     ])
+    age = verified_age(identity, "userId", user)
+    if profile is not None:
+        profile["age"] = age
     eligible = bool(
         network_opted_in(profile)
         and is_profile_matchable(profile)
-        and (profile_age(profile) or 0) >= 18
-        and identity.get("userId") == user and verification_is_verified(identity)
-        and relation and wali_identity.get("waliId") == wali["waliId"]
-        and verification_is_verified(wali_identity)
+        and age is not None and relation
+        and verified_age(wali_identity, "waliId", wali["waliId"]) is not None
     )
     return {
         "user": user, "versions": versions, "questions": questions, "profile": profile,
-        "identity": identity, "wali": wali, "eligible": eligible,
+        "identity": {"status": "verified"} if age is not None else {},
+        "wali": wali, "eligible": eligible,
     }
