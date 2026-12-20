@@ -1,7 +1,4 @@
-livekit-agents[google,silero]>=1.0.14
-# livekit-plugins-openai>=0.10.5 # Removed unused plugin
-python-dotenv
-google-cloud-secret-manager>=2.21.0
-firebase_admin
-google-cloud-storage
-pymupdf
+livekit-agents[google]==1.9.6
+livekit-plugins-google==1.9.6
+livekit==1.2.1
+python-dotenv==1.2.4

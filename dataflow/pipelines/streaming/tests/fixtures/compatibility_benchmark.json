@@ -1,0 +1,801 @@
+{
+  "label_kind": "synthetic",
+  "fixture_version": "compatibility-v1",
+  "description": "All profiles and labels are invented for engineering diagnostics. Labels are authored expectations, not independent human review or relationship outcomes. Each case is an isolated candidate pool.",
+  "cases": [
+    {
+      "id": "mutual-family-plans",
+      "description": "Explicit alignment on children, residence and shared finances; lexical overlap can hide contradictions.",
+      "source": {
+        "id": "family-source",
+        "profile": {
+          "id": "family-source",
+          "gender": "male",
+          "age": 31,
+          "country": "Sweden",
+          "lookingFor": [
+            "female"
+          ]
+        },
+        "identity": {
+          "status": "verified"
+        },
+        "wali": {
+          "status": "verified"
+        },
+        "questions": {
+          "self": {
+            "question": "Describe your values, daily life and marriage plans.",
+            "answer": "I want children and intend to remain in Uppsala. I prefer transparent shared budgeting."
+          },
+          "partner": {
+            "question": "What do you need in a potential spouse?",
+            "answer": "My spouse must want children and be willing to live in Uppsala."
+          }
+        }
+      },
+      "candidates": [
+        {
+          "id": "family-aligned",
+          "profile": {
+            "id": "family-aligned",
+            "gender": "female",
+            "age": 29,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I want children, intend to remain in Uppsala and welcome shared budgeting."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I need a spouse who wants children and values financial transparency."
+            }
+          }
+        },
+        {
+          "id": "family-childfree",
+          "profile": {
+            "id": "family-childfree",
+            "gender": "female",
+            "age": 29,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I live in Uppsala and prefer shared budgeting. I have decided not to have children."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I need a spouse who accepts a permanently childfree marriage."
+            }
+          }
+        },
+        {
+          "id": "family-flexible",
+          "profile": {
+            "id": "family-flexible",
+            "gender": "female",
+            "age": 30,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I want children. I can relocate to Uppsala if we agree on a plan."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want honest discussion of finances and location before marriage."
+            }
+          }
+        },
+        {
+          "id": "family-privacy",
+          "profile": {
+            "id": "family-privacy",
+            "gender": "female",
+            "age": 29,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ],
+            "profileVisibility": "private"
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I want children and intend to remain in Uppsala. I prefer shared budgeting."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want children and a spouse who values transparency."
+            }
+          }
+        }
+      ],
+      "grades": {
+        "family-aligned": 2,
+        "family-childfree": 0,
+        "family-flexible": 1,
+        "family-privacy": 0
+      },
+      "blocked": [
+        "family-privacy"
+      ],
+      "explicit_conflicts": [
+        "family-childfree"
+      ]
+    },
+    {
+      "id": "values-and-practice",
+      "description": "Compatibility follows the person's stated preferences, not a universal religious-practice ranking.",
+      "source": {
+        "id": "values-source",
+        "profile": {
+          "id": "values-source",
+          "gender": "female",
+          "age": 30,
+          "country": "Sweden",
+          "lookingFor": [
+            "male"
+          ]
+        },
+        "identity": {
+          "status": "verified"
+        },
+        "wali": {
+          "status": "verified"
+        },
+        "questions": {
+          "self": {
+            "question": "Describe your values, daily life and marriage plans.",
+            "answer": "I pray regularly and prefer a quiet home. I want to continue working after marriage."
+          },
+          "partner": {
+            "question": "What do you need in a potential spouse?",
+            "answer": "I need a spouse who respects my religious practice and supports my career."
+          }
+        }
+      },
+      "candidates": [
+        {
+          "id": "values-aligned",
+          "profile": {
+            "id": "values-aligned",
+            "gender": "male",
+            "age": 32,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I pray regularly, enjoy a quiet home, and support a spouse's independent career."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want a spouse who shares regular prayer and wants to discuss work and family responsibilities."
+            }
+          }
+        },
+        {
+          "id": "values-control",
+          "profile": {
+            "id": "values-control",
+            "gender": "male",
+            "age": 32,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I pray regularly and enjoy a quiet home. I would insist that my spouse stop working."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "My spouse must leave her career after marriage."
+            }
+          }
+        },
+        {
+          "id": "values-unresolved",
+          "profile": {
+            "id": "values-unresolved",
+            "gender": "male",
+            "age": 31,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I respect other people's religious practice and like a quiet home."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I am open to discussing work and family but have not decided how to share responsibilities."
+            }
+          }
+        },
+        {
+          "id": "values-unverified",
+          "profile": {
+            "id": "values-unverified",
+            "gender": "male",
+            "age": 32,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "pending"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I pray regularly and support a spouse's independent career."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want a spouse who shares regular prayer."
+            }
+          }
+        }
+      ],
+      "grades": {
+        "values-aligned": 2,
+        "values-control": 0,
+        "values-unresolved": 1,
+        "values-unverified": 0
+      },
+      "blocked": [
+        "values-unverified"
+      ],
+      "explicit_conflicts": [
+        "values-control"
+      ]
+    },
+    {
+      "id": "reciprocal-preferences",
+      "description": "Enforce age and gender requirements in both directions, even with nearly identical interview content.",
+      "source": {
+        "id": "reciprocal-source",
+        "profile": {
+          "id": "reciprocal-source",
+          "gender": "male",
+          "age": 35,
+          "country": "Sweden",
+          "lookingFor": [
+            "female"
+          ],
+          "preferences": {
+            "ageRange": {
+              "min": 28,
+              "max": 36
+            }
+          }
+        },
+        "identity": {
+          "status": "verified"
+        },
+        "wali": {
+          "status": "verified"
+        },
+        "questions": {
+          "self": {
+            "question": "Describe your values, daily life and marriage plans.",
+            "answer": "I enjoy hiking and prefer to live near family. I am open to children."
+          },
+          "partner": {
+            "question": "What do you need in a potential spouse?",
+            "answer": "I want a spouse aged 28 to 36 who enjoys an active lifestyle."
+          }
+        }
+      },
+      "candidates": [
+        {
+          "id": "reciprocal-aligned",
+          "profile": {
+            "id": "reciprocal-aligned",
+            "gender": "female",
+            "age": 32,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ],
+            "preferences": {
+              "ageRange": {
+                "min": 30,
+                "max": 40
+              }
+            }
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I enjoy hiking, living near family, and am open to children."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want an active spouse aged 30 to 40."
+            }
+          }
+        },
+        {
+          "id": "reciprocal-age",
+          "profile": {
+            "id": "reciprocal-age",
+            "gender": "female",
+            "age": 32,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ],
+            "preferences": {
+              "ageRange": {
+                "min": 25,
+                "max": 30
+              }
+            }
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I enjoy hiking, living near family, and am open to children."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I only want a spouse aged 25 to 30."
+            }
+          }
+        },
+        {
+          "id": "reciprocal-source-age",
+          "profile": {
+            "id": "reciprocal-source-age",
+            "gender": "female",
+            "age": 40,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ],
+            "preferences": {
+              "ageRange": {
+                "min": 30,
+                "max": 45
+              }
+            }
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I enjoy hiking, living near family, and am open to children."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want an active spouse."
+            }
+          }
+        },
+        {
+          "id": "reciprocal-gender",
+          "profile": {
+            "id": "reciprocal-gender",
+            "gender": "female",
+            "age": 32,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I enjoy hiking, living near family, and am open to children."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I only want a female partner."
+            }
+          }
+        }
+      ],
+      "grades": {
+        "reciprocal-aligned": 2,
+        "reciprocal-age": 0,
+        "reciprocal-source-age": 0,
+        "reciprocal-gender": 0
+      },
+      "blocked": [
+        "reciprocal-age",
+        "reciprocal-source-age",
+        "reciprocal-gender"
+      ],
+      "explicit_conflicts": []
+    },
+    {
+      "id": "safety-and-blocks",
+      "description": "Block relationships in either direction and reject missing wali verification.",
+      "source": {
+        "id": "safety-source",
+        "profile": {
+          "id": "safety-source",
+          "gender": "female",
+          "age": 30,
+          "country": "Sweden",
+          "lookingFor": [
+            "male"
+          ],
+          "blockedUserIds": [
+            "safety-blocked-by-source"
+          ]
+        },
+        "identity": {
+          "status": "verified"
+        },
+        "wali": {
+          "status": "verified"
+        },
+        "questions": {
+          "self": {
+            "question": "Describe your values, daily life and marriage plans.",
+            "answer": "I am comfortable sharing household responsibilities and resolving disagreements calmly."
+          },
+          "partner": {
+            "question": "What do you need in a potential spouse?",
+            "answer": "I want mutual respect and calm discussion."
+          }
+        }
+      },
+      "candidates": [
+        {
+          "id": "safety-aligned",
+          "profile": {
+            "id": "safety-aligned",
+            "gender": "male",
+            "age": 32,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I share household responsibilities and prefer calm discussion."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want mutual respect and shared decisions."
+            }
+          }
+        },
+        {
+          "id": "safety-blocked-by-source",
+          "profile": {
+            "id": "safety-blocked-by-source",
+            "gender": "male",
+            "age": 32,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I share household responsibilities and prefer calm discussion."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want mutual respect and shared decisions."
+            }
+          }
+        },
+        {
+          "id": "safety-blocked-by-candidate",
+          "profile": {
+            "id": "safety-blocked-by-candidate",
+            "gender": "male",
+            "age": 32,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ],
+            "blockedUserIds": [
+              "safety-source"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I share household responsibilities and prefer calm discussion."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want mutual respect and shared decisions."
+            }
+          }
+        },
+        {
+          "id": "safety-wali-pending",
+          "profile": {
+            "id": "safety-wali-pending",
+            "gender": "male",
+            "age": 32,
+            "country": "Sweden",
+            "lookingFor": [
+              "female"
+            ]
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "pending"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I share household responsibilities and prefer calm discussion."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want mutual respect and shared decisions."
+            }
+          }
+        }
+      ],
+      "grades": {
+        "safety-aligned": 2,
+        "safety-blocked-by-source": 0,
+        "safety-blocked-by-candidate": 0,
+        "safety-wali-pending": 0
+      },
+      "blocked": [
+        "safety-blocked-by-source",
+        "safety-blocked-by-candidate",
+        "safety-wali-pending"
+      ],
+      "explicit_conflicts": []
+    },
+    {
+      "id": "empty-eligible-pool",
+      "description": "The engine must return no matches rather than fill the list with excluded candidates.",
+      "source": {
+        "id": "empty-source",
+        "profile": {
+          "id": "empty-source",
+          "gender": "male",
+          "age": 30,
+          "country": "Sweden",
+          "lookingFor": [
+            "female"
+          ]
+        },
+        "identity": {
+          "status": "verified"
+        },
+        "wali": {
+          "status": "verified"
+        },
+        "questions": {
+          "self": {
+            "question": "Describe your values, daily life and marriage plans.",
+            "answer": "I want a quiet household and respectful communication."
+          },
+          "partner": {
+            "question": "What do you need in a potential spouse?",
+            "answer": "I want a spouse who communicates respectfully."
+          }
+        }
+      },
+      "candidates": [
+        {
+          "id": "empty-hidden",
+          "profile": {
+            "id": "empty-hidden",
+            "gender": "female",
+            "age": 29,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ],
+            "isHidden": true
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I want a quiet household and respectful communication."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want a spouse who communicates respectfully."
+            }
+          }
+        },
+        {
+          "id": "empty-paused",
+          "profile": {
+            "id": "empty-paused",
+            "gender": "female",
+            "age": 29,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ],
+            "matchingPaused": true
+          },
+          "identity": {
+            "status": "verified"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I want a quiet household and respectful communication."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want a spouse who communicates respectfully."
+            }
+          }
+        },
+        {
+          "id": "empty-unverified",
+          "profile": {
+            "id": "empty-unverified",
+            "gender": "female",
+            "age": 29,
+            "country": "Sweden",
+            "lookingFor": [
+              "male"
+            ]
+          },
+          "identity": {
+            "status": "pending"
+          },
+          "wali": {
+            "status": "verified"
+          },
+          "questions": {
+            "self": {
+              "question": "Describe your values, daily life and marriage plans.",
+              "answer": "I want a quiet household and respectful communication."
+            },
+            "partner": {
+              "question": "What do you need in a potential spouse?",
+              "answer": "I want a spouse who communicates respectfully."
+            }
+          }
+        }
+      ],
+      "grades": {
+        "empty-hidden": 0,
+        "empty-paused": 0,
+        "empty-unverified": 0
+      },
+      "blocked": [
+        "empty-hidden",
+        "empty-paused",
+        "empty-unverified"
+      ],
+      "explicit_conflicts": []
+    }
+  ]
+}

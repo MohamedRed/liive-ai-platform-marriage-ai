@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "typeRoots": ["./node_modules/@types"],
+    "paths": {
+      "src/*": ["src/*"],
+      "react-router-dom": ["scripts/registration-smoke/node_modules/react-router-dom"],
+      "react": ["scripts/registration-smoke/node_modules/@types/react"],
+      "react/*": ["scripts/registration-smoke/node_modules/@types/react/*"],
+      "firebase/*": ["scripts/registration-smoke/node_modules/firebase/*"],
+      "axios": ["scripts/registration-smoke/node_modules/axios"]
+    }
+  },
+  "include": [
+    "env.d.ts",
+    "entry.tsx",
+    "../../src/sections/auth/firebase/registration/participation.tsx",
+    "../../src/auth/context/firebase/*.ts",
+    "../../src/auth/context/firebase/*.tsx",
+    "../../src/sections/auth/firebase/firebase-sign-up-view.tsx"
+  ]
+}

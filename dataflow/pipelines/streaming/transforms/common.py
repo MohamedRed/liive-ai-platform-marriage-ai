@@ -19,35 +19,21 @@ class MetricNames:
     PROCESSED = 'processed_profiles'
     ERRORS = 'processing_errors'
     QUERIES = 'pinecone_queries'
+    MISSING_USER_ID = 'missing_user_id'
+    LLM_ERRORS = 'llm_errors'
+    CANDIDATES_GENERATED = 'candidates_generated'
 
 class DebugLogDoFn(beam.DoFn):
-    """DoFn for debugging pipeline steps"""
+    """Record stage metadata without exposing private interview payloads."""
+
     def __init__(self, step_name):
         self.step_name = step_name
-        self.logger = logging.getLogger(__name__) # Get logger for this specific instance
+        self.logger = logging.getLogger(__name__)
 
     def process(self, element):
-        try:
-            self.logger.info(f"\n=== {self.step_name} ===")
-            self.logger.info(f"Element type: {type(element)}")
-            # Attempt to serialize complex objects for logging
-            try:
-                if isinstance(element, dict):
-                     log_content = json.dumps(element, indent=2, default=str) # Add default=str for non-serializable types
-                elif hasattr(element, '__dict__'):
-                     log_content = json.dumps(element.__dict__, indent=2, default=str)
-                else:
-                    log_content = str(element)
-                self.logger.info(f"Element content: {log_content}")
-            except TypeError as json_err:
-                 self.logger.warning(f"Could not JSON serialize element for debug log: {json_err}. Falling back to str().")
-                 self.logger.info(f"Element content (fallback): {str(element)}")
+        self.logger.debug("%s: element type=%s", self.step_name, type(element).__name__)
+        yield element
 
-            yield element
-        except Exception as e:
-            # Log error but still yield element to avoid breaking pipeline
-            self.logger.error(f"Error during logging in {self.step_name}: {str(e)}")
-            yield element
 
 class ParseFirestoreTriggerEventDoFn(beam.DoFn):
     """Parses a Pub/Sub message containing Firestore change event data.
@@ -67,7 +53,7 @@ class ParseFirestoreTriggerEventDoFn(beam.DoFn):
         raw_data = getattr(element, 'data', element)
         return repr(raw_data)
 
-    def process(self, element: beam.io.ReadFromPubSub.PubsubMessage):
+    def process(self, element: Any):
         try:
             # Decode message data
             try:
@@ -263,7 +249,8 @@ class WriteToDLQFn(beam.DoFn):
 # --- Fetch User History for Candidate Generation --- #
 class FetchUserHistoryDoFn(beam.DoFn):
     """Fetches the Q&A history (questions map) for a user from Firestore."""
-    # HISTORY_TAG was for CoGroupByKey, not an output tag here. Main output is implicit.
+    # Grouping tag, not a tagged output. The main output is implicit.
+    HISTORY_TAG = 'user_history'
     ERROR_TAG = 'error'     # Tag for error output
 
     # Metrics constants
@@ -489,7 +476,7 @@ class FetchFullQAsDoFn(beam.DoFn):
 @beam.ptransform_fn
 def FetchFullQAsForUser(pcoll: beam.PCollection[Dict[str,Any]], 
                         project_id: str, 
-                        qa_collection_name: str) -> beam.PCollectionTuple:
+                        qa_collection_name: str) -> FetchFullQAsResult:
     """ PTransform to fetch the full Q&A document for a user.
         Input: PCollection of dictionaries (e.g., from ProcessAndValidateProfile) that contain a 'user_id'.
         Output: PCollectionTuple with 'main' as (user_id, enriched_profile_data_dict) 

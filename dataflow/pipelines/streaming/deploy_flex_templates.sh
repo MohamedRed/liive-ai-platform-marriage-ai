@@ -25,6 +25,7 @@ required_var() {
 
 required_var PROJECT_ID
 required_var REGION
+required_var FUNCTIONS_REGION
 required_var BUCKET_NAME
 required_var ARTIFACT_REPO
 required_var IMAGE_NAME_STREAMING
@@ -45,6 +46,29 @@ required_var DATAFLOW_WORKER_SA
 required_var IMMEDIATE_TOPIC
 required_var DELAYED_TOPIC
 
+MATCHING_WINDOW_SECONDS="${MATCHING_WINDOW_SECONDS:-15}"
+if [[ ! "${MATCHING_WINDOW_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "MATCHING_WINDOW_SECONDS must be a positive integer." >&2
+    exit 2
+fi
+ADAPTIVE_REFRESH_SHADOW="${ADAPTIVE_REFRESH_SHADOW:-false}"
+if [[ "${ADAPTIVE_REFRESH_SHADOW}" != "true" && "${ADAPTIVE_REFRESH_SHADOW}" != "false" ]]; then
+    echo "ADAPTIVE_REFRESH_SHADOW must be true or false." >&2
+    exit 2
+fi
+ADAPTIVE_REFRESH_LIVE="${ADAPTIVE_REFRESH_LIVE:-true}"
+ADAPTIVE_RERANK_MODEL="${ADAPTIVE_RERANK_MODEL:-gpt-6-luna}"
+ADAPTIVE_RERANK_EFFORT="${ADAPTIVE_RERANK_EFFORT:-none}"
+ADAPTIVE_RERANK_TEMPERATURE="${ADAPTIVE_RERANK_TEMPERATURE:-0.3}"
+ADAPTIVE_RERANK_MAX_TOKENS="${ADAPTIVE_RERANK_MAX_TOKENS:-4096}"
+if [[ "${ADAPTIVE_REFRESH_LIVE}" != "true" && "${ADAPTIVE_REFRESH_LIVE}" != "false" ]]; then
+    echo "ADAPTIVE_REFRESH_LIVE must be true or false." >&2
+    exit 2
+fi
+if [[ "${ADAPTIVE_REFRESH_LIVE}" == "true" && "${ADAPTIVE_REFRESH_SHADOW}" == "true" ]]; then
+    echo "Live adaptive mode already learns automatically; disable the separate shadow flag." >&2
+    exit 2
+fi
 STREAMING_METADATA="${STREAMING_METADATA:-template_spec.json}"
 TEMPLATE_BUCKET_PATH="gs://${BUCKET_NAME}/dataflow/streaming"
 IMAGE_PATH="${REGION}-docker.pkg.dev/${PROJECT_ID}/${ARTIFACT_REPO}/${IMAGE_NAME_STREAMING}:${IMAGE_TAG}"
@@ -52,16 +76,20 @@ TEMPLATE_SPEC_GCS_PATH="${TEMPLATE_BUCKET_PATH}/templates/streaming.json"
 STAGING_LOCATION="${TEMPLATE_BUCKET_PATH}/staging"
 TEMP_LOCATION="${TEMPLATE_BUCKET_PATH}/temp"
 DLQ_GCS_PATH="${TEMPLATE_BUCKET_PATH}/dlq/"
-IMMEDIATE_PUBSUB_TOPIC="projects/${PROJECT_ID}/topics/${IMMEDIATE_TOPIC}"
-DELAYED_PUBSUB_TOPIC="projects/${PROJECT_ID}/topics/${DELAYED_TOPIC}"
+# This preflight is read-only. Refuse to create resources or launch against a mismatched producer.
+python3 scripts/check_routes.py \
+    --project "${PROJECT_ID}" --region "${FUNCTIONS_REGION}" \
+    --immediate "${IMMEDIATE_TOPIC}" --delayed "${DELAYED_TOPIC}" --adaptive "${ADAPTIVE_REFRESH_LIVE}"
+IMMEDIATE_PUBSUB_TOPIC="projects/${PROJECT_ID}/topics/${IMMEDIATE_TOPIC##*/}"
+DELAYED_PUBSUB_TOPIC="projects/${PROJECT_ID}/topics/${DELAYED_TOPIC##*/}"
 
 # ============================
 # Step 1: Enable Required Services
 # ============================
 
 echo "Enabling required services..."
-gcloud services enable dataflow compute_component logging storage_component \
-    storage_api cloudresourcemanager.googleapis.com \
+gcloud services enable dataflow.googleapis.com compute.googleapis.com logging.googleapis.com \
+    storage.googleapis.com cloudresourcemanager.googleapis.com \
     artifactregistry.googleapis.com cloudbuild.googleapis.com \
     --project="${PROJECT_ID}"
 
@@ -143,12 +171,23 @@ python3 scripts/preflight_deploy.py \
 # Step 6: Build and Deploy Template
 # ============================
 
-echo "Building Streaming Flex Template..."
+BUILD_DIR="$(mktemp -d)"
+trap 'rm -rf "$BUILD_DIR"' EXIT
+python3 scripts/stage_template.py "$BUILD_DIR/context"
+DIGEST="$(gcloud builds submit "$BUILD_DIR/context" --project "${PROJECT_ID}" \
+    --region "${REGION}" --tag "${IMAGE_PATH}" --suppress-logs --format='value(results.images[0].digest)')"
+if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    echo "Cloud Build did not return an image digest." >&2
+    exit 1
+fi
+IMAGE_REF="${IMAGE_PATH%:*}@${DIGEST}"
+
+echo "Building Streaming Flex Template from ${IMAGE_REF}..."
 gcloud dataflow flex-template build "${TEMPLATE_SPEC_GCS_PATH}" \
-    --image "${IMAGE_PATH}" \
+    --project "${PROJECT_ID}" \
+    --image "${IMAGE_REF}" \
     --sdk-language PYTHON \
-    --metadata-file "${STREAMING_METADATA}" \
-    --requirements-file ./requirements.txt
+    --metadata-file "${STREAMING_METADATA}"
 
 echo "Streaming Flex Template built and uploaded to ${TEMPLATE_SPEC_GCS_PATH}."
 
@@ -158,23 +197,27 @@ echo "Streaming Flex Template built and uploaded to ${TEMPLATE_SPEC_GCS_PATH}."
 
 echo "Running Streaming Flex Template..."
 gcloud dataflow flex-template run "streaming-job-$(date +%Y%m%d-%H%M%S)" \
+    --project "${PROJECT_ID}" \
     --template-file-gcs-location "${TEMPLATE_SPEC_GCS_PATH}" \
     --region "${REGION}" \
     --service-account-email "${DATAFLOW_WORKER_SA}" \
     --staging-location "${STAGING_LOCATION}" \
     --temp-location "${TEMP_LOCATION}" \
-    --parameters project="${PROJECT_ID}" \
-    --parameters region="${REGION}" \
-    --parameters runner="DataflowRunner" \
     --parameters temp_location="${TEMP_LOCATION}" \
     --parameters staging_location="${STAGING_LOCATION}" \
     --parameters service_account_email="${DATAFLOW_WORKER_SA}" \
-    --parameters requirements_file="/template/requirements.txt" \
     --parameters user_profile_updated_pubsub_topic="${IMMEDIATE_PUBSUB_TOPIC}" \
     --parameters delayed_matching_pubsub_topic="${DELAYED_PUBSUB_TOPIC}" \
     --parameters pinecone_index="${PINECONE_INDEX}" \
     --parameters pinecone_region="${PINECONE_REGION}" \
     --parameters top_k="${TOP_K}" \
+    --parameters matching_window_seconds="${MATCHING_WINDOW_SECONDS}" \
+    --parameters adaptive_refresh_shadow="${ADAPTIVE_REFRESH_SHADOW}" \
+    --parameters adaptive_refresh_live="${ADAPTIVE_REFRESH_LIVE}" \
+    --parameters adaptive_rerank_model="${ADAPTIVE_RERANK_MODEL}" \
+    --parameters adaptive_rerank_effort="${ADAPTIVE_RERANK_EFFORT}" \
+    --parameters adaptive_rerank_temperature="${ADAPTIVE_RERANK_TEMPERATURE}" \
+    --parameters adaptive_rerank_max_tokens="${ADAPTIVE_RERANK_MAX_TOKENS}" \
     --parameters pdf_bucket="${PDF_BUCKET}" \
     --parameters pdf_instructions_path="${PDF_INSTRUCTIONS_PATH}" \
     --parameters tasks_location="${TASKS_LOCATION}" \

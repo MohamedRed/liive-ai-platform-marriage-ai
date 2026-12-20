@@ -7,6 +7,9 @@ on:
     paths:
       - ".github/workflows/backend-production-readiness.yml"
       - "dataflow/**"
+      - "scripts/matching-smoke/**"
+      - "scripts/registration-smoke/synthetic-identity.cjs"
+      - "firebase.matching.json"
       - "functions-nodejs/**"
       - "functions-python/**"
       - "packages/database-types/**"
@@ -20,6 +23,9 @@ on:
     paths:
       - ".github/workflows/backend-production-readiness.yml"
       - "dataflow/**"
+      - "scripts/matching-smoke/**"
+      - "scripts/registration-smoke/synthetic-identity.cjs"
+      - "firebase.matching.json"
       - "functions-nodejs/**"
       - "functions-python/**"
       - "packages/database-types/**"
@@ -32,6 +38,18 @@ permissions:
   contents: read
 
 jobs:
+  streaming-image:
+    name: Streaming template image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the staged launcher and check the offline graph
+        run: |
+          python3 dataflow/pipelines/streaming/scripts/stage_template.py "$RUNNER_TEMP/streaming"
+          docker build --tag jm-streaming:ci "$RUNNER_TEMP/streaming"
+          docker run --rm --network=none --entrypoint python jm-streaming:ci check_package.py
+
   backend-production-readiness:
     name: Backend production readiness
     runs-on: ubuntu-latest
@@ -55,8 +73,13 @@ jobs:
           cache: npm
           cache-dependency-path: functions-nodejs/package-lock.json
 
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Install Dataflow dependencies
-        run: python -m pip install -r dataflow/pipelines/streaming/requirements.txt
+        run: python -m pip install wheel setuptools -r dataflow/pipelines/streaming/requirements.txt
 
       - name: Run Dataflow streaming runtime smoke
         run: python3 dataflow/pipelines/streaming/scripts/runtime_smoke.py
@@ -65,7 +88,34 @@ jobs:
         run: python3 -m compileall -q dataflow/pipelines/streaming
 
       - name: Run backend production-readiness tests
-        run: python3 -m unittest dataflow.pipelines.streaming.tests.test_backend_production_readiness -v
+        run: |
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_backend_production_readiness -v
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_template_delivery -v
+
+      - name: Test streaming imports and real Beam data contracts
+        run: python3 -m unittest dataflow.pipelines.streaming.tests.test_streaming_runtime_contracts -v
+
+      - name: Evaluate matching metrics on synthetic fixtures
+        run: |
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_matching_evaluation -v
+          python3 -m dataflow.pipelines.streaming.scripts.evaluate_matching dataflow/pipelines/streaming/tests/fixtures/matching_evaluation.json
+
+      - name: Exercise production matching stages on fictional profiles
+        run: |
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_network_source -v
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_compatibility_benchmark -v
+          python3 -m dataflow.pipelines.streaming.scripts.run_compatibility_benchmark
+
+      - name: Compare matching configurations on development and holdout fixtures
+        run: |
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_matching_experiments -v
+          python3 -m dataflow.pipelines.streaming.scripts.compare_matching_configurations
+
+      - name: Validate automatic policy promotion and runtime fencing
+        run: |
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_automatic_matching_policy -v
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_profile_context -v
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_embedding_migration -v
 
       - name: Run Python Functions unit tests
         run: PYTHONPATH=$PWD/functions-python python3 -m unittest discover -s functions-python/tests -v
@@ -88,6 +138,13 @@ jobs:
 
       - name: Test functions
         run: npm --prefix functions-nodejs test -- --runInBand
+
+      - name: Deliver a synthetic confirmed answer through the installed worker
+        timeout-minutes: 5
+        run: |
+          functions-nodejs/node_modules/.bin/firebase emulators:exec --only firestore,pubsub \
+            --config firebase.matching.json --project demo-jm-routing \
+            'bash scripts/matching-smoke/run.sh'
 
       - name: Check whitespace errors
         run: git diff --check HEAD

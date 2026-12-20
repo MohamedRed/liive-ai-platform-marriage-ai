@@ -8,7 +8,6 @@ import {LoadingScreen} from 'src/components/loading-screen';
 
 import {AuthGuard} from 'src/auth/guard';
 import { OnboardingGuard } from 'src/auth/guard/onboarding-guard';
-import { ReverseOnboardingGuard } from 'src/auth/guard/reverse-onboarding-guard';
 
 // ----------------------------------------------------------------------
 
@@ -116,21 +115,21 @@ const layoutContent = (
 
 export const dashboardRoutes = [
   {
+    path: 'dashboard/onboarding',
+    element: (
+      <AuthGuard>
+        <Suspense fallback={<LoadingScreen />}>
+          <OnboardingPage />
+        </Suspense>
+      </AuthGuard>
+    ),
+  },
+  {
     path: 'dashboard',
     element: CONFIG.auth.skip 
       ? <>{layoutContent}</> 
       : <AuthGuard>{layoutContent}</AuthGuard>,
     children: [
-      // Onboarding route with reverse guard
-      { 
-        path: 'onboarding', 
-        element: (
-          <ReverseOnboardingGuard>
-            <OnboardingPage />
-          </ReverseOnboardingGuard>
-        ) 
-      },
-
       // Direct access to meal planning routes (bypassing OnboardingGuard for testing)
       { path: 'meal-planning', element: <MealPlanningPage /> },
       { path: 'meal-planning/history', element: <MealPlanningHistoryPage /> },
@@ -145,7 +144,7 @@ export const dashboardRoutes = [
       // All other routes protected by OnboardingGuard
       {
         element: (
-          <OnboardingGuard>
+          <OnboardingGuard pending={<LoadingScreen />}>
             <Outlet />
           </OnboardingGuard>
         ),

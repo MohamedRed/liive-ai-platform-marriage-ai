@@ -1,0 +1,27 @@
+# Just Married identity verification
+
+## Scope
+
+This slice covers participant web onboarding and the adaptive sandbox. The backend can also verify an existing wali account bound by the server to `WALI_INFO/{uid}`. A verified wali identity and a verified relationship are separate requirements. Verification never opts anyone into matching, confirms a relationship or approves an introduction.
+
+## Data and authority
+
+1. A signed-in participant explicitly starts or resumes verification at `/dashboard/onboarding`. The callable accepts an empty object. Firebase supplies the authenticated subject and server records determine their role. Stripe hosts the document and selfie checks.
+2. The server binds the session to the subject and role before releasing the hosted link. Repeated starts for the same revision use one idempotency key. The return URL supplies no evidence.
+3. The webhook authenticates the raw request, resolves the active session and retrieves the latest result from Stripe. Only a verified document with a valid expanded birth date can establish adult status. The birthday boundary uses UTC. A leap-day birthday advances on 1 March in a non-leap year.
+4. The private `ID_VERIFICATIONS` document contains session-bound age in completed years and the check time for adults. The service discards the birth date and does not store names from the document, ID images or hosted URLs. `ID_SESSION_OWNERS` resolves signed events even when redaction has stripped the subject. Superseded and redacted bindings are removed. Owners can read only the status and role projection at `IDENTITY_STATUS/{uid}`.
+5. A transaction writes the result and projection and invalidates affected opted-in matching work. The adaptive worker checks both identities again. Missing, underage, inconsistent, redacted and legacy proofs fail closed. Existing accounts must verify again. Age preferences currently use age at verification. Define a freshness policy before an external pilot.
+
+The voice assistant can ask for a yes or no answer during an interview. The web handler checks the room agent, local participant and current account, reads the owner projection directly from the server, and returns no personal details. The response cannot authorize matching or contact. It never starts verification or leaves the room.
+
+## Validation and configuration
+
+The web integration smoke workflow uses loopback Auth and Firestore emulators, an in-memory provider, Stripe SDK test signatures, real Firestore rules and the adaptive worker. It covers desktop, mobile and RTL layouts, protected navigation, mismatched subjects, concurrent starts, missing dates, forged return parameters, replay, redaction and withdrawal. An in-memory room exercises the voice status handler, including other callers, mismatched accounts and cleanup. These tests do not open a microphone or call LiveKit or Stripe.
+
+For a separately approved sandbox run, isolate test data and configure the following before deployment.
+
+- Bind a test-only restricted key in `STRIPE_IDENTITY_RESTRICTED_SANDBOX`. Grant the required Identity session operations and access to [verified date of birth](https://docs.stripe.com/identity/access-verification-results). Verify the permission window and retry behavior.
+- Set `JM_IDENTITY_RETURN_URL` to the absolute HTTPS application URL ending in `/dashboard/onboarding`. Configure the sandbox Identity session events, including redaction, on `identityVerificationFunctions-stripeIdentityWebhook`. Bind its signing secret in `STRIPE_IDENTITY_WEBHOOK_SANDBOX1`.
+- Set `JM_IDENTITY_ENVIRONMENT=sandbox` only on the isolated adaptive worker. Unconfigured workers reject sandbox identities. No live mode is enabled.
+
+The legacy wali invitation and phone journey, native clients, production key separation, retention policy, revocation of previously issued contact rights and external provider evidence remain open. Do not use sandbox evidence to authorize real introductions.

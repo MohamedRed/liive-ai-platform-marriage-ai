@@ -15,11 +15,23 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Aggregate acquisition statistics and replay guards are server-only.
+    match /REGISTRATION_CAMPAIGNS/{document=**} {
+      allow read, write: if false;
+    }
+    match /REGISTRATION_RECEIPTS/{document=**} {
+      allow read, write: if false;
+    }
+
     // Main user profile documents. Clients may read their own profile only;
     // profile writes must go through vetted Cloud Functions.
     match /USER_INFO/{userId} {
       allow read: if isOwner(userId);
       allow write: if false;
+    }
+
+    match /VOICE_INTERVIEWS/{document=**} {
+      allow read, write: if false;
     }
 
     // Marriage Q&A answers are sensitive. Clients may read their own answers;
@@ -29,7 +41,7 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Edit logs include IP/device metadata and are server-only.
+    // Confirmation receipts and historical edit logs are server-only.
     match /QA_EDIT_LOGS/{logId} {
       allow read, write: if false;
     }
@@ -68,8 +80,15 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    match /IDENTITY_VERIFICATIONS/{subjectId} {
-      allow read: if isOwner(subjectId);
+    // Provider identifiers and verified ages are never client-readable.
+    match /ID_VERIFICATIONS/{document=**} {
+      allow read, write: if false;
+    }
+    match /ID_SESSION_OWNERS/{document=**} {
+      allow read, write: if false;
+    }
+    match /IDENTITY_STATUS/{subjectId} {
+      allow get: if isOwner(subjectId);
       allow write: if false;
     }
 
@@ -80,6 +99,28 @@ service cloud.firestore {
     }
 
     match /MATCHING_EVENT_OUTBOX/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /MATCHING_REFRESH_QUEUE/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_REFRESH_ACTIVE/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_REFRESH_CONTROL/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_POLICY_EXPERIMENTS/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_POLICY_USED_HOLDOUTS/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_REFRESH_EVIDENCE/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_REFRESH_VECTOR_LEDGER/{document=**} {
       allow read, write: if false;
     }
 

@@ -1,0 +1,102 @@
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const { createRequire } = require('node:module');
+const { join } = require('node:path');
+const backend = createRequire(join(__dirname, '../../functions-nodejs/package.json'));
+const { RelationshipType } = backend('@livve-1/database-types');
+const { buildVerifiedWaliRelationPayload } = backend('./lib/domains/marriage/wali-verification');
+const { initializeRegistration } = backend('./lib/domains/users/registration');
+const { recordReferral, setNetworkParticipation } = backend('./lib/domains/users');
+
+const caller = (uid) => ({ uid, token: { firebase: { sign_in_provider: 'password' } } });
+
+async function seedParticipant(db, auth, provider, gender, lookingFor) {
+  const uid = randomUUID();
+  const user = await auth.createUser({
+    uid, email: uid + '@example.invalid', emailVerified: true, password: randomUUID(),
+  });
+  await initializeRegistration(db, user);
+
+  // Reported age deliberately disagrees with both external outcomes.
+  const wali = randomUUID();
+  const proof = buildVerifiedWaliRelationPayload(uid, wali, Object.values(RelationshipType)[0], new Date());
+  const batch = db.batch();
+  batch.update(db.doc('USER_INFO/' + uid), { age: 26, gender, lookingFor: [lookingFor] });
+  batch.create(db.doc('WALI_INFO/' + wali), { userId: uid, waliId: wali });
+  batch.create(db.doc('USER_WALI_RELATION_VERIFICATIONS/' + uid + '_' + wali), proof);
+  await batch.commit();
+  const [first, second] = await Promise.all([provider.start(uid), provider.start(uid)]);
+  assert.equal(first.url, second.url);
+  assert.equal((await provider.start(uid)).url, first.url);
+  await provider.start(wali);
+  await provider.finish(wali, 46);
+  return { uid, wali };
+}
+
+async function checkNetwork({ db, auth, link, provider }) {
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8876');
+  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9198');
+  const { uid: direct } = await seedParticipant(db, auth, provider, 'male', 'female');
+  const { uid: invited, wali } = await seedParticipant(db, auth, provider, 'female', 'male');
+  const campaign = db.doc('REGISTRATION_CAMPAIGNS/' + link.campaignId);
+  const before = (await campaign.get()).get('signups');
+  await recordReferral.run({ auth: caller(invited), data: { code: link.code, consent: true } });
+  assert.equal((await campaign.get()).get('signups'), before + 1);
+
+  const probe = (state) => execFileSync('python3', [join(__dirname, 'network.py'), state, direct, invited], {
+    stdio: 'inherit', env: { ...process.env, JM_IDENTITY_ENVIRONMENT: 'sandbox', PYTHONPATH: process.cwd() },
+  });
+  probe('registered');
+  for (const uid of [direct, invited]) {
+    await setNetworkParticipation.run({
+      auth: caller(uid), data: { enabled: true, consentVersion: 'unified-network-v1' },
+    });
+  }
+  await provider.finish(direct, 28);
+  const queue = db.doc('MATCHING_REFRESH_QUEUE/' + invited);
+  const previous = (await queue.get()).get('requestId');
+  const unverified = await provider.sessionOf(invited);
+  unverified.status = 'verified';
+  await provider.deliver(unverified);
+  const projection = db.doc('IDENTITY_STATUS/' + invited);
+  assert.equal((await projection.get()).get('status'), 'incomplete');
+  await provider.start(invited);
+  const mismatched = await provider.sessionOf(invited);
+  mismatched.client_reference_id = direct;
+  await assert.rejects(provider.deliver(mismatched), /Invalid verification session/);
+  assert.equal((await projection.get()).get('status'), 'requires_input');
+  mismatched.client_reference_id = invited;
+  const minor = await provider.finish(invited, 17);
+  probe('underage');
+  await provider.start(invited);
+  const adult = await provider.finish(invited, 28);
+  assert.notEqual(minor.id, adult.id);
+  const proof = db.doc('ID_VERIFICATIONS/' + invited);
+  const verified = (await proof.get()).data();
+  assert.deepEqual(Object.keys(verified.ageProof).sort(), ['checkedAt', 'sessionId', 'years']);
+  assert.equal(verified.ageProof.years, 28);
+  assert.equal(verified.verificationMetadata.attempts, 3);
+  assert.equal((await db.doc('ID_SESSION_OWNERS/' + minor.id).get()).exists, false);
+  assert.equal(verified.ageProof.sessionId, adult.id);
+  assert.equal((await db.doc('USER_INFO/' + invited).get()).get('age'), 26);
+  const enrolled = (await queue.get()).get('requestId');
+  assert.notEqual(enrolled, previous);
+  await provider.deliver(minor, 'redacted');
+  await provider.deliver(adult, 'processing');
+  assert.equal((await queue.get()).get('requestId'), enrolled);
+  assert.deepEqual((await proof.get()).data(), verified);
+  probe('enrolled');
+
+  const guardian = await provider.sessionOf(wali);
+  await provider.deliver(guardian, 'redacted');
+  assert.notEqual((await queue.get()).get('requestId'), enrolled);
+  probe('revoked');
+  await provider.start(wali);
+  await provider.finish(wali, 46);
+  probe('enrolled');
+  await setNetworkParticipation.run({ auth: caller(invited), data: { enabled: false } });
+  probe('withdrawn');
+}
+
+module.exports = { checkNetwork };

@@ -1,14 +1,14 @@
 // eslint-disable-next-line import/no-extraneous-dependencies
 import "@livekit/components-styles";
-import {firstValueFrom} from "rxjs";
-import {useFunctions} from "reactfire";
-import {httpsCallable} from "rxfire/functions";
+import type { Language } from 'src/sections/auth/firebase/registration/copy';
+import type { InterviewSession } from '../interview/api';
+import { startInterview } from '../interview/api';
 import {createGlobalStyle} from 'styled-components';
 // eslint-disable-next-line import/no-extraneous-dependencies
-import {useState, useEffect, useCallback} from 'react';
+import {useState, useEffect, useCallback, useRef} from 'react';
 // eslint-disable-next-line import/no-extraneous-dependencies
-import {LiveKitRoom, BarVisualizer, useVoiceAssistant, useConnectionState} from "@livekit/components-react";
-import { ConnectionState, Room } from "livekit-client";
+import {LiveKitRoom, BarVisualizer, useVoiceAssistant} from "@livekit/components-react";
+import { Room } from "livekit-client";
 
 import Box from '@mui/material/Box';
 import {useTheme} from "@mui/material/styles";
@@ -20,58 +20,30 @@ import {ChatVideo} from "../chat-video";
 import {MatchMaking} from "../match-making";
 import {UserProfile} from "../user-profile";
 import {WaliCreateView} from "../wali-create-view";
-import {AgentProvider} from "../../../hooks/use-agent";
 import {LivekitRoomContent} from "../livekit-room-content";
-import {VerificationIdentity} from "../verification-identity";
 import {AnimateLogo1, AnimateLogo2} from "../../../components/animate";
 import { MatchSummaryWidget } from '../match-summary-widget';
-import { EcommerceWidgetSummary } from "src/sections/overview/e-commerce/ecommerce-widget-summary";
 import { UserStatistics } from '../user-statistics';
 import { UserSettings } from '../user-settings';
 
 // ----------------------------------------------------------------------
 
-export interface LikekitTokenResponse {
-  accessToken: string,
-  url: string
-}
+export type LikekitTokenResponse = Pick<InterviewSession, "accessToken" | "url">;
 
 export function AssistantView() {
+  const [session, setSession] = useState<InterviewSession | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const busy = useRef(false);
 
-  const functions = useFunctions();
-
-  const [openVerificationModal, setOpenVerificationModal] = useState(false);
   const [openMatchMakingModal, setOpenMatchMakingModal] = useState(false);
   const [openMyProfileModal, setOpenMyProfileModal] = useState(false);
   const [openChatVideoModal, setOpenChatVideoModal] = useState(false);
-  const [openCreateProfile, setOpenCreateProfile] = useState(false);
-  const [openUpdateProfile, setOpenUpdateProfile] = useState(false);
+  const [questionId, setQuestionId] = useState<string>();
   const [openWaliCreateView, setOpenWaliCreateView] = useState(false);
   const [openUserStatistics, setOpenUserStatistics] = useState(false);
   const [openUserSettings, setOpenUserSettings] = useState(false);
-  const [isUserIdentityVerified, setIsUserIdentityVerified] = useState(false);
-  const [livekitToken, setLivekitToken] = useState<string>('');
-  const [livekitUrl, setLivekitUrl] = useState<string>('');
-  const [isConnected, setIsConnected] = useState(false);
   const [room] = useState(() => new Room());
-
-  const getLikekitToken = useCallback(async () => {
-    const remoteLivekitToken = httpsCallable(functions, 'livekitToken');
-    const {
-      accessToken,
-      url
-    } = await firstValueFrom(remoteLivekitToken({})) as LikekitTokenResponse;
-    setLivekitToken(accessToken)
-    setLivekitUrl(url)
-  }, [functions])
-
-  const handleOpenVerification = useCallback(() => {
-    setOpenVerificationModal(true)
-  }, [])
-
-  const handleCloseVerification = useCallback(() => {
-    setOpenVerificationModal(false)
-  }, [])
 
   const handleOpenMatchMaking = useCallback(() => {
     setOpenMatchMakingModal(true)
@@ -89,7 +61,8 @@ export function AssistantView() {
     setOpenChatVideoModal(false)
   }, [])
 
-  const handleOpenMyProfile = useCallback(() => {
+  const handleOpenMyProfile = useCallback((id?: string) => {
+    setQuestionId(id);
     setOpenMyProfileModal(true)
   }, [])
 
@@ -99,22 +72,6 @@ export function AssistantView() {
 
   const handleCloseMyProfile = useCallback(() => {
     setOpenMyProfileModal(false)
-  }, [])
-
-  const handleOpenCreateProfile = useCallback(() => {
-    setOpenCreateProfile(true)
-  }, [])
-
-  const handleCloseCreateProfile = useCallback(() => {
-    setOpenCreateProfile(false)
-  }, [])
-
-  const handleOpenUpdateProfile = useCallback(() => {
-    setOpenUpdateProfile(true)
-  }, [])
-
-  const handleCloseUpdateProfile = useCallback(() => {
-    setOpenUpdateProfile(false)
   }, [])
 
   const handleCloseWaliCreateView = useCallback(() => {
@@ -137,23 +94,25 @@ export function AssistantView() {
     setOpenUserSettings(false)
   }, [])
 
-  const handleConnect = useCallback(() => {
-    setIsConnected(true);
-  }, []);
+  const handleConnect = useCallback(async (language: Language) => {
+    if (busy.current || session) return;
+    busy.current = true;
+    setStarting(true);
+    setFailed(false);
+    try {
+      setSession(await startInterview(language));
+    } catch {
+      setFailed(true);
+    } finally {
+      busy.current = false;
+      setStarting(false);
+    }
+  }, [session]);
 
   useEffect(() => {
-    getLikekitToken();
-  }, [getLikekitToken])
-
-  useEffect(() => {
-    const handleDisconnected = () => {
-      setIsConnected(false);
-    };
-
+    const handleDisconnected = () => setSession(null);
     room.on('disconnected', handleDisconnected);
-    return () => {
-      room.off('disconnected', handleDisconnected);
-    };
+    return () => { room.off('disconnected', handleDisconnected); };
   }, [room]);
 
   return (
@@ -164,72 +123,68 @@ export function AssistantView() {
     >
       <LiveKitRoom
         room={room}
-        serverUrl={livekitUrl}
-        token={livekitToken}
-        connect={isConnected}
+        serverUrl={session?.url}
+        token={session?.accessToken}
+        connect={Boolean(session)}
+        onError={() => { setFailed(true); setSession(null); }}
         audio
         style={{display: "contents"}}
       >
-        <AgentProvider>
-          <Box sx={{
-            m: 3, 
-            display: 'flex', 
-            flexDirection: 'column', 
-            justifyContent: 'center', 
-            alignItems: 'center',
-            gap: 3
-          }}>
-            <SimpleVoiceAssistant/>
-          </Box>
+        <Box sx={{
+          m: 3,
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          alignItems: 'center',
+          gap: 3
+        }}>
+          <SimpleVoiceAssistant/>
+        </Box>
 
-          <Layout
-            sx={{
-              minHeight: 0,
-              flex: '1 1 0',
-              borderTopLeftRadius: 32,
-              borderTopRightRadius: 32,
-              position: 'relative',
-              bgcolor: 'background.paper',
-              boxShadow: (theme) => theme.customShadows.card,
-            }}
-            slots={{
-              main: (
-                <>
-                  <LivekitRoomContent 
-                    onOpenVerification={handleOpenVerification}
-                    onOpenMatchMaking={handleOpenMatchMaking}
-                    onOpenMyProfile={handleOpenMyProfile}
-                    onOpenChatVideo={handleOpenChatVideo}
-                    onOpenCreateProfile={handleOpenCreateProfile}
-                    onOpenUpdateProfile={handleOpenUpdateProfile}
-                    onOpenWaliCreateView={handleOpenWaliCreateView}
-                    onOpenUserStatistics={handleOpenUserStatistics}
-                    onOpenUserSettings={handleOpenUserSettings}
-                    onConnect={handleConnect}
-                  />
-                  <Box sx={{ 
-                    px: 3, 
-                    mt: 4, 
-                    mb: 3,
-                    visibility: openMyProfileModal ? 'hidden' : 'visible',
-                    opacity: openMyProfileModal ? 0 : 1,
-                    transition: 'opacity 0.2s ease-out'
-                  }}>
-                    <MatchSummaryWidget/>
-                  </Box>
-                </>
-              ),
-            }}
-          />
-        </AgentProvider>
+        <Layout
+          sx={{
+            minHeight: 0,
+            flex: '1 1 0',
+            borderTopLeftRadius: 32,
+            borderTopRightRadius: 32,
+            position: 'relative',
+            bgcolor: 'background.paper',
+            boxShadow: (theme) => theme.customShadows.card,
+          }}
+          slots={{
+            main: (
+              <>
+                <LivekitRoomContent
+                  session={session}
+                  starting={starting}
+                  failed={failed}
+                  onOpenMatchMaking={handleOpenMatchMaking}
+                  onOpenMyProfile={handleOpenMyProfile}
+                  onOpenChatVideo={handleOpenChatVideo}
+                  onOpenWaliCreateView={handleOpenWaliCreateView}
+                  onOpenUserStatistics={handleOpenUserStatistics}
+                  onOpenUserSettings={handleOpenUserSettings}
+                  onConnect={handleConnect}
+                />
+                <Box sx={{
+                  px: 3,
+                  mt: 4,
+                  mb: 3,
+                  visibility: openMyProfileModal ? 'hidden' : 'visible',
+                  opacity: openMyProfileModal ? 0 : 1,
+                  transition: 'opacity 0.2s ease-out'
+                }}>
+                  <MatchSummaryWidget/>
+                </Box>
+              </>
+            ),
+          }}
+        />
       </LiveKitRoom>
       <Box sx={{ width: '50%', maxWidth: { sm: 600 }, mx: 'auto'}}>
-        <ChatVideo isOpen={openChatVideoModal} onClose={handleCloseChatVideo}/>
-        <VerificationIdentity isOpen={openVerificationModal} onClose={handleCloseVerification}/>
+        {openChatVideoModal && <ChatVideo isOpen onClose={handleCloseChatVideo} />}
         <MatchMaking isOpen={openMatchMakingModal} onClose={handleCloseMatchMaking}/>
-        <UserProfile isOpen={openMyProfileModal} onClose={handleCloseMyProfile}/>
-        <UserProfile isOpen={openCreateProfile} onClose={handleCloseCreateProfile}/>
-        <UserProfile isOpen={openUpdateProfile} onClose={handleCloseUpdateProfile}/>
+        <UserProfile questionId={questionId} isOpen={openMyProfileModal} onClose={handleCloseMyProfile}/>
         <WaliCreateView isOpen={openWaliCreateView} onClose={handleCloseWaliCreateView}/>
         <UserStatistics isOpen={openUserStatistics} onClose={handleCloseUserStatistics}/>
         <UserSettings isOpen={openUserSettings} onClose={handleCloseUserSettings}/>
@@ -253,7 +208,7 @@ function SimpleVoiceAssistant() {
   return (
     <>
       <GlobalStyles />
-      {["disconnected", "connecting", "initializing"].includes(state) && 
+      {["disconnected", "connecting", "initializing"].includes(state) &&
         <AnimateLogo2 animate={false} size={70}/>}
       {["listening", "thinking", "speaking"].includes(state) && <AnimateLogo1 animate size={70}/>}
       <BarVisualizer state={state} barCount={7} trackRef={audioTrack!} style={{height: "100px"}}/>

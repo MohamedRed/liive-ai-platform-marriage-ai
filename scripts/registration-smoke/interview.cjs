@@ -1,0 +1,142 @@
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const { join } = require('node:path');
+const { TokenVerifier } = require('../../functions-nodejs/node_modules/livekit-server-sdk');
+const { startVoiceInterview, updateUserAnswers } = require('../../functions-nodejs/lib/domains/marriage');
+
+async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
+  const auth = { uid, token: { email_verified: true } };
+  for (const data of [{}, { language: 'other' }, { language: 'en', uid }, { language: 'en', room: 'other' }]) {
+    await assert.rejects(startVoiceInterview.run({ auth, data }));
+  }
+  const start = async () => {
+    const response = page.waitForResponse(res => res.url().endsWith('/marriageFunctions-startVoiceInterview'));
+    await page.getByText('Start test interview').click();
+    const { result } = await (await response).json();
+    const verifier = new TokenVerifier(process.env.LIVEKIT_API_KEY, process.env.LIVEKIT_API_SECRET);
+    const claims = await verifier.verify(result.accessToken);
+    assert.equal(claims.sub, uid);
+    assert.equal(claims.video.room, result.room);
+    assert.deepEqual(claims.video.canPublishSources, ['microphone']);
+    assert.equal(claims.roomConfig.maxParticipants, 2);
+    assert.deepEqual(claims.roomConfig.agents, [{
+      agentName: 'just-married-interview', metadata: JSON.stringify({ uid, room: result.room, language: 'en' }),
+    }]);
+    assert.ok(!JSON.stringify(claims).includes(result.sessionId));
+    await page.waitForFunction(() => window.interviewReady());
+    assert.deepEqual(calls.splice(0), ['marriageFunctions-startVoiceInterview']);
+  };
+  await start();
+  const fixture = JSON.parse(execFileSync('python3', [join(__dirname, 'voice_proposal.py')]));
+  const session = db.doc('VOICE_INTERVIEWS/' + uid);
+  const sessionId = (await session.get()).get('sessionId');
+  const profile = db.doc('QAS/' + uid);
+  const queue = db.doc('MATCHING_REFRESH_QUEUE/' + uid);
+  const logs = db.collection('QA_EDIT_LOGS').where('userId', '==', uid);
+  const events = db.collection('MATCHING_EVENT_OUTBOX').where('userId', '==', uid);
+  const original = (await queue.get()).get('requestId');
+  const invoke = (draft, caller) => page.evaluate(([d, c]) =>
+    window.invoke('review_interview_answer', d, c), [draft, caller]);
+  const show = async draft => {
+    await page.evaluate(d => { window.outcome = window.invoke('review_interview_answer', d); }, draft);
+    await page.getByRole('dialog').waitFor();
+  };
+  const result = () => page.evaluate(() => window.outcome);
+  const unchanged = async () => {
+    assert.deepEqual((await profile.get()).get('questions'), {});
+    assert.equal((await logs.get()).size, 0);
+    assert.equal((await events.get()).size, 0);
+    assert.equal((await queue.get()).get('requestId'), original);
+    assert.deepEqual(calls, []);
+  };
+  const save = data => updateUserAnswers.run({ auth, data });
+  const payload = { ...fixture, sessionId, source: 'voice', expectedRevision: null, confirmed: true };
+  for (const change of [{ confirmed: false }, { confirmed: undefined }, { sessionId: randomUUID() },
+    { uid: randomUUID() }, { questionId: 'bad.path' }, { question: 'A different question?' }]) {
+    await assert.rejects(save({ ...payload, ...change }));
+  }
+  assert.equal((await fetch(endpoint + session.path, { headers })).status, 403);
+  assert.equal((await fetch(endpoint + profile.path, {
+    method: 'PATCH', headers, body: JSON.stringify({ fields: { questions: { mapValue: { fields: {} } } } }),
+  })).status, 403);
+  assert.equal(await invoke(fixture, 'stranger'), 'unavailable');
+  assert.equal(await invoke({ ...fixture, confirmed: true }), 'unavailable');
+  await show({ ...fixture, requestId: randomUUID() });
+  assert.equal(await invoke(fixture), 'unavailable');
+  await page.getByRole('textbox').fill('Yes');
+  await page.keyboard.press('Enter');
+  await unchanged();
+  await page.getByRole('button', { name: 'Discard' }).click();
+  assert.equal(await result(), 'discarded');
+  await show({ ...fixture, requestId: randomUUID() });
+  await page.keyboard.press('Escape');
+  assert.equal(await result(), 'discarded');
+  await show({ ...fixture, requestId: randomUUID() });
+  await page.evaluate(() => {
+    const now = Date.now;
+    try {
+      Date.now = () => now() + 121000;
+      document.querySelector('dialog footer button').click();
+    } finally {
+      Date.now = now;
+    }
+  });
+  assert.equal(await result(), 'expired');
+  await unchanged();
+  await show({ ...fixture, requestId: randomUUID() });
+  await page.evaluate(() => window.endInterview());
+  assert.equal(await result(), 'discarded');
+  await unchanged();
+  await start();
+  await assert.rejects(save(payload));
+  payload.sessionId = (await session.get()).get('sessionId');
+  await show(fixture);
+  const text = page.getByRole('textbox');
+  for (const [width, lang] of [[1440, 'en'], [390, 'sv'], [360, 'ar'], [320, 'fr']]) {
+    await page.setViewportSize({ width, height: 850 });
+    await page.locator('dialog select').selectOption(lang);
+    assert.ok(await page.locator('dialog').evaluate(el => el.scrollWidth <= el.clientWidth));
+    if (process.env.CAPTURE_DIR) await page.screenshot({ path: process.env.CAPTURE_DIR + '/review-' + lang + '.png' });
+  }
+  await page.locator('dialog select').selectOption('en');
+  await text.fill('   ');
+  assert.ok(await page.getByText('Confirm and save').isDisabled());
+  const answer = 'I would like to spend Sundays with family.';
+  await text.fill(answer);
+  await unchanged();
+  await page.getByText('Confirm and save').click();
+  assert.equal(await result(), 'saved');
+  assert.deepEqual(calls.splice(0), ['marriageFunctions-updateUserAnswers']);
+  assert.equal(await invoke(fixture), 'unavailable');
+  const stored = (await profile.get()).get('questions')[fixture.questionId];
+  assert.equal(stored.answer, answer);
+  assert.equal(stored.revision, fixture.requestId);
+  assert.equal(stored.layer, 3);
+  assert.ok(stored.confirmedAt);
+  assert.notEqual((await queue.get()).get('requestId'), original);
+  const history = await page.evaluate(() => window.invoke('interview_profile', {}));
+  assert.equal(JSON.parse(history)[0].answer, answer);
+  assert.equal(await page.evaluate(() => window.invoke('interview_profile', {}, 'stranger')), 'unavailable');
+  const retry = { ...payload, answer };
+  const repeated = await save(retry);
+  assert.equal(repeated.revision, fixture.requestId);
+  await assert.rejects(save(payload));
+  await assert.rejects(save({ ...payload, requestId: randomUUID() }));
+  assert.equal((await logs.get()).size, 1);
+  assert.equal((await events.get()).size, 1);
+  for (const entry of [(await logs.get()).docs[0], (await events.get()).docs[0], await session.get()]) {
+    for (const value of [fixture.answer, answer]) assert.equal(JSON.stringify(entry.data()).includes(value), false);
+  }
+  const update = { source: 'profile', requestId: randomUUID(), questionId: fixture.questionId,
+    answer: 'Weekends with family.', expectedRevision: stored.revision, confirmed: true };
+  await save(update);
+  await assert.rejects(save({ ...retry, requestId: randomUUID(), expectedRevision: stored.revision }));
+  assert.equal((await profile.get()).get('questions')[fixture.questionId].answer, update.answer);
+  await session.update({ expiresAt: new Date(0) });
+  await assert.rejects(save({ ...retry, requestId: randomUUID(), expectedRevision: update.requestId }));
+  assert.equal((await logs.get()).size, 2);
+  console.log('Voice draft, dismissal, disconnect, explicit edited confirmation, retry and stale edits passed.');
+}
+
+module.exports = { checkInterview };

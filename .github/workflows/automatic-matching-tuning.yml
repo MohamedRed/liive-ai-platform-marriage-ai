@@ -1,0 +1,58 @@
+name: Automatic matching tuning
+
+on:
+  schedule:
+    - cron: "31 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: automatic-matching-tuning
+  cancel-in-progress: false
+
+jobs:
+  tune:
+    # One-time environment configuration required. Never infer credentials or
+    # use the committed synthetic smoke fixture to promote a policy.
+    if: ${{ vars.MATCHING_TUNER_DATASET_URI != '' && vars.MATCHING_TUNER_PROJECT != '' && vars.MATCHING_TUNER_WIF_PROVIDER != '' && vars.MATCHING_TUNER_SERVICE_ACCOUNT != '' && vars.MATCHING_TUNER_PDF_BUCKET != '' && vars.MATCHING_TUNER_MAX_MODEL_CALLS != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: dataflow/pipelines/streaming/requirements.txt
+      - run: python -m pip install -r dataflow/pipelines/streaming/requirements.txt
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.MATCHING_TUNER_WIF_PROVIDER }}
+          service_account: ${{ vars.MATCHING_TUNER_SERVICE_ACCOUNT }}
+      - name: Evaluate fresh reviewed benchmark and publish validated policy
+        env:
+          TUNER_PROJECT: ${{ vars.MATCHING_TUNER_PROJECT }}
+          TUNER_DATASET: ${{ vars.MATCHING_TUNER_DATASET_URI }}
+          TUNER_PDF_BUCKET: ${{ vars.MATCHING_TUNER_PDF_BUCKET }}
+          TUNER_PDF_PATH: ${{ vars.MATCHING_TUNER_PDF_PATH || 'agent-instructions-1.0.pdf' }}
+          TUNER_MODEL: ${{ vars.MATCHING_TUNER_RERANK_MODEL || 'gpt-6-luna' }}
+          TUNER_EFFORT: ${{ vars.MATCHING_TUNER_RERANK_EFFORT || 'none' }}
+          TUNER_TEMPERATURE: ${{ vars.MATCHING_TUNER_RERANK_TEMPERATURE || '0.3' }}
+          TUNER_TOKENS: ${{ vars.MATCHING_TUNER_RERANK_MAX_TOKENS || '4096' }}
+          TUNER_TOP_K: ${{ vars.MATCHING_TUNER_TOP_K || '20' }}
+          TUNER_SHORTLIST: ${{ vars.MATCHING_TUNER_SHORTLIST || '10' }}
+          TUNER_PREFERENCE: ${{ vars.MATCHING_TUNER_PREFERENCE_WEIGHT || '1.0' }}
+          TUNER_ATTRIBUTE: ${{ vars.MATCHING_TUNER_ATTRIBUTE_WEIGHT || '0.4' }}
+          TUNER_BUDGET: ${{ vars.MATCHING_TUNER_MAX_MODEL_CALLS }}
+        run: |
+          python -m dataflow.pipelines.streaming.scripts.tune_matching_policy \
+            --project "$TUNER_PROJECT" --dataset-uri "$TUNER_DATASET" \
+            --pdf-bucket "$TUNER_PDF_BUCKET" --pdf-instructions-path "$TUNER_PDF_PATH" \
+            --adaptive-rerank-model "$TUNER_MODEL" --adaptive-rerank-effort "$TUNER_EFFORT" \
+            --adaptive-rerank-temperature "$TUNER_TEMPERATURE" --adaptive-rerank-max-tokens "$TUNER_TOKENS" \
+            --top-k "$TUNER_TOP_K" \
+            --rerank-top-n "$TUNER_SHORTLIST" --weight-preference-fulfillment "$TUNER_PREFERENCE" \
+            --weight-attribute-similarity "$TUNER_ATTRIBUTE" --max-model-calls "$TUNER_BUDGET"
