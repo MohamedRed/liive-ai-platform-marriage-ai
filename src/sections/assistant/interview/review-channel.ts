@@ -2,7 +2,7 @@ import type { InterviewSession, Proposal } from './api';
 
 import { AUTH } from 'src/lib/firebase';
 
-import { confirmAnswer, readVoiceContext } from './api';
+import { checkInterviewIdentity, confirmAnswer, readVoiceContext } from './api';
 
 type Request = { callerIdentity: string; payload: string };
 export type InterviewRoom = {
@@ -40,6 +40,16 @@ export function registerInterview(
   const allowed = (caller: string) => Boolean(active && owner && owner === AUTH.currentUser &&
     room.name === session.room && owner.uid === room.localParticipant.identity &&
     agent.isAgent && agent.identity && agent.identity === caller);
+
+  room.registerRpcMethod('verify_identity', async ({ callerIdentity, payload }) => {
+    if (payload !== '{}' || !allowed(callerIdentity)) return 'false';
+    try {
+      const verified = await checkInterviewIdentity(session.sessionId);
+      return String(verified && allowed(callerIdentity));
+    } catch {
+      return 'false';
+    }
+  });
 
   room.registerRpcMethod('interview_profile', async ({ callerIdentity }) => {
     if (!owner || !allowed(callerIdentity)) return 'unavailable';
@@ -115,5 +125,6 @@ export function registerInterview(
     cancel?.();
     room.unregisterRpcMethod('review_interview_answer');
     room.unregisterRpcMethod('interview_profile');
+    room.unregisterRpcMethod('verify_identity');
   };
 }

@@ -3,7 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { join } = require('node:path');
 const { TokenVerifier } = require('../../functions-nodejs/node_modules/livekit-server-sdk');
-const { startVoiceInterview, updateUserAnswers, getReviewableAnswers } = require('../../functions-nodejs/lib/domains/marriage');
+const { checkInterviewIdentity, startVoiceInterview, updateUserAnswers, getReviewableAnswers } = require('../../functions-nodejs/lib/domains/marriage');
 
 async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   const auth = { uid, token: { email_verified: true } };
@@ -25,12 +25,27 @@ async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
     }]);
     assert.ok(!JSON.stringify(claims).includes(result.sessionId));
     await page.waitForFunction(() => window.interviewReady());
+    assert.equal(await page.evaluate(([id, room]) => window.verifyInRoom(id, room), [randomUUID(), result.room]), 'false');
+    assert.equal(await page.evaluate(id => window.verifyInRoom(id, 'different'), uid), 'false');
     assert.deepEqual(calls.splice(0), ['marriageFunctions-startVoiceInterview']);
   };
   await start();
   const fixture = JSON.parse(execFileSync('python3', [join(__dirname, 'voice_proposal.py')]));
   const session = db.doc('VOICE_INTERVIEWS/' + uid);
   const sessionId = (await session.get()).get('sessionId');
+  const identityMethod = 'marriageFunctions-checkInterviewIdentity';
+  const check = (data = {}, caller = auth) => checkInterviewIdentity.run({ auth: caller, data });
+  const verify = () => page.evaluate(() => window.invoke('verify_identity', {}));
+  assert.equal(await page.evaluate(() => window.invoke('verify_identity', {}, 'stranger')), 'false');
+  assert.equal(await page.evaluate(() => window.invoke('verify_identity', { uid: 'other' })), 'false');
+  assert.equal(await verify(), 'true');
+  assert.deepEqual(calls.splice(0), [identityMethod]);
+  assert.deepEqual(await check({ sessionId }), { verified: true });
+  await assert.rejects(check({ sessionId, uid }), { code: 'invalid-argument' });
+  await assert.rejects(check({}), { code: 'invalid-argument' });
+  await assert.rejects(check({ sessionId }, { uid, token: {} }), { code: 'permission-denied' });
+  await assert.rejects(check({ sessionId }, { uid, token: { firebase: { sign_in_provider: 'anonymous' } } }),
+    { code: 'unauthenticated' });
   const profile = db.doc('QAS/' + uid);
   const queue = db.doc('MATCHING_REFRESH_QUEUE/' + uid);
   const logs = db.collection('QA_EDIT_LOGS').where('userId', '==', uid);
@@ -96,8 +111,11 @@ async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   await show({ ...fixture, requestId: randomUUID() });
   await page.evaluate(() => window.endInterview());
   assert.equal(await result(), 'discarded');
+  assert.equal(await page.evaluate(() => window.voiceMethods()), 0);
+  assert.equal(await page.evaluate(() => window.verifyAfterClose()), 'false');
   await unchanged();
   await start();
+  await assert.rejects(check({ sessionId }), { code: 'failed-precondition' });
   await assert.rejects(save(payload));
   payload.sessionId = (await session.get()).get('sessionId');
   await show(fixture);
@@ -178,6 +196,8 @@ async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   await assert.rejects(save({ ...retry, requestId: randomUUID(), expectedRevision: stored.revision }));
   assert.equal((await profile.get()).get('questions')[fixture.questionId].answer, update.answer);
   await session.update({ expiresAt: new Date(0) });
+  assert.equal(await verify(), 'false');
+  assert.deepEqual(calls.splice(0), [identityMethod]);
   await assert.rejects(voiceRead(), { code: 'failed-precondition' });
   assert.equal(await page.evaluate(() => window.invoke('interview_profile', {})), 'unavailable');
   assert.equal(await invoke({ ...fixture, requestId: randomUUID() }), 'unavailable');

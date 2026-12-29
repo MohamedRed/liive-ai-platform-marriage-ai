@@ -34,6 +34,11 @@ class VoiceRoom(
                 access = VoiceAccess(account.uid, ticket.room)
                 val channel = LiveKit.create(context.applicationContext)
                 room = channel
+                channel.registerRpcMethod("verify_identity") { call ->
+                    withContext(Dispatchers.Main.immediate) {
+                        if (call.payload != "{}") "false" else verify(call.callerIdentity.value, ticket.sessionId)
+                    }
+                }
                 channel.registerRpcMethod("interview_profile") { call ->
                     withContext(Dispatchers.Main.immediate) {
                         history(call.callerIdentity.value, ticket.sessionId)
@@ -87,6 +92,18 @@ class VoiceRoom(
 
     fun canSubmit() = live && pending?.isActive == true && allowed()
 
+    private suspend fun verify(caller: String, session: String): String {
+        if (!live || !allowed(caller)) return "false"
+        return try {
+            val verified = client.checkInterviewIdentity(account.token, session)
+            (verified && allowed(caller)).toString()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            "false"
+        }
+    }
+
     private suspend fun history(caller: String, session: String): String {
         if (!allowed(caller)) return "unavailable"
         return try {
@@ -137,6 +154,7 @@ class VoiceRoom(
         finish("discarded")
         job?.cancel()
         room?.let {
+            it.unregisterRpcMethod("verify_identity")
             it.unregisterRpcMethod("interview_profile")
             it.unregisterRpcMethod("review_interview_answer")
             it.disconnect()

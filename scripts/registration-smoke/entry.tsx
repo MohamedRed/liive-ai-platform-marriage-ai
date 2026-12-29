@@ -1,7 +1,6 @@
 import '../../src/auth/context/firebase/referral-entry';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { InterviewHarness } from './interview';
-import { registerVoiceIdentity } from '../../src/sections/onboarding/voice-identity';
 import { OnboardingGuard } from '../../src/auth/guard/onboarding-guard';
 import { OnboardingView } from '../../src/sections/onboarding/view/onboarding-view';
 import { StrictMode, useContext } from 'react';
@@ -36,19 +35,6 @@ Object.assign(window, {
     } catch {
       return 'denied';
     }
-  },
-  async checkVoiceIdentity(callerIdentity: string, uid: string) {
-    const methods = new Map<string, (data: { callerIdentity: string }) => Promise<string>>();
-    const close = registerVoiceIdentity({
-      localParticipant: { identity: uid },
-      registerRpcMethod: (key, handler) => methods.set(key, handler),
-      unregisterRpcMethod: (key) => methods.delete(key),
-    }, { identity: 'synthetic-agent', isAgent: true });
-    const handler = methods.get('verify_identity')!;
-    const result = await handler({ callerIdentity });
-    close();
-    if (methods.size || await handler({ callerIdentity }) !== 'false') throw Error('Stale voice handler');
-    return result;
   },
 });
 

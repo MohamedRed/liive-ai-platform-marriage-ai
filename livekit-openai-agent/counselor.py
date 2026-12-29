@@ -42,7 +42,8 @@ class Counselor(Agent):
     @function_tool
     async def verify_identity(self) -> str:
         """Check current participant identity status for conversation only."""
-        return await self.interview.request("verify_identity", {})
+        reply = await self.interview.request("verify_identity", {})
+        return "true" if reply == "true" else "false"
 
     @function_tool
     async def show_profile_modal(self) -> str:

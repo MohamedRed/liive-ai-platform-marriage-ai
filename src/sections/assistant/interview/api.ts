@@ -27,6 +27,14 @@ export async function startInterview(language: Language) {
   return data;
 }
 
+export async function checkInterviewIdentity(sessionId: string) {
+  const check = httpsCallable<{ sessionId: string }, { verified: boolean }>(
+    getFunctions(firebaseApp), 'marriageFunctions-checkInterviewIdentity'
+  );
+  const { data } = await check({ sessionId });
+  return data.verified === true;
+}
+
 export async function readVoiceContext(uid: string, sessionId: string): Promise<VoiceContext> {
   const owner = AUTH.currentUser;
   if (!owner || owner.uid !== uid || !sessionId) throw Error('Account changed');

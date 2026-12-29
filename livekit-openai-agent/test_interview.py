@@ -89,6 +89,19 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProposalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_identity_only_reports_a_positive_boolean_from_the_participant(self):
+        participant = AsyncMock()
+        counselor = Counselor(Interview(participant, "member"), lambda _voice: None, "en")
+        for reply in ("true", "false", "yes", "unavailable", '{"status":"verified"}', "private detail"):
+            participant.perform_rpc.return_value = reply
+            result = await counselor.verify_identity()
+            self.assertEqual(result, "true" if reply == "true" else "false")
+            participant.perform_rpc.assert_called_with(
+                destination_identity="member", method="verify_identity", payload="{}", response_timeout=10
+            )
+        participant.perform_rpc.side_effect = asyncio.TimeoutError()
+        self.assertEqual(await counselor.verify_identity(), "false")
+
     async def test_drafts_are_ephemeral_and_never_report_success_from_speech(self):
         caller = AsyncMock()
         interview = Interview(caller, "member")

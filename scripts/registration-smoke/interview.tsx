@@ -18,7 +18,24 @@ export function InterviewHarness() {
     interviewReady: () => methods.has('review_interview_answer'),
     invoke: (name: string, value: unknown, callerIdentity = agent.identity) =>
       methods.get(name)!({ callerIdentity, payload: JSON.stringify(value) }),
-    endInterview: () => setSession(null),
+    async verifyInRoom(identity: string, roomName: string) {
+      const saved = [room.localParticipant.identity, room.name];
+      room.localParticipant.identity = identity;
+      room.name = roomName;
+      try {
+        return await methods.get('verify_identity')!({ callerIdentity: agent.identity, payload: '{}' });
+      } finally {
+        [room.localParticipant.identity, room.name] = saved;
+      }
+    },
+    endInterview() {
+      const handler = methods.get('verify_identity')!;
+      Object.assign(window, {
+        verifyAfterClose: () => handler({ callerIdentity: agent.identity, payload: '{}' }),
+        voiceMethods: () => methods.size,
+      });
+      setSession(null);
+    },
   });
   async function start() {
     const next = await startInterview('en');

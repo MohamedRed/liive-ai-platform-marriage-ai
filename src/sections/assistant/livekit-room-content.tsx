@@ -10,7 +10,6 @@ import Button from '@mui/material/Button';
 
 import { languages, copy, type Language } from 'src/sections/auth/firebase/registration/copy';
 
-import { registerVoiceIdentity } from '../onboarding/voice-identity';
 import { VoiceReview } from './interview/answer-review';
 import { waliCopy } from './wali/copy';
 import { proposalCopy } from './proposals/copy';
@@ -40,7 +39,6 @@ export function LivekitRoomContent({
   const text = reviewCopy[language];
   const connected = connection === ConnectionState.Connected;
 
-  useEffect(() => registerVoiceIdentity(room, agent), [room, agent]);
   useEffect(() => {
     const actions: Record<string, (payload: string) => void> = {
       create_profile: () => onOpenMyProfile(),

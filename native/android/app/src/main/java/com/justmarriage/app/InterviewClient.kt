@@ -160,6 +160,9 @@ class InterviewClient(private val project: String, private val webKey: String) {
             reply.getString("room"), reply.getString("sessionId"))
     }
 
+    suspend fun checkInterviewIdentity(token: String, sessionId: String): Boolean =
+        call(token, "checkInterviewIdentity", JSONObject().put("sessionId", sessionId)).get("verified") as Boolean
+
     suspend fun history(token: String, sessionId: String): String =
         call(token, "getReviewableAnswers", JSONObject().put("sessionId", sessionId)).getString("profile")
 

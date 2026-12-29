@@ -45,6 +45,10 @@ final class VoiceRoom: NSObject, RoomDelegate {
                     do { try await Task.sleep(nanoseconds: 45_000_000_000) } catch { return }
                     if !live { end() }
                 }
+                try await room.registerRpcMethod("verify_identity") { [weak self] call in
+                    guard call.payload == "{}" else { return "false" }
+                    return await self?.verify(call.callerIdentity.stringValue, session) ?? "false"
+                }
                 try await room.registerRpcMethod("interview_profile") { [weak self] call in
                     await self?.history(call.callerIdentity.stringValue, session) ?? "unavailable"
                 }
@@ -81,6 +85,13 @@ final class VoiceRoom: NSObject, RoomDelegate {
     }
 
     var canSubmit: Bool { live && pending != nil && allowed() }
+
+    private func verify(_ caller: String, _ session: String) async -> String {
+        guard live, allowed(caller),
+              let verified = try? await client.checkInterviewIdentity(token: account.idToken, sessionId: session),
+              verified, !Task.isCancelled, allowed(caller) else { return "false" }
+        return "true"
+    }
 
     private func history(_ caller: String, _ session: String) async -> String {
         guard allowed(caller), let value = try? await client.history(token: account.idToken, sessionId: session),
@@ -129,6 +140,7 @@ final class VoiceRoom: NSObject, RoomDelegate {
         room.remove(delegate: self)
         Task {
             await room.disconnect()
+            await room.unregisterRpcMethod("verify_identity")
             await room.unregisterRpcMethod("interview_profile")
             await room.unregisterRpcMethod("review_interview_answer")
         }

@@ -67,6 +67,24 @@ export async function createInterview(db: Firestore, uid: string, config: {
   return { accessToken, room, sessionId, url: config.url };
 }
 
+export const checkInterviewIdentity = onCall(async ({ auth, data }) => {
+  const uid = requireAuthenticatedUid(auth);
+  if (!verifiedContact(auth?.token)) {
+    throw new HttpsError("permission-denied", "Sign in with a verified account.");
+  }
+  const input = z.object({ sessionId: z.string().uuid() }).strict().safeParse(data);
+  if (!input.success) throw new HttpsError("invalid-argument", "An interview session is required.");
+  const db = getFirestore();
+  return db.runTransaction(async tx => {
+    const proof = await verifiedParticipant(tx, db, uid);
+    await requireInterview(tx, db, uid, proof, input.data.sessionId);
+    const view = await tx.get(db.collection("IDENTITY_STATUS").doc(uid));
+    const until = view.get("validUntil");
+    return { verified: view.get("role") === "userId" && view.get("status") === "verified" &&
+      Number.isSafeInteger(until) && until > Date.now() };
+  }, { readOnly: true });
+});
+
 export const startVoiceInterview = onCall({ secrets: [key, secret, websocket] }, async request => {
   const uid = requireAuthenticatedUid(request.auth);
   if (!verifiedContact(request.auth?.token)) {

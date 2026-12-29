@@ -172,6 +172,13 @@ struct InterviewClient {
         try await call("startVoiceInterview", ["language": language], token: token)
     }
 
+    private struct VoiceIdentity: Decodable { let verified: Bool }
+
+    func checkInterviewIdentity(token: String, sessionId: String) async throws -> Bool {
+        let reply: VoiceIdentity = try await call("checkInterviewIdentity", ["sessionId": sessionId], token: token)
+        return reply.verified
+    }
+
     func history(token: String, sessionId: String) async throws -> String {
         let history: History = try await call("getReviewableAnswers", ["sessionId": sessionId], token: token)
         return history.profile

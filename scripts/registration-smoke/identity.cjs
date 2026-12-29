@@ -15,12 +15,14 @@ async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   assert.deepEqual(await readStatus({}, {}), { status: 'verify_contact' });
   assert.deepEqual(await readStatus(), { status: 'start' });
   const onboarding = new URL('/dashboard/onboarding', url).href;
-  const voiceCheck = (caller, subject = uid) =>
-    page.evaluate(([agent, id]) => window.checkVoiceIdentity(agent, id), [caller, subject]);
+  const { checkInterviewIdentity, startVoiceInterview } = require('../../functions-nodejs/lib/domains/marriage');
+  const probe = sessionId => checkInterviewIdentity.run({
+    auth: { uid, token: { email_verified: true } }, data: { sessionId },
+  });
   await page.goto(onboarding + '?verification_status=verified');
   const button = page.getByRole('button', { name: 'Continue to Stripe' });
   await button.waitFor();
-  assert.equal(await voiceCheck('synthetic-agent'), 'false');
+  await assert.rejects(probe(randomUUID()), { code: 'permission-denied' });
   assert.deepEqual(calls, []);
   assert.equal(await page.getByText('Continue to my account').count(), 0);
   if (desktop) {
@@ -72,23 +74,25 @@ async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   }
   await page.getByText('Continue to my account').click();
   await page.getByText('Protected account').waitFor();
-  assert.equal(await voiceCheck('synthetic-agent'), 'true');
-  assert.equal(await voiceCheck('other-participant'), 'false');
-  assert.equal(await voiceCheck('synthetic-agent', randomUUID()), 'false');
+  await assert.rejects(probe(randomUUID()), { code: 'failed-precondition' });
   assert.equal(new URL(page.url()).pathname, '/dashboard/assistant');
   assert.deepEqual(calls, []);
   await checkInterview(page, fixture, uid, endpoint, headers);
+  const { sessionId } = await startVoiceInterview.run({
+    auth: { uid, token: { email_verified: true } }, data: { language: 'sv' },
+  });
+  assert.deepEqual(await probe(sessionId), { verified: true });
   const validUntil = (await status.get()).get('validUntil');
   assert.ok(validUntil > Date.now());
   await status.update({ validUntil: Date.now() - 1 });
   await page.getByText('Please verify your identity again').waitFor();
-  assert.equal(await voiceCheck('synthetic-agent'), 'false');
+  assert.deepEqual(await probe(sessionId), { verified: false });
   await status.update({ validUntil });
   await page.getByText('Continue to my account').waitFor();
   await provider.deliver(session, 'redacted');
   assert.deepEqual(await readStatus(), { status: 'redacted' });
   await page.getByText('Your verification was removed').waitFor();
-  assert.equal(await voiceCheck('synthetic-agent'), 'false');
+  await assert.rejects(probe(sessionId), { code: 'permission-denied' });
   assert.equal(await page.getByText('Protected account').count(), 0);
   assert.equal((await db.doc('ID_VERIFICATIONS/' + uid).get()).get('ageProof'), undefined);
   await provider.deliver(session, 'verified');
