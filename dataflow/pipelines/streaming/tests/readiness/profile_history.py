@@ -122,10 +122,10 @@ class ProfileHistoryChecks:
 
         self.assertIn("GenerateProfileSummaryDoFn.OUTPUT_ERROR_TAG", summary_source)
         self.assertIn("qas_text_for_prompt = self._prepare_qas_for_prompt(questions_answers)", summary_source)
-        self.assertIn('"error_message": f"GenerateProfileSummaryDoFn Q&A formatting failed: {str(e)}"', summary_source)
+        self.assertIn('"error_message": "GenerateProfileSummaryDoFn Q&A formatting failed"', summary_source)
         self.assertIn('"user_id": user_id', summary_source)
         self.assertIn('"element": element', summary_source)
-        self.assertIn('"traceback": traceback.format_exc()', summary_source)
+        self.assertNotIn('traceback.format_exc()', summary_source)
         self.assertIn("yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG", summary_source)
         self.assertIn("summary_results_tuple.generation_errors | \"DLQ_SummaryGenerationErrors\" >> dlq_sink(\"SummaryGenerationErrors\")", streaming_source)
         self.assertNotIn(
@@ -139,10 +139,10 @@ class ProfileHistoryChecks:
 
         self.assertIn("GenerateProfileSummaryDoFn.OUTPUT_ERROR_TAG", summary_source)
         self.assertIn("qas_version_hash = generate_qas_hash(questions_answers)", summary_source)
-        self.assertIn('"error_message": f"GenerateProfileSummaryDoFn Q&A hash generation failed: {str(e)}"', summary_source)
+        self.assertIn('"error_message": "GenerateProfileSummaryDoFn Q&A hash generation failed"', summary_source)
         self.assertIn('"user_id": user_id', summary_source)
         self.assertIn('"element": element', summary_source)
-        self.assertIn('"traceback": traceback.format_exc()', summary_source)
+        self.assertNotIn('traceback.format_exc()', summary_source)
         self.assertIn("yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG", summary_source)
         self.assertIn("summary_results_tuple.generation_errors | \"DLQ_SummaryGenerationErrors\" >> dlq_sink(\"SummaryGenerationErrors\")", streaming_source)
         self.assertNotIn('return "" # Fallback to empty string if hashing fails', summary_source)

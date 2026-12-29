@@ -99,6 +99,7 @@ jobs:
       - name: Run backend production-readiness tests
         run: |
           python3 -m unittest dataflow.pipelines.streaming.tests.test_backend_production_readiness -v
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_log_privacy -v
           python3 -m unittest dataflow.pipelines.streaming.tests.test_template_delivery -v
 
       - name: Test streaming imports and real Beam data contracts

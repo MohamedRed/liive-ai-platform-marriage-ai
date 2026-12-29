@@ -89,11 +89,11 @@ class CompatibilityRequest:
             return score, questions, None
         except (ValueError, KeyError, json.JSONDecodeError) as e:
             error_message = "RerankMatchesDoFn compatibility LLM response parse failed: " + type(e).__name__
-            self.logger.error(error_message)
+            self.logger.error("Could not parse the compatibility response")
             self.error_counter.inc()
             return 0, [], error_message
         except Exception as e:
              error_message = "RerankMatchesDoFn compatibility LLM call failed: " + type(e).__name__
-             self.logger.error(error_message)
+             self.logger.error("Compatibility request failed")
              self.error_counter.inc()
              return 0, [], error_message

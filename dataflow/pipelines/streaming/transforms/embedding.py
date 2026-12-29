@@ -1,7 +1,6 @@
 # apps/marriage-ai/dataflow/pipelines/streaming/transforms/embedding.py
 import apache_beam as beam
 import logging
-import traceback
 import openai # Keep import here as it's specific to this DoFn
 import time
 
@@ -43,9 +42,9 @@ class GenerateStatementEmbeddingsDoFn(beam.DoFn): # Renamed class
             self.client = openai.OpenAI(api_key=api_key)
             self.setup_error_message = None
             self.logger.info("OpenAI client setup complete for statement embedding.")
-        except Exception as e:
-            self.setup_error_message = f"GenerateStatementEmbeddingsDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+        except Exception:
+            self.setup_error_message = "GenerateStatementEmbeddingsDoFn setup failed"
+            self.logger.error("GenerateStatementEmbeddingsDoFn setup failed")
 
     def _get_embedding(self, text: str, *, model=config.STATEMENT_EMBEDDING_MODEL_NAME) -> List[float]:
         """Get embedding for a single text using the initialized client."""
@@ -65,7 +64,7 @@ class GenerateStatementEmbeddingsDoFn(beam.DoFn): # Renamed class
         """Processes an element containing parsed statements and generates embeddings for each."""
         if not self.client:
             error_message = self.setup_error_message or "GenerateStatementEmbeddingsDoFn setup failed"
-            self.logger.error("%s. Skipping statement embedding generation.", error_message)
+            self.logger.error("Statement embedding unavailable")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                 "error_message": error_message,
@@ -86,7 +85,7 @@ class GenerateStatementEmbeddingsDoFn(beam.DoFn): # Renamed class
         # user_id_from_element = element.get('user_id') # The top-level user_id from the element
 
         if parsed_statements is None:
-            self.logger.error("Missing parsed_statements for statement embedding. Element: %s", element)
+            self.logger.error("Missing parsed statements")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                 "error_message": "Missing parsed_statements for statement embedding",
@@ -95,7 +94,7 @@ class GenerateStatementEmbeddingsDoFn(beam.DoFn): # Renamed class
             return
 
         if not isinstance(parsed_statements, list):
-            self.logger.error("Invalid parsed_statements shape for statement embedding: %s. Element: %s", type(parsed_statements), element)
+            self.logger.error("Invalid parsed statement collection")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                 "error_message": "Invalid parsed_statements shape for statement embedding",
@@ -105,7 +104,7 @@ class GenerateStatementEmbeddingsDoFn(beam.DoFn): # Renamed class
             return
 
         if not parsed_statements:
-            self.logger.warning(f"No parsed_statements found in element for user '{element.get('user_id', 'UNKNOWN')}', original_qid '{element.get('question_id', 'UNKNOWN')}'. Element: {element}")
+            self.logger.warning("No statements to embed")
             self.empty_statements_list_counter.inc()
             return # Don't yield if no statements to process
 
@@ -118,7 +117,7 @@ class GenerateStatementEmbeddingsDoFn(beam.DoFn): # Renamed class
                 facet = statement_data.get('facet') if isinstance(statement_data, dict) else None # This is crucial
 
                 if not all([user_id, original_question_id, original_question_text, statement_text, facet]):
-                    self.logger.warning(f"Skipping statement due to missing fields: {statement_data} from element for user '{element.get('user_id', 'UNKNOWN')}'")
+                    self.logger.warning("Skipped an incomplete statement")
                     self.error_counter.inc() # Count this specific statement as an error
                     yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                         "error_message": "Statement missing required embedding fields",
@@ -129,11 +128,7 @@ class GenerateStatementEmbeddingsDoFn(beam.DoFn): # Renamed class
                     continue
 
                 if facet not in ('attribute', 'preference'):
-                    self.logger.warning(
-                        "Skipping statement due to invalid facet for embedding: %r from element for user %r",
-                        facet,
-                        element.get('user_id', 'UNKNOWN'),
-                    )
+                    self.logger.warning("Skipped a statement with an invalid facet")
                     self.error_counter.inc()
                     yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                         "error_message": "Invalid statement facet for embedding",
@@ -171,17 +166,15 @@ class GenerateStatementEmbeddingsDoFn(beam.DoFn): # Renamed class
                 self.statements_processed_counter.inc()
                 yield (vector_id, embedding_vector, metadata)
 
-            except Exception as e:
+            except Exception:
                 # Catch errors for individual statements to allow other statements in the same element to proceed.
                 self.error_counter.inc()
-                statement_id_for_log = f"user '{element.get('user_id', 'UNKNOWN')}', original_qid '{statement_data.get('original_question_id', 'UNKNOWN') if isinstance(statement_data, dict) else 'UNKNOWN'}', stmt_idx {stmt_index}"
-                self.logger.error(f"Error generating embedding for statement {statement_id_for_log}: {str(e)}\nTraceback: {traceback.format_exc()}", exc_info=True)
+                self.logger.error("Statement embedding failed")
                 yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                    "error_message": f"Error generating embedding for statement {statement_id_for_log}: {str(e)}",
+                    "error_message": "Error generating statement embedding",
                     "element": element,
                     "statement": statement_data,
                     "statement_index": stmt_index,
-                    "traceback": traceback.format_exc(),
                 })
 
 @beam.ptransform_fn

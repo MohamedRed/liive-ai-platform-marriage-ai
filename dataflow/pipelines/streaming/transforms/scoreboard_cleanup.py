@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import traceback
 from typing import Any, Dict, Iterable
 
 import apache_beam as beam
@@ -40,10 +39,10 @@ class DeleteStaleScoreboardEvidenceDoFn(beam.DoFn):
         try:
             self.db = firestore.Client(project=self.project_id)
             self.setup_error_message = None
-            self.logger.info(f"DeleteStaleScoreboardEvidenceDoFn: Firestore client initialized for project {self.project_id}.")
-        except Exception as e:
-            self.setup_error_message = f"DeleteStaleScoreboardEvidenceDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+            self.logger.info("Scoreboard cleanup initialized")
+        except Exception:
+            self.setup_error_message = "DeleteStaleScoreboardEvidenceDoFn setup failed"
+            self.logger.error("DeleteStaleScoreboardEvidenceDoFn setup failed")
 
     @staticmethod
     def _score_from_remaining_evidence_docs(evidence_docs: Iterable[Any]) -> tuple[float, int]:
@@ -108,7 +107,7 @@ class DeleteStaleScoreboardEvidenceDoFn(beam.DoFn):
     def process(self, element: Dict[str, Any]):
         if not self.db:
             error_message = self.setup_error_message or "DeleteStaleScoreboardEvidenceDoFn setup failed"
-            self.logger.error("%s. Skipping.", error_message)
+            self.logger.error("Scoreboard cleanup unavailable")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                 "error_message": error_message,
@@ -154,17 +153,12 @@ class DeleteStaleScoreboardEvidenceDoFn(beam.DoFn):
                 self.candidate_deleted_counter.inc(empty_candidate_deletions)
             yield element
 
-        except Exception as e:
+        except Exception:
             self.error_counter.inc()
-            self.logger.error(
-                f"DeleteStaleScoreboardEvidenceDoFn: Error cleaning stale evidence for element {element}: {e}\n"
-                f"Traceback: {traceback.format_exc()}",
-                exc_info=True,
-            )
+            self.logger.error("Scoreboard cleanup failed")
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                "error_message": f"Stale scoreboard cleanup failed: {str(e)}",
+                "error_message": "Stale scoreboard cleanup failed",
                 "element": element,
-                "traceback": traceback.format_exc(),
             })
 
 

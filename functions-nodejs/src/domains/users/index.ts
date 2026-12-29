@@ -35,8 +35,8 @@ export async function getUserProfile(userID: string): Promise<UserInfo> {
     }
 
     return userDoc.data() as UserInfo;
-  } catch (error) {
-    console.error(`Error retrieving user profile for ${userID}:`, error);
+  } catch {
+    logger.error("Could not retrieve the account profile");
     throw new Error("Failed to retrieve user profile");
   }
 }
@@ -58,8 +58,8 @@ export async function getUserSettings(userID: string): Promise<UserSettings | nu
     }
 
     return settingsDoc.data() as UserSettings;
-  } catch (error) {
-    console.error(`Error retrieving user settings for ${userID}:`, error);
+  } catch {
+    logger.error("Could not retrieve account settings");
     return null;
   }
 }
@@ -101,11 +101,9 @@ export const updateUserSettings = onCall(async (request) => {
         ...settings,
         updatedAt: timestamp
       }, { merge: true });
-
-    logger.info(`User settings updated for ${userID}`);
     return { success: true };
-  } catch (error) {
-    logger.error(`Error updating user settings for ${userID}:`, error);
+  } catch {
+    logger.error("Could not update account settings");
     throw new Error("Failed to update user settings");
   }
 });
@@ -142,9 +140,7 @@ export async function logAuditEvent(
       source,
       timestamp: firestore.Timestamp.now()
     });
-    
-    logger.info(`Audit log created for user ${userID}, action: ${action}`);
-  } catch (error) {
-    logger.error(`Error creating audit log for ${userID}:`, error);
+  } catch {
+    logger.error("Could not write the account audit event");
   }
-} 
+}

@@ -570,11 +570,18 @@ same rebuild path back to the deployment model.
 
 ### DLQ persistence contract
 
-Tagged streaming error branches are wired to `WriteToDLQFn`, which writes a
-structured JSON record under `--dlq_gcs_path`. The backend production-readiness
-suite includes a lightweight regression that exercises `WriteToDLQFn` directly
-and verifies failed elements, error messages, tracebacks, and UTC timestamps are
-persisted, so serialization regressions cannot silently drop DLQ records.
+The active streaming graph sends tagged failures to `WriteToDLQFn`. Each JSON
+record under `--dlq_gcs_path` contains only the processing stage and a UTC
+timestamp. In-memory Beam elements can still carry private input for processing.
+Do not persist the original failed element, provider response or traceback.
+Retry from the authoritative source using the original event ID.
+
+The active transforms log fixed operation descriptions. The debug transform
+reports the configured stage and element type. Shadow interval analysis reports
+aggregate timing metrics. The log privacy tests exercise synthetic provider
+failures and check logging calls in transforms and utilities. They cannot establish
+what third-party SDKs, hosted logging agents or infrastructure will record.
+Check those separately before staging.
 
 ### Generate Test Profiles
 

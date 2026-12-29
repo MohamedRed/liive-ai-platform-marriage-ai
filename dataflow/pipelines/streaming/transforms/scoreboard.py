@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import apache_beam as beam
 import logging
-import traceback
 from typing import Dict, Any, Iterable
 from apache_beam.metrics import Metrics
 
@@ -57,10 +56,10 @@ class UpdateScoreboardDoFn(beam.DoFn):
         try:
             self.db = firestore.Client(project=self.project_id)
             self.setup_error_message = None
-            self.logger.info(f"UpdateScoreboardDoFn: Firestore client initialized for project {self.project_id}.")
-        except Exception as e:
-            self.setup_error_message = f"UpdateScoreboardDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+            self.logger.info("Scoreboard writer initialized")
+        except Exception:
+            self.setup_error_message = "UpdateScoreboardDoFn setup failed"
+            self.logger.error("UpdateScoreboardDoFn setup failed")
 
     def _candidate_doc_ref(self, triggering_user_id: str, matched_user_id: str):
         return (self.db.collection(self.collection_name)
@@ -143,7 +142,7 @@ class UpdateScoreboardDoFn(beam.DoFn):
         """
         if not self.db:
             error_message = self.setup_error_message or "UpdateScoreboardDoFn setup failed"
-            self.logger.error("%s. Skipping update.", error_message)
+            self.logger.error("Scoreboard update unavailable")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": error_message, "element": element})
             return
@@ -162,11 +161,7 @@ class UpdateScoreboardDoFn(beam.DoFn):
             )
 
             if not triggering_user_id or not matched_user_id or not evidence_id or weighted_score is None:
-                self.logger.warning(
-                    "UpdateScoreboardDoFn: Missing/invalid required fields for scoreboard update. "
-                    f"triggering_user_id={triggering_user_id}, matched_user_id={matched_user_id}, "
-                    f"match_type={match_type}, pinecone_score={pinecone_score}, evidence_id={evidence_id}."
-                )
+                self.logger.warning("Invalid scoreboard fields")
                 self.error_counter.inc()
                 yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": "Missing or invalid fields for scoreboard update", "element": element})
                 return
@@ -187,13 +182,12 @@ class UpdateScoreboardDoFn(beam.DoFn):
             self.weighted_score_sum.inc(int(float(weighted_score) * 100))
             yield element
 
-        except Exception as e:
-            self.logger.error(f"UpdateScoreboardDoFn: Error updating Firestore for element {element}: {str(e)}\nTraceback: {traceback.format_exc()}", exc_info=True)
+        except Exception:
+            self.logger.error("Scoreboard update failed")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                "error_message": f"Firestore update failed: {str(e)}",
+                "error_message": "Firestore update failed",
                 "element": element,
-                "traceback": traceback.format_exc()
             })
 
 

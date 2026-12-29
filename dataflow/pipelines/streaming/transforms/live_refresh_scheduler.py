@@ -139,7 +139,7 @@ class AdaptiveUserRefreshDoFn(beam.DoFn):
             failures.clear()
             self.duration.update(int((time.monotonic() - started) * 1000))
             yield {"changed": bool(result["changed"])}
-        except Exception as exc:
+        except Exception:
             self.failed.inc()
             count = min((failures.read() or 0) + 1, 7)
             failures.write(count)
@@ -153,7 +153,7 @@ class AdaptiveUserRefreshDoFn(beam.DoFn):
             # Persist the retry timer before returning. The Firestore recovery
             # job also wakes pending work if this runner/state is replaced.
             self._set_timer(deadline, timer, now_us() + retry * 1_000_000)
-            logger.warning("Adaptive refresh deferred; error type=%s", type(exc).__name__)
+            logger.warning("Adaptive refresh deferred after a processing error")
 
 
 def build_live_refresh(pcoll, args):

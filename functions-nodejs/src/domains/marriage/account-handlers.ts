@@ -21,8 +21,8 @@ export const getUserQA = onCall(async (request) => {
     }
 
     return qaDoc.data() as QuestionsAnswers;
-  } catch (error) {
-    logger.error(`Error retrieving QA data for ${userID}:`, error);
+  } catch {
+    logger.error("Could not retrieve interview answers");
     throw new Error("Failed to retrieve QA data");
   }
 });

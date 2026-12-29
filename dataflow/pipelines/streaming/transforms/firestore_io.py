@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import apache_beam as beam
 import logging
-import traceback
 from google.cloud import firestore # Keep specific client import here
 from apache_beam.metrics import Metrics
 
@@ -40,10 +39,10 @@ class UpdateFirestoreDoFn(beam.DoFn):
         try:
             self.db = firestore.Client(project=self.project_id)
             self.setup_error_message = None
-            self.logger.info(f"UpdateFirestoreDoFn setup complete for project {self.project_id}")
-        except Exception as e:
-            self.setup_error_message = f"UpdateFirestoreDoFn setup failed: {str(e)}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+            self.logger.info("Match writer initialized")
+        except Exception:
+            self.setup_error_message = "UpdateFirestoreDoFn setup failed"
+            self.logger.error("UpdateFirestoreDoFn setup failed")
 
     def process(self, element):
         # Expecting element like {
@@ -58,7 +57,7 @@ class UpdateFirestoreDoFn(beam.DoFn):
         # }
         if not self.db:
             error_message = self.setup_error_message or "UpdateFirestoreDoFn setup failed"
-            self.logger.error("%s. Skipping match write.", error_message)
+            self.logger.error("Match writer unavailable")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
                 "error_message": error_message,
@@ -67,10 +66,10 @@ class UpdateFirestoreDoFn(beam.DoFn):
             return
 
         if not isinstance(element, dict) or 'user_id' not in element or 'matches' not in element:
-            self.logger.error(f"Invalid input element format for UpdateFirestoreDoFn (missing user_id or matches): {element}")
+            self.logger.error("Invalid match write request")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
-                "error_message": f"Invalid input element format for UpdateFirestoreDoFn: {type(element)}",
+                "error_message": "Invalid input element format for UpdateFirestoreDoFn",
                 "element": element,
             })
             return
@@ -135,13 +134,12 @@ class UpdateFirestoreDoFn(beam.DoFn):
             self.update_success_counter.inc()
             yield element
 
-        except Exception as e:
+        except Exception:
             self.error_counter.inc()
-            self.logger.error(f"Firestore update failed for user {user_id}: {str(e)}\nTraceback: {traceback.format_exc()}", exc_info=True)
+            self.logger.error("Match update failed")
             yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
-                "error_message": f"Firestore update failed for user {user_id}: {str(e)}",
+                "error_message": "Firestore update failed",
                 "element": element,
-                "traceback": traceback.format_exc(),
             })
 
 

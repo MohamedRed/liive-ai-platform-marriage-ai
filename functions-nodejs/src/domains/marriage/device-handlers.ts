@@ -36,7 +36,7 @@ export const registerNotificationDevice = onCall(async (request) => {
     if (error instanceof HttpsError) {
       throw error;
     }
-    logger.error(`Error registering notification device for ${userID}:`, error);
+    logger.error("Notification device registration failed");
     throw new HttpsError("internal", "Failed to register notification device");
   }
 });

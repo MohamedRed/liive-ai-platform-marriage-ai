@@ -191,8 +191,7 @@ export function UserSettings({isOpen, onClose}: Props) {
         }))
       });
       toast.success('Available hours updated');
-    } catch (error) {
-      console.error('Error updating available hours:', error);
+    } catch {
       toast.error('Failed to update available hours');
     }
   };
@@ -232,8 +231,7 @@ export function UserSettings({isOpen, onClose}: Props) {
         }))
       });
       toast.success('Available hours period deleted');
-    } catch (error) {
-      console.error('Error deleting available hours period:', error);
+    } catch {
       toast.error('Failed to delete available hours period');
     }
   };
@@ -352,8 +350,7 @@ export function UserSettings({isOpen, onClose}: Props) {
       });
       setNotificationsEnabled(!notificationsEnabled);
       toast.success('Notification settings updated');
-    } catch (error) {
-      console.error('Error updating notification settings:', error);
+    } catch {
       toast.error('Failed to update notification settings');
     }
   };

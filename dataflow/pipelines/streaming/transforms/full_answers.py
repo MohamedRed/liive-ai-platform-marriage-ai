@@ -66,10 +66,10 @@ class FetchFullQAsDoFn(beam.DoFn):
         try:
             self.db = firestore.Client(project=self.project_id)
             self.setup_error_message = None
-            self.logger.info(f"FetchFullQAsDoFn: Firestore client initialized for project {self.project_id}.")
-        except Exception as e:
-            self.setup_error_message = f"FetchFullQAsDoFn setup failed: {str(e)}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+            self.logger.info("Confirmed answer reader initialized")
+        except Exception:
+            self.setup_error_message = "FetchFullQAsDoFn setup failed"
+            self.logger.error("FetchFullQAsDoFn setup failed")
 
     def process(self, element: Tuple[str, Dict[str, Any]]):
         user_id, _ = element

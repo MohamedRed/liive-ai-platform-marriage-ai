@@ -1,3 +1,4 @@
+import { toast } from 'src/components/snackbar';
 import type { IChatConversation } from 'src/types/chat';
 
 import { useCallback } from 'react';
@@ -56,8 +57,8 @@ export function ChatNavItem({ selected, collapse, conversation, onCloseMobile }:
       await clickConversation(conversation.id);
 
       router.push(`${paths.dashboard.chat}?id=${conversation.id}`);
-    } catch (error) {
-      console.error(error);
+    } catch {
+      toast.error('Could not open the conversation.');
     }
   }, [conversation.id, mdUp, onCloseMobile, router]);
 

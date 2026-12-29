@@ -34,7 +34,7 @@ class AnswerExtractionChecks:
         self.assertIn("error_message = self.setup_error_message or \"ParseAnswerStatementsDoFn setup failed\"", answer_parsing_source)
         self.assertIn("if not self.client:\n            error_message = self.setup_error_message or \"ParseAnswerStatementsDoFn setup failed\"\n            raise RuntimeError(error_message)", answer_parsing_source)
         self.assertIn("yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG", answer_parsing_source)
-        self.assertIn("raise RuntimeError(f\"LLM call failed for answer parsing", answer_parsing_source)
+        self.assertIn('raise RuntimeError("LLM call failed for answer parsing") from None', answer_parsing_source)
         self.assertIn("parse_error_message", answer_parsing_source)
         self.assertIn("statements, parse_error_message = self._parse_llm_response_for_statements", answer_parsing_source)
         self.assertIn("if parse_error_message:\n                    raise RuntimeError(parse_error_message)", answer_parsing_source)

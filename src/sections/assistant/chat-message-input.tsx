@@ -1,3 +1,4 @@
+import { toast } from 'src/components/snackbar';
 import type {IChatMessage, IChatParticipant} from 'src/types/chat';
 
 import {useRef, useMemo, useState, useCallback} from 'react';
@@ -111,8 +112,8 @@ export function ChatMessageInput({
           }
           setMessage('');
         }
-      } catch (error) {
-        console.error(error);
+      } catch {
+        toast.error('Could not send the message.');
       }
     },
     [message, messageData, onSend, selectedConversationId]

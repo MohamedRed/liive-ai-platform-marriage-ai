@@ -2,7 +2,6 @@
 import apache_beam as beam
 import logging
 import json
-import traceback
 from datetime import datetime, timezone
 from apache_beam.metrics import Metrics
 from apache_beam.io.filesystems import FileSystems
@@ -60,7 +59,6 @@ class ExtractUserIDDoFn(beam.DoFn):
     def process(self, element):
         # element can be PubsubMessage or dict (from test/other sources)
         try:
-            # self.logger.info(f"Processing PubSub element: {element}") # Can be verbose
             user_id = None
             attributes = {}
 
@@ -79,21 +77,20 @@ class ExtractUserIDDoFn(beam.DoFn):
                     # In this case, the element itself might be what we want to log/pass to DLQ
                     attributes = element
             else:
-                 self.logger.warning(f"Received unexpected element type for user ID extraction: {type(element)}")
+                 self.logger.warning("Unsupported event type")
                  # Decide what to do - skip, error, etc.
                  return
 
             if not user_id:
-                self.logger.error("No user_id found in PubSub message attributes", extra={"attributes": attributes})
+                self.logger.error("Missing event subject")
                 # Let DLQ handle this - don't yield
                 return
 
-            # self.logger.info(f"Extracted user_id: {user_id}") # Can be verbose
             yield user_id
 
-        except Exception as e:
+        except Exception:
             self.error_counter.inc()
-            self.logger.error(f"Error extracting user_id: {str(e)}\nTraceback: {traceback.format_exc()}", exc_info=True)
+            self.logger.error("Event subject extraction failed")
             # Re-raising stops the element processing. The pipeline needs a DeadLetter sink.
             raise
 
@@ -146,10 +143,10 @@ class FetchUserHistoryDoFn(beam.DoFn):
         try:
             self.db = firestore.Client(project=self.project_id)
             self.setup_error_message = None
-            self.logger.info(f"{self.__class__.__name__}: Firestore client initialized for project {self.project_id}.")
-        except Exception as e:
-            self.setup_error_message = f"FetchUserHistoryDoFn setup failed: {str(e)}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+            self.logger.info("Firestore client initialized")
+        except Exception:
+            self.setup_error_message = "FetchUserHistoryDoFn setup failed"
+            self.logger.error("FetchUserHistoryDoFn setup failed")
 
     def process(self, element: Dict[str, Any]):
         user_id = element.get("user_id")

@@ -78,7 +78,6 @@ export function ChatMessageList({
       const {value, done} = await newResponseStream!.read();
       if (done) break;
       if (value) {
-        console.log(value)
         const noSpacing = [",", ".", "!", '"', ";"].includes(value?.charAt(0))
         message = message.concat(noSpacing ? "" : " ", value)
         messages[messages.length - 1].body = messages[messages.length - 1].body.concat(noSpacing ? "" : " ", value)
@@ -136,7 +135,6 @@ export function ChatMessageList({
 
   useEffect(() => {
     if (!isEqual(messagesRef.current, messages)) {
-      console.log('Object prop `data` has changed:', messages);
       messagesRef.current = messages; // Update the reference
       setListMessages([...messages])
     }

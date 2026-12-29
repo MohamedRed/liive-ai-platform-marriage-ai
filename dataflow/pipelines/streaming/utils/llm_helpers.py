@@ -6,10 +6,10 @@ import json
 import re
 
 
-def parse_llm_json_output(raw_output, logger, context="LLM"):
+def parse_llm_json_output(raw_output, logger):
     """Decode JSON or a single fenced JSON response; invalid output is not empty success."""
     if not isinstance(raw_output, str):
-        logger.warning("%s returned non-text JSON output", context)
+        logger.warning("Model returned non-text JSON output")
         return None
     text = raw_output.strip()
     fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, flags=re.IGNORECASE | re.DOTALL)
@@ -19,7 +19,7 @@ def parse_llm_json_output(raw_output, logger, context="LLM"):
         return json.loads(text)
     except (ValueError, TypeError):
         # Do not log private prompts or generated interview content.
-        logger.warning("%s returned invalid JSON", context)
+        logger.warning("Model returned invalid JSON")
         return None
 
 

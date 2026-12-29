@@ -43,7 +43,7 @@ export const blockMarriageUser = onCall(async (request) => {
     if (error instanceof HttpsError) {
       throw error;
     }
-    logger.error(`Error blocking marriage user for ${actorUserId}/${payload.targetUserId}:`, error);
+    logger.error("Block request failed");
     throw new HttpsError("internal", "Failed to block marriage user");
   }
 });
@@ -79,7 +79,7 @@ export const reportMarriageUser = onCall(async (request) => {
     if (error instanceof HttpsError) {
       throw error;
     }
-    logger.error(`Error reporting marriage user for ${actorUserId}/${payload.targetUserId}:`, error);
+    logger.error("Safety report submission failed");
     throw new HttpsError("internal", "Failed to report marriage user");
   }
 });
@@ -130,7 +130,7 @@ export const reviewMarriageReport = onCall(async (request) => {
     if (error instanceof HttpsError) {
       throw error;
     }
-    logger.error(`Error reviewing marriage safety report ${payload.reportId} by ${moderatorUserId}:`, error);
+    logger.error("Safety report review failed");
     throw new HttpsError("internal", "Failed to review marriage safety report");
   }
 });
@@ -169,7 +169,7 @@ export const resolveMarriageSafetyEscalation = onCall(async (request) => {
     if (error instanceof HttpsError) {
       throw error;
     }
-    logger.error(`Error resolving marriage safety escalation ${payload.escalationId} by ${moderatorUserId}:`, error);
+    logger.error("Safety escalation resolution failed");
     throw new HttpsError("internal", "Failed to resolve marriage safety escalation");
   }
 });
@@ -208,7 +208,7 @@ export const acknowledgeMarriageSafetyWarning = onCall(async (request) => {
     if (error instanceof HttpsError) {
       throw error;
     }
-    logger.error(`Error acknowledging marriage safety warning ${payload.warningId} by ${actorUserId}:`, error);
+    logger.error("Safety warning acknowledgment failed");
     throw new HttpsError("internal", "Failed to acknowledge marriage safety warning");
   }
 });

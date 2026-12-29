@@ -50,7 +50,7 @@ class TaskDeliveryChecks:
         scheduling_source = read("dataflow/pipelines/streaming/transforms/scheduling.py")
 
         self.assertIn("if not query_time:", scheduling_source)
-        self.assertIn('"error_message": f"ScheduleDelayedMatchingDoFn missing query_time for user {user_id}; using current time fallback"', scheduling_source)
+        self.assertIn('"error_message": "ScheduleDelayedMatchingDoFn missing query_time"', scheduling_source)
         self.assertIn('"operation": "calculate_schedule_time"', scheduling_source)
         self.assertIn('"fallback_delay_seconds": self.delay_seconds', scheduling_source)
         self.assertIn('"user_id": user_id', scheduling_source)
@@ -59,7 +59,7 @@ class TaskDeliveryChecks:
         self.assertIn("schedule_timestamp = time.time() + self.delay_seconds", scheduling_source)
         self.assertIn("schedule_errors | \"DLQ_ScheduleErrors\" >> dlq_sink(\"ScheduleErrors\")", streaming_source)
         self.assertLess(
-            scheduling_source.index('"error_message": f"ScheduleDelayedMatchingDoFn missing query_time for user {user_id}; using current time fallback"'),
+            scheduling_source.index('"error_message": "ScheduleDelayedMatchingDoFn missing query_time"'),
             scheduling_source.index("schedule_timestamp = time.time() + self.delay_seconds"),
         )
         self.assertNotIn("No query_time found for user {user_id} in element. Using current time + delay for scheduling.", scheduling_source)
@@ -73,7 +73,7 @@ class TaskDeliveryChecks:
         self.assertIn('"operation": "track_delayed_matching_task"', scheduling_source)
         self.assertIn('"task_name": response.name', scheduling_source)
         self.assertIn('"scheduled_timestamp": schedule_timestamp', scheduling_source)
-        self.assertIn('"error_message": f"Failed to track delayed matching task for user {user_id}: {tracking_error}"', scheduling_source)
+        self.assertIn('"error_message": "Failed to track delayed matching task"', scheduling_source)
         self.assertIn("yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {", scheduling_source)
         self.assertIn("yield element", scheduling_source)
         self.assertIn("schedule_errors | \"DLQ_ScheduleErrors\" >> dlq_sink(\"ScheduleErrors\")", streaming_source)
@@ -118,7 +118,7 @@ class TaskDeliveryChecks:
         self.assertIn("def _schedule_task(", scheduling_source)
         self.assertIn("return True, None", scheduling_source)
         self.assertIn("return False, {", scheduling_source)
-        self.assertIn('"error_message": f"Failed to schedule {operation} task on queue {queue_name} for user {user_id}: {e}"', scheduling_source)
+        self.assertIn('"error_message": "Failed to schedule match action"', scheduling_source)
         self.assertIn('"operation": operation', scheduling_source)
         self.assertIn('"payload": payload', scheduling_source)
         self.assertIn("success, action_error = self._schedule_task(", scheduling_source)
@@ -136,7 +136,7 @@ class TaskDeliveryChecks:
 
         self.assertIn("def _check_notification_availability(self, prefs, user_id: str):", scheduling_source)
         self.assertIn("return True, None", scheduling_source)
-        self.assertIn('"error_message": f"Notification availability check failed for user {user_id}: {e}"', scheduling_source)
+        self.assertIn('"error_message": "Notification availability check failed"', scheduling_source)
         self.assertIn('"operation": "check_notification_availability"', scheduling_source)
         self.assertIn('"prefs": prefs', scheduling_source)
         self.assertIn("return True, {", scheduling_source)
@@ -152,7 +152,7 @@ class TaskDeliveryChecks:
         scheduling_source = read("dataflow/pipelines/streaming/transforms/scheduling.py")
 
         self.assertIn("if not user_settings_doc.exists:", scheduling_source)
-        self.assertIn('"error_message": f"User settings missing for HandleMatchActionsDoFn user {user_id}"', scheduling_source)
+        self.assertIn('"error_message": "User settings missing for HandleMatchActionsDoFn"', scheduling_source)
         self.assertIn('"operation": "fetch_user_settings"', scheduling_source)
         self.assertIn('"user_id": user_id', scheduling_source)
         self.assertIn('"element": element', scheduling_source)
@@ -160,7 +160,7 @@ class TaskDeliveryChecks:
         self.assertIn("yield element", scheduling_source)
         self.assertIn("action_errors | \"DLQ_ActionErrors\" >> dlq_sink(\"ActionErrors\")", streaming_source)
         self.assertLess(
-            scheduling_source.index('"error_message": f"User settings missing for HandleMatchActionsDoFn user {user_id}"'),
+            scheduling_source.index('"error_message": "User settings missing for HandleMatchActionsDoFn"'),
             scheduling_source.index("yield element\n                return"),
         )
         self.assertNotIn("# Yield element anyway, as processing is done, just actions skipped", scheduling_source)

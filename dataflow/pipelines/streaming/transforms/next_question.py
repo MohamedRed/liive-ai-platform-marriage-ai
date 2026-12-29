@@ -1,7 +1,6 @@
 # apps/marriage-ai/dataflow/pipelines/streaming/transforms/next_question.py
 import apache_beam as beam
 import logging
-import traceback
 import json # Added for OpenAI JSON parsing
 from datetime import datetime, timezone # Added timezone
 from typing import List, Dict, Optional, Any, Tuple, Set # Added for type hints
@@ -115,13 +114,13 @@ def load_layer2_question_templates(project_id: str) -> Dict[str, Dict[str, Any]]
             if 'text' in q_data and isinstance(q_data.get('layer'), int) and q_data['layer'] == FOUNDATIONAL_LAYER:
                 templates[doc.id] = q_data
             else:
-                logger.warning(f"Skipping invalid Layer 2 template: {doc.id} - Data: {q_data}")
+                logger.warning("Skipped an invalid Layer 2 template")
 
-        logger.info(f"Loaded {len(templates)} Layer 2 question templates from '{collection_name}'.")
+        logger.info("Loaded Layer 2 templates")
         # TODO: Add caching mechanism if this is too slow/expensive
         return templates
     except Exception as e:
-        logger.error(f"Failed to load Layer 2 question templates: {e}", exc_info=True)
+        logger.error("Layer 2 template load failed")
         # Surface setup-time template load failures with the owning DoFn name
         # so DLQ rows identify the active candidate-generation boundary.
         raise RuntimeError("Layer2CandidateDoFn setup failed") from e
@@ -149,33 +148,28 @@ class Layer2CandidateDoFn(beam.DoFn):
                 raise RuntimeError("Layer2CandidateDoFn setup failed")
             self.setup_error_message = None
             logger.info("Layer2CandidateDoFn setup complete.")
-        except Exception as e:
-            error_message = str(e)
-            self.setup_error_message = (
-                error_message
-                if error_message.startswith("Layer2CandidateDoFn setup failed")
-                else f"Layer2CandidateDoFn setup failed: {e}"
-            )
-            logger.error(self.setup_error_message, exc_info=True)
+        except Exception:
+            self.setup_error_message = "Layer2CandidateDoFn setup failed"
+            logger.error("Layer2CandidateDoFn setup failed")
 
     def process(self, element: Dict[str, Any]):
         # Expects element containing at least 'user_id'
         if not self._db or not self._layer2_templates:
              error_message = self.setup_error_message or "Layer2CandidateDoFn setup failed"
-             logger.error("%s. Skipping element.", error_message)
+             logger.error("Layer 2 unavailable")
              Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
              yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': error_message, 'element': element})
              return
 
         user_id = element.get('user_id')
         if not user_id:
-            logger.warning(f"Missing user_id in element: {element}")
+            logger.warning("Missing account for Layer 2")
             Metrics.counter(self.__class__.__name__, MetricNames.MISSING_USER_ID).inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': 'Missing user_id', 'element': element})
             return
 
         try:
-            logger.info(f"Generating Layer 2 candidates for user: {user_id}")
+            logger.info("Preparing Layer 2 candidates")
             _profile_data, answered_q_data = get_user_profile_and_answers(self._db, user_id, self.profiles_collection)
             if _profile_data is None:
                 return
@@ -188,7 +182,7 @@ class Layer2CandidateDoFn(beam.DoFn):
 
             candidate_templates.sort(key=lambda t: t.get('priority', 0))
 
-            logger.info(f"Found {len(candidate_templates)} Layer 2 candidates for {user_id}.")
+            logger.info("Layer 2 candidates ready")
             Metrics.counter(self.__class__.__name__, 'candidates_generated').inc(len(candidate_templates))
             yield {
                 'user_id': user_id,
@@ -196,10 +190,10 @@ class Layer2CandidateDoFn(beam.DoFn):
                 'candidates': candidate_templates # List of dicts
             }
 
-        except Exception as e:
-            logger.error(f"Error in Layer2CandidateDoFn for user {user_id}: {e}", exc_info=True)
+        except Exception:
+            logger.error("Layer 2 generation failed")
             Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
-            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': str(e), 'user_id': user_id, 'trace': traceback.format_exc()})
+            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': "Question processing failed", 'user_id': user_id})
 
 
 class Layer3CandidateDoFn(beam.DoFn):
@@ -248,13 +242,13 @@ class Layer3CandidateDoFn(beam.DoFn):
                 f"projects/{self.project_id}/locations/{self.location}/"f"publishers/google/models/{self.model_name}"
             )
             self.setup_error_message = None
-            self.logger.info(f"Layer3CandidateDoFn setup complete (Firestore, Vertex AI Endpoint: {self.model_endpoint})")
-        except ImportError as e:
-            self.setup_error_message = f"Layer3CandidateDoFn setup failed: missing aiplatform v1beta1 library: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
-        except Exception as e:
-            self.setup_error_message = f"Layer3CandidateDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+            self.logger.info("Layer 3 initialized")
+        except ImportError:
+            self.setup_error_message = "Layer3CandidateDoFn setup failed: missing aiplatform v1beta1 library"
+            self.logger.error("Layer3CandidateDoFn setup failed")
+        except Exception:
+            self.setup_error_message = "Layer3CandidateDoFn setup failed"
+            self.logger.error("Layer3CandidateDoFn setup failed")
 
     def _prepare_analysis_context(self,
                                   user_id: str,
@@ -286,7 +280,7 @@ class Layer3CandidateDoFn(beam.DoFn):
             # Filter the fetched QAs to include only these top matches
             reduced_match_qas = {mid: qas for mid, qas in match_qas.items() if mid in top_match_ids}
             included_match_ids = top_match_ids
-            self.logger.debug(f"User {user_id}: Reducing context to use top {num_matches_to_use} matches.")
+            self.logger.debug("Reducing Layer 3 context")
         else:
             # Use all fetched match QAs
             reduced_match_qas = match_qas
@@ -299,15 +293,13 @@ class Layer3CandidateDoFn(beam.DoFn):
         try:
             context_string = json.dumps(context_data, indent=2)
             estimated_tokens = len(context_string) // self.tokens_per_char
-            token_info = f"Estimated tokens: {estimated_tokens} (Length: {len(context_string)})"
-            token_info += f" [Using QAs from {len(reduced_match_qas)}/{len(match_qas)} fetched matches]"
-            self.logger.debug(f"User {user_id}: Prepared Layer 3 context. {token_info}")
+            self.logger.debug("Prepared Layer 3 context")
             return context_string, estimated_tokens
-        except TypeError as e:
-            self.logger.error(f"Error serializing context for user {user_id}: {e}", exc_info=True)
+        except TypeError:
+            self.logger.error("Layer 3 context serialization failed")
             return json.dumps({"error": "context_serialization_failed"}), 0
-        except Exception as e:
-            self.logger.error(f"Unexpected error preparing context for user {user_id}: {e}", exc_info=True)
+        except Exception:
+            self.logger.error("Layer 3 context preparation failed")
             return json.dumps({"error": "unexpected_context_preparation_error"}), 0
 
     def _call_llm_for_analysis_and_candidates(self, user_id: str, user_qas: Dict, match_qas: Dict, original_matches_list: List[Dict]) -> Tuple[List[Dict], Optional[str]]:
@@ -319,7 +311,7 @@ class Layer3CandidateDoFn(beam.DoFn):
             error_message = self.setup_error_message or "Layer3CandidateDoFn setup failed"
             if not self.setup_error_message:
                 self.setup_error_message = error_message
-            self.logger.error("%s. Cannot generate Layer 3 candidates for user %s.", error_message, user_id)
+            self.logger.error("Layer 3 unavailable")
             Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
             return [], error_message
 
@@ -330,12 +322,12 @@ class Layer3CandidateDoFn(beam.DoFn):
         )
 
         if estimated_tokens == 0 and "error" in analysis_context_str:
-            error_message = f"Layer3CandidateDoFn context preparation failed for user {user_id}"
-            self.logger.error("%s. Skipping LLM call.", error_message)
+            error_message = "Layer3CandidateDoFn context preparation failed"
+            self.logger.error("Skipped Layer 3 model request")
             Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
             return [], error_message
 
-        self.logger.info(f"User {user_id}: Initial estimated context tokens: {estimated_tokens} (using {initial_num_matches} matches)")
+        self.logger.info("Estimated initial Layer 3 context size")
         Metrics.distribution(self.__class__.__name__, 'layer3_initial_estimated_tokens').update(estimated_tokens)
         Metrics.distribution(self.__class__.__name__, 'layer3_initial_num_matches').update(initial_num_matches)
 
@@ -343,7 +335,7 @@ class Layer3CandidateDoFn(beam.DoFn):
         applied_reduction_level = None # Tracks the number of matches used
 
         if estimated_tokens > self.max_context_tokens:
-            self.logger.warning(f"User {user_id}: Initial context ({estimated_tokens} tokens) exceeds limit ({self.max_context_tokens}). Applying reduction by removing matches.")
+            self.logger.warning("Layer 3 context exceeds the limit")
             Metrics.counter(self.__class__.__name__, 'layer3_token_reduction_triggered').inc()
 
             reduction_successful = False
@@ -352,24 +344,24 @@ class Layer3CandidateDoFn(beam.DoFn):
                 temp_context_str, temp_estimated_tokens = self._prepare_analysis_context(
                     user_id, user_qas, match_qas, original_matches_list, num_matches_to_use=num_matches_to_try
                 )
-                self.logger.info(f"User {user_id}: Trying reduction with top {num_matches_to_try} matches. Estimated tokens: {temp_estimated_tokens}")
+                self.logger.info("Reducing the Layer 3 candidate set")
                 if temp_estimated_tokens <= self.max_context_tokens:
                     analysis_context_str = temp_context_str
                     estimated_tokens = temp_estimated_tokens
                     applied_reduction_level = num_matches_to_try
                     reduction_successful = True
-                    self.logger.info(f"User {user_id}: Reduction successful. Using top {num_matches_to_try} matches. Final estimated tokens: {estimated_tokens}")
+                    self.logger.info("Reduced Layer 3 context to fit")
                     break # Stop at the first successful reduction level
 
             if not reduction_successful:
-                error_message = f"Layer3CandidateDoFn token reduction failed for user {user_id}: context still too large ({estimated_tokens} tokens)"
-                self.logger.error(error_message)
+                error_message = "Layer3CandidateDoFn token reduction failed"
+                self.logger.error("Unable to reduce Layer 3 context to fit")
                 Metrics.counter(self.__class__.__name__, 'layer3_token_reduction_failed').inc()
                 return [], error_message # Cannot proceed
 
         # Log final estimated tokens and number of matches used
         final_num_matches = applied_reduction_level if applied_reduction_level is not None else initial_num_matches
-        self.logger.info(f"User {user_id}: Final estimated context tokens for LLM call: {estimated_tokens} (using {final_num_matches} matches)")
+        self.logger.info("Estimated final Layer 3 context size")
         Metrics.distribution(self.__class__.__name__, 'layer3_final_estimated_tokens').update(estimated_tokens)
         Metrics.distribution(self.__class__.__name__, 'layer3_final_num_matches').update(final_num_matches)
         if applied_reduction_level is not None:
@@ -423,8 +415,8 @@ class Layer3CandidateDoFn(beam.DoFn):
 
             # Process response (remains the same)
             if not response.predictions:
-                error_message = f"Layer3CandidateDoFn LLM returned no predictions for user {user_id}"
-                self.logger.warning(error_message)
+                error_message = "Layer3CandidateDoFn LLM returned no predictions"
+                self.logger.warning("Layer 3 prediction unavailable")
                 Metrics.counter(self.__class__.__name__, MetricNames.LLM_ERRORS).inc()
                 return [], error_message
 
@@ -440,13 +432,13 @@ class Layer3CandidateDoFn(beam.DoFn):
                  raw_output = prediction_result.get('content', '')
 
             if not raw_output:
-                error_message = f"Layer3CandidateDoFn LLM returned empty content for user {user_id}"
+                error_message = "Layer3CandidateDoFn LLM returned empty content"
                 self.logger.warning("Empty prediction from the interview model")
                 Metrics.counter(self.__class__.__name__, MetricNames.LLM_ERRORS).inc()
                 return [], error_message
 
             # 5. Parse LLM Output (remains the same)
-            candidates = parse_llm_json_output(raw_output, self.logger, f"Layer 3 LLM (user {user_id})")
+            candidates = parse_llm_json_output(raw_output, self.logger)
             valid_candidates = []
             if isinstance(candidates, list):
                 for cand in candidates:
@@ -455,18 +447,18 @@ class Layer3CandidateDoFn(beam.DoFn):
                 else:
                         self.logger.warning("Invalid candidate structure from Layer 3 LLM")
             else:
-                error_message = f"Layer3CandidateDoFn LLM output parse failed for user {user_id}: expected list, got {type(candidates)}"
-                self.logger.warning(error_message)
+                error_message = "Layer3CandidateDoFn LLM output parse failed"
+                self.logger.warning("Invalid Layer 3 response")
                 Metrics.counter(self.__class__.__name__, MetricNames.LLM_ERRORS).inc()
                 return [], error_message
 
             Metrics.counter(self.__class__.__name__, 'layer3_candidates_generated').inc(len(valid_candidates))
-            self.logger.info(f"Generated {len(valid_candidates)} valid Layer 3 candidates for user {user_id}.")
+            self.logger.info("Layer 3 candidates ready")
             return valid_candidates, None
 
-        except Exception as e:
+        except Exception:
             error_message = "Layer3CandidateDoFn LLM call failed"
-            self.logger.error(error_message)
+            self.logger.error("Layer 3 request failed")
             Metrics.counter(self.__class__.__name__, MetricNames.LLM_ERRORS).inc()
             return [], error_message
 
@@ -482,7 +474,7 @@ class Layer3CandidateDoFn(beam.DoFn):
 
         if not self.db or not self.prediction_client or not self.model_endpoint:
              error_message = self.setup_error_message or "Layer3CandidateDoFn setup failed"
-             self.logger.error("%s. Skipping.", error_message)
+             self.logger.error("Skipped Layer 3 generation")
              Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
              yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': error_message, 'user_id': user_id})
              return
@@ -506,10 +498,10 @@ class Layer3CandidateDoFn(beam.DoFn):
             ]
             yield beam.pvalue.TaggedOutput(self.OUTPUT_CANDIDATES_TAG, (user_id, output_candidates))
 
-        except Exception as e:
-            self.logger.error(f"Error in Layer3CandidateDoFn process for user {user_id}: {e}", exc_info=True)
+        except Exception:
+            self.logger.error("Layer 3 generation failed")
             Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
-            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': str(e), 'user_id': user_id})
+            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': "Question processing failed", 'user_id': user_id})
             yield beam.pvalue.TaggedOutput(self.OUTPUT_CANDIDATES_TAG, (user_id, []))
 
 
@@ -562,13 +554,13 @@ class SelectBestQuestionDoFn(beam.DoFn):
                     f"projects/{self.project_id}/locations/{self.location}/"f"publishers/google/models/{self.selector_model_name}"
                 )
                 self.setup_error_message = None
-                self.logger.info(f"SelectBestQuestionDoFn: Prediction client initialized. Selector Endpoint: {self.selector_model_endpoint}")
+                self.logger.info("Question selector initialized")
             else:
                  self.setup_error_message = "SelectBestQuestionDoFn setup failed: PredictionServiceClient not available"
-                 self.logger.error(self.setup_error_message)
-        except Exception as e:
-             self.setup_error_message = f"SelectBestQuestionDoFn setup failed: {e}"
-             self.logger.error(self.setup_error_message, exc_info=True)
+                 self.logger.error("SelectBestQuestionDoFn setup failed")
+        except Exception:
+             self.setup_error_message = "SelectBestQuestionDoFn setup failed"
+             self.logger.error("SelectBestQuestionDoFn setup failed")
 
     def _format_candidates_for_prompt(self, candidates: List[Dict]) -> str:
         "Formats the candidate list with priorities for the LLM prompt."""
@@ -609,8 +601,8 @@ class SelectBestQuestionDoFn(beam.DoFn):
         try:
             default_ts = datetime.min.replace(tzinfo=timezone.utc)
             history.sort(key=lambda qa: qa.get('createdAt', default_ts), reverse=True)
-        except Exception as sort_err:
-            self.logger.error(f"SelectBest: Failed to sort Q&A history for prompt: {sort_err}. Proceeding unsorted.")
+        except Exception:
+            self.logger.error("Could not sort prior answers for question selection")
 
         formatted_list = []
         # Limit history length for prompt if necessary? Currently using full history.
@@ -632,7 +624,7 @@ class SelectBestQuestionDoFn(beam.DoFn):
             error_message = self.setup_error_message or "SelectBestQuestionDoFn setup failed"
             if not self.setup_error_message:
                 self.setup_error_message = error_message
-            self.logger.error("%s. Cannot select question for user %s.", error_message, user_id)
+            self.logger.error("Question selector unavailable")
             self.llm_selection_errors.inc()
             return None
 
@@ -691,7 +683,7 @@ class SelectBestQuestionDoFn(beam.DoFn):
             selected_text = raw_output.strip()
             # ... (validation)
             return selected_text
-        except Exception as e:
+        except Exception:
             # ... (error logging) ...
             return None
 
@@ -699,7 +691,7 @@ class SelectBestQuestionDoFn(beam.DoFn):
         user_id, grouped_data = element
         selected_question_dict = None
         candidate_count = 0
-        self.logger.info(f"SelectBest: Processing user {user_id}. Available data tags: {list(grouped_data.keys())}")
+        self.logger.info("Preparing question selection")
 
         try:
             # CoGroupByKey strips the key from each value: candidate groups
@@ -722,18 +714,18 @@ class SelectBestQuestionDoFn(beam.DoFn):
             all_candidates.extend(layer5_candidates)
 
             candidate_count = len(all_candidates)
-            self.logger.info(f"SelectBest ({user_id}): Total candidates (incl. L5={len(layer5_candidates)}): {candidate_count}")
+            self.logger.info("Collected question candidates")
 
             # --- Selection Logic --- #
             if not all_candidates:
-                self.logger.warning(f"No candidates found from any layer for user {user_id}. Cannot select a question.")
+                self.logger.warning("No question candidates available")
                 self.no_candidates_counter.inc()
                 # selected_question_dict remains None - Add pass if no other action needed
                 pass
             else:
                 # This block seems correctly indented relative to the else
                 all_candidates.sort(key=_get_candidate_priority)
-                self.logger.debug("Question candidate layers: %s", [c.get('layer') for c in all_candidates[:3]])
+                self.logger.debug("Evaluating question candidate layers")
                 formatted_history = self._format_history_for_prompt(user_history)
                 formatted_candidates = self._format_candidates_for_prompt(all_candidates)
                 selected_text = self._call_llm_selector(user_id, formatted_history, formatted_candidates)
@@ -744,11 +736,11 @@ class SelectBestQuestionDoFn(beam.DoFn):
                          cand_text_orig = cand.get('text') or cand.get('question_text')
                          if cand_text_orig and cand_text_orig.strip() == selected_text:
                              selected_question_dict = cand
-                             self.logger.info(f"User {user_id}: LLM selected question (Layer {selected_question_dict.get('layer')}):")
+                             self.logger.info("Question selector chose a candidate")
                              break
                     if not selected_question_dict: # Fallback if LLM text doesn't match
-                        error_message = f"Selector LLM selected unmatched text: {selected_text}"
-                        self.logger.error("User %s: %s. Falling back to highest priority.", user_id, error_message)
+                        error_message = "Selector returned an unknown question"
+                        self.logger.error("Unrecognized selection, using the highest priority candidate")
                         yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                             'error': error_message,
                             'user_id': user_id,
@@ -758,7 +750,7 @@ class SelectBestQuestionDoFn(beam.DoFn):
                         self.llm_selection_errors.inc()
                 else: # Fallback if LLM fails
                     error_message = self.setup_error_message or "SelectBestQuestionDoFn selector LLM failed"
-                    self.logger.error("User %s: %s. Falling back to highest priority.", user_id, error_message)
+                    self.logger.error("Selector request failed, using the highest priority candidate")
                     yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                         'error': error_message,
                         'user_id': user_id,
@@ -773,15 +765,14 @@ class SelectBestQuestionDoFn(beam.DoFn):
                 'selected_question': selected_question_dict,
                 'candidate_count': candidate_count
             }
-        except Exception as e:
-            error_message = f"SelectBestQuestionDoFn process failed: {e}"
-            self.logger.error(error_message, exc_info=True)
+        except Exception:
+            error_message = "SelectBestQuestionDoFn process failed"
+            self.logger.error("Question selection failed")
             Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                 'error': error_message,
                 'user_id': user_id,
                 'element': element,
-                'trace': traceback.format_exc(),
             })
             # An exception is not a successful empty selection. Preserve the
             # existing suggestion until a valid refresh completes.
@@ -807,16 +798,16 @@ class UpdateNextQuestionDoFn(beam.DoFn):
         try:
             self.db = firestore.Client(project=self.project_id)
             self.setup_error_message = None
-            self.logger.info(f"UpdateNextQuestionDoFn setup complete (Firestore collection: {self.suggestions_collection_name})")
-        except Exception as e:
-            self.setup_error_message = f"UpdateNextQuestionDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+            self.logger.info("Suggestion writer initialized")
+        except Exception:
+            self.setup_error_message = "UpdateNextQuestionDoFn setup failed"
+            self.logger.error("UpdateNextQuestionDoFn setup failed")
 
     def process(self, element: Dict[str, Any]):
         # Expects element like: {'user_id': ..., 'selected_question': { ... }, 'candidate_count': ...}
         if not self.db:
             error_message = self.setup_error_message or "UpdateNextQuestionDoFn setup failed"
-            self.logger.error("%s. Cannot update next-question suggestion.", error_message)
+            self.logger.error("Suggestion writer unavailable")
             Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': error_message, 'element': element})
             return
@@ -835,7 +826,7 @@ class UpdateNextQuestionDoFn(beam.DoFn):
             # If no question selected, maybe clear the suggestion or set specific state?
             # Option 1: Clear the suggestion document (or specific fields)
             try:
-                self.logger.info(f"No question selected for user {user_id} (candidate count: {candidate_count}). Clearing suggestion.")
+                self.logger.info("No next question selected")
                 suggestion_ref = self.db.collection(self.suggestions_collection_name).document(user_id)
                 # Update with minimal fields or delete?
                 committed = commit_refresh_document(self.db, suggestion_ref, {
@@ -858,22 +849,21 @@ class UpdateNextQuestionDoFn(beam.DoFn):
                     Metrics.counter(self.__class__.__name__, 'suggestions_cleared').inc()
                 else:
                     Metrics.counter(self.__class__.__name__, 'stale_suggestions_skipped').inc()
-            except Exception as e:
+            except Exception:
                 Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
-                self.logger.error(f"Clearing next-question suggestion failed ({user_id}): {str(e)}", exc_info=True)
+                self.logger.error("Clearing next-question suggestion failed")
                 yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                    'error': str(e),
+                    'error': "Question processing failed",
                     'user_id': user_id,
                     'candidate_count': candidate_count,
                     'element': element,
                     'operation': 'clear_next_question_suggestion',
-                    'trace': traceback.format_exc(),
                 })
             return # Stop processing for this element
 
         # --- Proceed if a question was selected --- #
         if not user_id or not isinstance(selected_question, dict):
-            self.logger.error(f"Invalid input for UpdateNextQuestionDoFn (selected_question invalid): {element}")
+            self.logger.error("Invalid suggestion input")
             Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': 'Invalid selected_question format', 'element': element})
             return
@@ -925,18 +915,18 @@ class UpdateNextQuestionDoFn(beam.DoFn):
             # Remove keys with None values before writing
             update_data = {k: v for k, v in update_data.items() if v is not None}
 
-            self.logger.info(f"Updating suggestion for user {user_id}: ID={question_id}, Layer={layer}, Source={suggestion_source_detail}, Count={candidate_count}, Text={update_data.get('nextSuggestedQuestionText')[:50]}...")
+            self.logger.info("Updating the next suggestion")
             committed = commit_refresh_document(self.db, suggestion_ref, update_data, refresh_window)
             if committed:
                 Metrics.counter(self.__class__.__name__, 'suggestions_updated').inc()
             else:
                 Metrics.counter(self.__class__.__name__, 'stale_suggestions_skipped').inc()
 
-        except Exception as e:
+        except Exception:
             # Restore error handling
             Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
-            self.logger.error(f"Firestore update failed for next suggestion ({user_id}): {str(e)}", exc_info=True)
-            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': str(e), 'user_id': user_id, 'trace': traceback.format_exc()})
+            self.logger.error("Suggestion update failed")
+            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': "Question processing failed", 'user_id': user_id})
 
 
 # --- Candidate Generation DoFns --- #
@@ -985,13 +975,13 @@ class Layer1CandidateDoFn(beam.DoFn):
                 f"projects/{self.project_id}/locations/{self.location}/"f"publishers/google/models/{self.model_name}"
             )
             self.setup_error_message = None
-            self.logger.info(f"Layer1CandidateDoFn setup complete (Firestore, Vertex AI Endpoint: {self.model_endpoint})")
-        except ImportError as e:
-            self.setup_error_message = f"Layer1CandidateDoFn setup failed: missing library: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
-        except Exception as e:
-            self.setup_error_message = f"Layer1CandidateDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+            self.logger.info("Clarification generator initialized")
+        except ImportError:
+            self.setup_error_message = "Layer1CandidateDoFn setup failed: missing library"
+            self.logger.error("Layer1CandidateDoFn setup failed")
+        except Exception:
+            self.setup_error_message = "Layer1CandidateDoFn setup failed"
+            self.logger.error("Layer1CandidateDoFn setup failed")
 
     def _call_llm_for_clarification(self, user_id: str, qa_sequence: List[Dict]) -> Tuple[List[Dict], Optional[str]]:
         """
@@ -1002,12 +992,12 @@ class Layer1CandidateDoFn(beam.DoFn):
             error_message = self.setup_error_message or "Layer1CandidateDoFn setup failed"
             if not self.setup_error_message:
                 self.setup_error_message = error_message
-            self.logger.error("%s. Cannot run clarification check for user %s.", error_message, user_id)
+            self.logger.error("Clarification generator unavailable")
             Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
             return [], error_message
         if not qa_sequence: # Should not happen if called correctly, but check
-             error_message = f"Layer1CandidateDoFn clarification sequence missing for user {user_id}"
-             self.logger.warning(error_message)
+             error_message = "Layer1CandidateDoFn clarification sequence missing"
+             self.logger.warning("Missing clarification sequence")
              return [], error_message
 
         # Format the sequence for the prompt (e.g., numbered turns)
@@ -1058,8 +1048,8 @@ class Layer1CandidateDoFn(beam.DoFn):
 
             # Process response (same parsing logic as before)
             if not response.predictions:
-                error_message = f"Layer1CandidateDoFn LLM returned no predictions for user {user_id}"
-                self.logger.warning(error_message)
+                error_message = "Layer1CandidateDoFn LLM returned no predictions"
+                self.logger.warning("Clarification request returned no predictions")
                 Metrics.counter(self.__class__.__name__, MetricNames.LLM_ERRORS).inc()
                 return [], error_message
 
@@ -1075,12 +1065,12 @@ class Layer1CandidateDoFn(beam.DoFn):
                  raw_output = prediction_result.get('content', '')
 
             if not raw_output:
-                error_message = f"Layer1CandidateDoFn LLM returned empty content for user {user_id}"
+                error_message = "Layer1CandidateDoFn LLM returned empty content"
                 self.logger.warning("Empty prediction from the interview model")
                 Metrics.counter(self.__class__.__name__, MetricNames.LLM_ERRORS).inc()
                 return [], error_message
 
-            clarification_questions_text = parse_llm_json_output(raw_output, self.logger, f"Layer 1 LLM (user {user_id}, seq_len={len(qa_sequence)})")
+            clarification_questions_text = parse_llm_json_output(raw_output, self.logger)
 
             valid_candidates = []
             if isinstance(clarification_questions_text, list):
@@ -1094,21 +1084,21 @@ class Layer1CandidateDoFn(beam.DoFn):
                             'reasoning': f'Clarification needed for turn {len(qa_sequence)} in sequence {self.clarification_tag}'
                         })
                     else:
-                        self.logger.warning(f"Layer 1 LLM for user {user_id} returned invalid text in list: {q_text}")
+                        self.logger.warning("Invalid clarification text")
                 if not valid_candidates:
-                     self.logger.info(f"Layer 1 LLM determined no further clarification needed for user {user_id} on sequence {self.clarification_tag} (Turn {len(qa_sequence)}).")
+                     self.logger.info("No further clarification needed")
             else:
-                error_message = f"Layer1CandidateDoFn LLM output parse failed for user {user_id}: expected list, got {type(clarification_questions_text)}"
-                self.logger.warning(error_message)
+                error_message = "Layer1CandidateDoFn LLM output parse failed"
+                self.logger.warning("Invalid clarification response")
                 Metrics.counter(self.__class__.__name__, MetricNames.LLM_ERRORS).inc()
                 return [], error_message
 
             Metrics.counter(self.__class__.__name__, 'layer1_candidates_generated').inc(len(valid_candidates))
             return valid_candidates, None
 
-        except Exception as e:
-            error_message = f"Layer1CandidateDoFn LLM call failed for user {user_id}: {e}"
-            self.logger.error(error_message, exc_info=True)
+        except Exception:
+            error_message = "Layer1CandidateDoFn LLM call failed"
+            self.logger.error("Clarification request failed")
             Metrics.counter(self.__class__.__name__, MetricNames.LLM_ERRORS).inc()
             return [], error_message
 
@@ -1119,40 +1109,37 @@ class Layer1CandidateDoFn(beam.DoFn):
 
         triggering_tag = element.get('clarificationTag')
         user_id = element.get('user_id')
-        triggering_qa_id = element.get('question_id') or element.get('qa_id')
 
         # --- Check if this trigger belongs to the target clarification sequence --- #
         if not user_id or triggering_tag != self.clarification_tag:
             # This trigger is not part of the sequence Layer 1 manages.
             # Yield empty list for CoGroupByKey compatibility.
             if triggering_tag != self.clarification_tag:
-                 self.logger.debug(f"Layer 1: Skipping trigger for user {user_id}, tag '{triggering_tag}' != target '{self.clarification_tag}'.")
+                 self.logger.debug("Ignored an unrelated clarification trigger")
             yield beam.pvalue.TaggedOutput(self.OUTPUT_CANDIDATES_TAG, (user_id or 'UNKNOWN', []))
             return
 
         # --- Fetch the sequence using the helper --- #
         if not self.db or not self.prediction_client or not self.model_endpoint:
              error_message = self.setup_error_message or "Layer1CandidateDoFn setup failed"
-             self.logger.error("%s. Cannot fetch sequence.", error_message)
+             self.logger.error("Clarification sequence unavailable")
              Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
              yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': error_message, 'user_id': user_id, 'tag': self.clarification_tag})
              yield beam.pvalue.TaggedOutput(self.OUTPUT_CANDIDATES_TAG, (user_id, []))
              return
 
         try:
-            self.logger.info(f"Layer 1: Received trigger for sequence '{self.clarification_tag}' for user {user_id} (QA: {triggering_qa_id}). Fetching sequence.")
+            self.logger.info("Received a clarification trigger")
 
             # --- Fetch the sequence using the helper --- #
             qa_sequence = get_qas_by_tag(self.db, self.qa_collection_name, user_id, self.clarification_tag, self.logger)
             # *** Placeholder removed ***
 
             if not qa_sequence:
-                 self.logger.warning(f"Layer 1: No QA sequence found for tag '{self.clarification_tag}' for user {user_id}, despite trigger. Skipping LLM call.")
+                 self.logger.warning("No matching clarification sequence")
                  yield beam.pvalue.TaggedOutput(self.OUTPUT_CANDIDATES_TAG, (user_id, []))
                  return
 
-            # No Max Depth Check
-            current_depth = len(qa_sequence)
 
             # --- Call LLM with the sequence context --- #
             clarification_candidates, layer1_error_message = self._call_llm_for_clarification(user_id, qa_sequence)
@@ -1160,13 +1147,13 @@ class Layer1CandidateDoFn(beam.DoFn):
                 Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
                 yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': layer1_error_message, 'user_id': user_id, 'element': element, 'partial_candidate_generation_failure': True})
 
-            self.logger.info(f"Layer 1: Generated {len(clarification_candidates)} clarification candidates for user {user_id} (Sequence Turn {current_depth+1}).")
+            self.logger.info("Clarification candidates ready")
             yield beam.pvalue.TaggedOutput(self.OUTPUT_CANDIDATES_TAG, (user_id, clarification_candidates))
 
-        except Exception as e:
-            self.logger.error(f"Error in Layer1CandidateDoFn process for user {user_id}, tag {self.clarification_tag}: {e}", exc_info=True)
+        except Exception:
+            self.logger.error("Clarification generation failed")
             Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
-            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': str(e), 'user_id': user_id, 'tag': self.clarification_tag})
+            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': "Question processing failed", 'user_id': user_id, 'tag': self.clarification_tag})
             yield beam.pvalue.TaggedOutput(self.OUTPUT_CANDIDATES_TAG, (user_id, []))
 
 # ... (Layer2CandidateDoFn, Layer3CandidateDoFn) ...
@@ -1226,7 +1213,7 @@ class Layer4CandidateDoFn(beam.DoFn):
 
     def setup(self):
         self.logger.info("Setting up Layer4CandidateDoFn (Assessment Templates)...")
-        setup_errors = []
+        template_load_failed = False
         try:
             self.db = firestore.Client(project=self.project_id)
             self.setup_error_message = None
@@ -1237,12 +1224,11 @@ class Layer4CandidateDoFn(beam.DoFn):
 
             # Load templates for each framework
             for framework_name, collection_name in self.framework_collections.items():
-                self.logger.info(f"Layer 4: Loading templates for framework '{framework_name}' from collection '{collection_name}'...")
+                self.logger.info("Loading assessment templates")
                 framework_templates = []
                 try:
                     docs = self.db.collection(collection_name).stream()
                     count = 0
-                    invalid_count = 0
                     for doc in docs:
                         q_data = doc.to_dict()
                         q_id = doc.id
@@ -1263,32 +1249,31 @@ class Layer4CandidateDoFn(beam.DoFn):
                             framework_templates.append(q_data)
                             count += 1
                         else:
-                            self.logger.warning(f"Layer 4: Skipping invalid template in '{collection_name}': ID={q_id}, Data={q_data}")
-                            invalid_count += 1
+                            self.logger.warning("Skipped an invalid assessment template")
 
                     self._assessment_templates[framework_name] = framework_templates
                     self.templates_loaded_counter.inc(count)
-                    self.logger.info(f"Layer 4: Loaded {count} valid templates (skipped {invalid_count} invalid) for framework '{framework_name}'.")
+                    self.logger.info("Loaded assessment templates")
 
-                except Exception as e:
-                    setup_errors.append(f"{framework_name}/{collection_name}: {e}")
-                    self.logger.error(f"Layer 4: Failed to load templates for framework '{framework_name}' from '{collection_name}': {e}", exc_info=True)
+                except Exception:
+                    template_load_failed = True
+                    self.logger.error("Assessment template load failed")
                     # Continue loading other frameworks, but preserve failures for per-element DLQ.
 
             # Log final loaded state
             loaded_summary = {fw: len(tpls) for fw, tpls in self._assessment_templates.items()}
-            self.logger.info(f"Layer 4: Finished template loading. Summary: {loaded_summary}")
-            if setup_errors:
-                self.partial_setup_error_message = f"Layer4CandidateDoFn setup failed: {'; '.join(setup_errors)}"
+            self.logger.info("Finished loading assessment templates")
+            if template_load_failed:
+                self.partial_setup_error_message = "Layer4CandidateDoFn setup failed"
                 if not any(loaded_summary.values()):
                     self.setup_error_message = self.partial_setup_error_message
 
             # TODO: Consider adding a caching layer if Firestore reads are too frequent/slow.
 
-        except Exception as e:
-            self.setup_error_message = f"Layer4CandidateDoFn setup failed: {e}"
+        except Exception:
+            self.setup_error_message = "Layer4CandidateDoFn setup failed"
             self.partial_setup_error_message = self.setup_error_message
-            self.logger.error(self.setup_error_message, exc_info=True)
+            self.logger.error("Layer4CandidateDoFn setup failed")
             # Allow pipeline to continue; process will emit the failed element to the error tag.
 
     def _get_answered_ids(self, user_history: Any) -> Set[str]:
@@ -1307,7 +1292,7 @@ class Layer4CandidateDoFn(beam.DoFn):
 
         if not self.db:
             error_message = self.setup_error_message or "Layer4CandidateDoFn setup failed"
-            self.logger.error("Layer 4 (%s): %s. Skipping.", user_id, error_message)
+            self.logger.error("Assessment stage unavailable")
             Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': error_message, 'user_id': user_id, 'element': element})
             # Yield empty list for CoGroupByKey compatibility
@@ -1316,19 +1301,19 @@ class Layer4CandidateDoFn(beam.DoFn):
 
         if self.setup_error_message and not self._assessment_templates:
             error_message = self.setup_error_message or "Layer4CandidateDoFn setup failed"
-            self.logger.error("Layer 4 (%s): %s. Skipping.", user_id, error_message)
+            self.logger.error("Skipped assessment generation")
             Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': error_message, 'user_id': user_id, 'element': element})
             yield beam.pvalue.TaggedOutput(self.OUTPUT_CANDIDATES_TAG, (user_id, []))
             return
 
         if not self._assessment_templates:
-            self.logger.debug(f"Layer 4 ({user_id}): No assessment templates loaded. Cannot generate candidates.")
+            self.logger.debug("No assessment templates available")
             yield beam.pvalue.TaggedOutput(self.OUTPUT_CANDIDATES_TAG, (user_id, []))
             return
 
         if self.partial_setup_error_message:
-            self.logger.error("Layer 4 (%s): %s. Continuing with loaded templates.", user_id, self.partial_setup_error_message)
+            self.logger.error("Continuing with available assessment templates")
             Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                 'error': self.partial_setup_error_message,
@@ -1340,7 +1325,7 @@ class Layer4CandidateDoFn(beam.DoFn):
         next_candidates = []
         try:
             answered_ids = self._get_answered_ids(user_history)
-            self.logger.debug(f"Layer 4 ({user_id}): Found {len(answered_ids)} answered question IDs in history.")
+            self.logger.debug("Checked completed assessments")
 
             # Find the next unanswered question for each framework
             for framework_name, templates in self._assessment_templates.items():
@@ -1357,24 +1342,24 @@ class Layer4CandidateDoFn(beam.DoFn):
                     unanswered_templates.sort(key=lambda tpl: tpl.get('priority', 999))
                     next_question_for_framework = unanswered_templates[0]
                     next_candidates.append(next_question_for_framework)
-                    self.logger.debug(f"Layer 4 ({user_id}): Found next candidate for '{framework_name}': ID={next_question_for_framework.get('id')}, Prio={next_question_for_framework.get('priority')}")
+                    self.logger.debug("Found the next assessment candidate")
                 else:
-                    self.logger.debug(f"Layer 4 ({user_id}): No unanswered questions found for framework '{framework_name}'.")
+                    self.logger.debug("No unanswered questions for this assessment")
 
             # Yield the list of candidates (0 to N, where N is num frameworks)
             if next_candidates:
-                self.logger.info(f"Layer 4 ({user_id}): Generated {len(next_candidates)} assessment candidates from frameworks: {[c.get('framework') for c in next_candidates]}.")
+                self.logger.info("Assessment candidates ready")
                 self.candidates_generated_counter.inc(len(next_candidates))
             else:
-                 self.logger.info(f"Layer 4 ({user_id}): No Layer 4 candidates generated (all assessment questions answered or no templates).")
+                 self.logger.info("No more assessment candidates")
                  self.no_candidates_counter.inc()
 
             yield beam.pvalue.TaggedOutput(self.OUTPUT_CANDIDATES_TAG, (user_id, next_candidates))
 
-        except Exception as e:
-            self.logger.error(f"Error in Layer4CandidateDoFn process for user {user_id}: {e}", exc_info=True)
+        except Exception:
+            self.logger.error("Assessment candidate generation failed")
             Metrics.counter(self.__class__.__name__, MetricNames.ERRORS).inc()
-            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': str(e), 'user_id': user_id}) 
+            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {'error': "Question processing failed", 'user_id': user_id})
             # Yield empty list on error for CoGroupByKey compatibility
             yield beam.pvalue.TaggedOutput(self.OUTPUT_CANDIDATES_TAG, (user_id, []))
 

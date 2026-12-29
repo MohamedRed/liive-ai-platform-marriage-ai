@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import traceback
 from typing import Any, Dict
 
 import apache_beam as beam
@@ -39,10 +38,10 @@ class FetchTopCandidatesDoFn(beam.DoFn):
         try:
             self.db = firestore.Client(project=self.project_id)
             self.setup_error_message = None
-            self.logger.info(f"FetchTopCandidatesDoFn: Firestore client initialized for project {self.project_id}.")
-        except Exception as e:
-            self.setup_error_message = f"FetchTopCandidatesDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+            self.logger.info("Scoreboard reader initialized")
+        except Exception:
+            self.setup_error_message = "FetchTopCandidatesDoFn setup failed"
+            self.logger.error("FetchTopCandidatesDoFn setup failed")
 
     def process(self, triggering_user_id: str):
         """
@@ -52,7 +51,7 @@ class FetchTopCandidatesDoFn(beam.DoFn):
         """
         if not self.db:
             error_message = self.setup_error_message or "FetchTopCandidatesDoFn setup failed"
-            self.logger.error("%s. Skipping fetch.", error_message)
+            self.logger.error("Scoreboard read unavailable")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                 "error_message": error_message,
@@ -63,10 +62,7 @@ class FetchTopCandidatesDoFn(beam.DoFn):
         try:
             source = current_member(self.db, triggering_user_id)
             if not source["profile"]:
-                self.logger.error(
-                    "FetchTopCandidatesDoFn: triggering profile %s unavailable; cannot apply authoritative hard filters.",
-                    triggering_user_id,
-                )
+                self.logger.error("Triggering profile unavailable for scoreboard lookup")
                 self.error_counter.inc()
                 yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                     "error_message": "Triggering profile unavailable for candidate fetch",
@@ -78,7 +74,7 @@ class FetchTopCandidatesDoFn(beam.DoFn):
             if not source["eligible"]:
                 yield (triggering_user_id, [])
                 return
-            self.logger.info(f"Fetching top {self.top_n} candidates for user {triggering_user_id} from scoreboard: {self.collection_name}")
+            self.logger.info("Reading ranked candidates")
             candidate_scores_ref = self.db.collection(self.collection_name)\
                                           .document(triggering_user_id)\
                                           .collection('candidate_scores')
@@ -92,9 +88,7 @@ class FetchTopCandidatesDoFn(beam.DoFn):
                     data = doc.to_dict()
                     if not eligible_pair(source, current_member(self.db, doc.id)):
                         self.filtered_out_counter.inc()
-                        self.logger.info(
-                            f"Candidate {doc.id} for user {triggering_user_id} rejected by hard eligibility filters."
-                        )
+                        self.logger.info("Rejected an ineligible scoreboard candidate")
                         continue
                     top_candidates_list.append({
                         'matched_user_id': doc.id,
@@ -107,7 +101,7 @@ class FetchTopCandidatesDoFn(beam.DoFn):
                         break
 
             if not top_candidates_list:
-                self.logger.info(f"No candidates found in scoreboard for user {triggering_user_id}")
+                self.logger.info("No ranked candidates available")
                 self.no_candidates_counter.inc()
                 yield (triggering_user_id, [])
                 return
@@ -115,13 +109,12 @@ class FetchTopCandidatesDoFn(beam.DoFn):
             self.success_counter.inc()
             yield (triggering_user_id, top_candidates_list)
 
-        except Exception as e:
-            self.logger.error(f"FetchTopCandidatesDoFn: Error fetching candidates for user {triggering_user_id}: {str(e)}\nTraceback: {traceback.format_exc()}", exc_info=True)
+        except Exception:
+            self.logger.error("Scoreboard read failed")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                "error_message": f"Firestore query failed for top candidates: {str(e)}",
+                "error_message": "Firestore query failed for top candidates",
                 "triggering_user_id": triggering_user_id,
-                "traceback": traceback.format_exc()
             })
 
 

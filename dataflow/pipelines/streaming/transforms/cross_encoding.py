@@ -37,15 +37,15 @@ class CrossEncodeDoFn(beam.DoFn):
         self.profile_fetch_error_counter = Metrics.counter('CrossEncodeDoFn', PROFILE_FETCH_ERRORS_CROSS_ENCODE)
 
     def setup(self):
-        self.logger.info(f"Setting up CrossEncodeDoFn. Initializing Firestore and loading cross-encoder model: {self.model_name}")
+        self.logger.info("Initializing the cross-encoder")
         try:
             self.db = firestore.Client(project=self.project_id)
             self.cross_encoder_model = CrossEncoder(self.model_name)
             self.setup_error_message = None
             self.logger.info("CrossEncodeDoFn setup complete.")
-        except Exception as e:
-            self.setup_error_message = f"CrossEncodeDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+        except Exception:
+            self.setup_error_message = "CrossEncodeDoFn setup failed"
+            self.logger.error("CrossEncodeDoFn setup failed")
 
     def process(self, element):
         if self.db is None or self.cross_encoder_model is None:

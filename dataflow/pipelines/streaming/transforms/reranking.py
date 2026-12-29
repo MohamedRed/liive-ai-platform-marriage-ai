@@ -36,7 +36,7 @@ def read_pdf_from_firebase(project_id: str, bucket_name: str, file_path: str) ->
         bucket = storage_client.bucket(bucket_name)
         blob = bucket.blob(file_path)
 
-        logger.info(f"Downloading PDF from gs://{bucket_name}/{file_path}")
+        logger.info("Reading the reference PDF")
         pdf_content = blob.download_as_bytes()
 
         pdf_reader = PyPDF2.PdfReader(io.BytesIO(pdf_content))
@@ -45,10 +45,10 @@ def read_pdf_from_firebase(project_id: str, bucket_name: str, file_path: str) ->
             extracted_text = page.extract_text()
             if extracted_text:
                  text += extracted_text + "\n"
-        logger.info(f"Successfully extracted text from PDF: {len(text)} characters.")
+        logger.info("Extracted PDF text")
         return text
     except Exception as e:
-        logger.error(f"Failed to read PDF from Firebase Storage gs://{bucket_name}/{file_path}: {e}", exc_info=True)
+        logger.error("Reference PDF read failed")
         # Surface setup-time instruction load failures with the owning DoFn name
         # so DLQ rows identify the active reranking boundary.
         raise RuntimeError("RerankMatchesDoFn setup failed") from e
@@ -90,14 +90,9 @@ class RerankMatchesDoFn(CompatibilityRequest, beam.DoFn):
             self.setup_error_message = None
             self.logger.info("RerankMatchesDoFn setup complete.")
 
-        except Exception as e:
-            error_message = str(e)
-            self.setup_error_message = (
-                error_message
-                if error_message.startswith("RerankMatchesDoFn setup failed")
-                else f"RerankMatchesDoFn setup failed: {e}"
-            )
-            self.logger.error(self.setup_error_message, exc_info=True)
+        except Exception:
+            self.setup_error_message = "RerankMatchesDoFn setup failed"
+            self.logger.error("RerankMatchesDoFn setup failed")
 
     def process(self, element):
         if not self.db or not self.openai_client or not self.ai_instructions:
