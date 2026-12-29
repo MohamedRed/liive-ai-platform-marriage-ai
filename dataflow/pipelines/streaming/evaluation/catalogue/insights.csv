@@ -1,0 +1,26 @@
+id,area,sensitivity,source,rationale,review
+L6_comfort,connection,ordinary,mercy,People can welcome different forms of support on hard days.,proposed
+L6_appreciation,connection,ordinary,connection,Everyday efforts can go unnoticed when people express thanks differently.,proposed
+L6_rest,connection,ordinary,mercy,Separate needs for rest and time together can coexist.,proposed
+L6_attention,connection,ordinary,connection,A change in routine can change how someone experiences closeness.,proposed
+L6_pause,communication,private,counselling,Partners may need different amounts of time before resuming a difficult discussion.,proposed
+L6_repair,communication,private,counselling,Repair can require a practical change as well as an apology.,proposed
+L6_decisions,communication,ordinary,consult,The threshold for a joint decision differs among households.,proposed
+L6_advice,communication,private,counselling,Trust and confidentiality matter when seeking outside help.,proposed
+L6_worship,faith,private,consult,Religious practices can have different rhythms in one home.,proposed
+L6_ramadan,faith,ordinary,mercy,A changed schedule can shift the work of preparing meals and caring for others.,proposed
+L6_traditions,faith,private,consult,Cultural customs may be meaningful to one partner and new to the other.,proposed
+L6_guests,family,ordinary,consult,Household privacy and hospitality can call for advance planning.,proposed
+L6_elders,family,private,parents,"Care for an older relative can affect time, travel and responsibilities.",proposed
+L6_family_time,family,ordinary,parents,Visiting two households can mean balancing travel and rest.,proposed
+L6_children,care,sensitive,care,Different hopes about parenting may need a conversation at a mutually comfortable time.,proposed
+L6_parental_leave,care,sensitive,leave,"Work, study and caregiving schedules can interact.",proposed
+L6_routines,care,ordinary,consult,Planning and remembering tasks takes effort alongside doing them.,proposed
+L6_study,plans,ordinary,consult,A return to study can change schedules and household roles.,proposed
+L6_move,plans,private,consult,A possible move raises practical questions beyond a distance preference.,proposed
+L6_budget,money,private,budget,Planning habits matter even without sharing figures.,proposed
+L6_giving,money,private,spending,Generosity and spending limits can both matter to a household.,proposed
+L6_loans,money,sensitive,lending,Families may understand the same offer of help as a loan or a gift.,proposed
+L6_photos,privacy,private,consent,Agreement to take a picture does not settle who can see it.,proposed
+L6_location,privacy,sensitive,location,Pressure to share a live location can put privacy and safety at risk.,proposed
+L6_confidence,privacy,private,dignity,Respecting a confidence can matter alongside access to trusted support.,proposed
