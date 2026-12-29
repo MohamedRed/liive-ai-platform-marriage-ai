@@ -1,0 +1,66 @@
+name: Native account contracts
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [before-release]
+    paths:
+      - '.github/workflows/native-contracts.yml'
+      - 'native/android/app/src/main/java/com/justmarriage/app/**'
+      - 'native/android/gradle/wrapper/**'
+      - 'native/ios/JustMarriage/**'
+      - 'native/scripts/check-emulator-clients.sh'
+      - 'native/tests/EmulatorClient.*'
+      - 'scripts/registration-smoke/native-clients.cjs'
+      - 'scripts/registration-smoke/synthetic-identity.cjs'
+      - 'scripts/registration-smoke/wali.cjs'
+      - 'functions-nodejs/**'
+      - 'packages/database-types/**'
+      - 'firebase.registration.json'
+  push:
+    branches: [before-release, 'codex/**']
+    paths:
+      - '.github/workflows/native-contracts.yml'
+      - 'native/android/app/src/main/java/com/justmarriage/app/**'
+      - 'native/android/gradle/wrapper/**'
+      - 'native/ios/JustMarriage/**'
+      - 'native/scripts/check-emulator-clients.sh'
+      - 'native/tests/EmulatorClient.*'
+      - 'scripts/registration-smoke/native-clients.cjs'
+      - 'scripts/registration-smoke/synthetic-identity.cjs'
+      - 'scripts/registration-smoke/wali.cjs'
+      - 'functions-nodejs/**'
+      - 'packages/database-types/**'
+      - 'firebase.registration.json'
+
+permissions:
+  contents: read
+
+jobs:
+  shared-account:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: functions-nodejs/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check Swift and prepare the Kotlin compiler
+        run: |
+          swiftc --version
+          native/android/gradlew --version --no-daemon
+      - name: Build account handlers
+        run: |
+          npm --prefix functions-nodejs install --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+          npm --prefix functions-nodejs run build
+      - name: Exercise Kotlin and Swift against the same fictional account
+        run: |
+          functions-nodejs/node_modules/.bin/firebase emulators:exec --only auth,firestore \
+            --config firebase.registration.json --project demo-just-married \
+            'bash native/scripts/check-emulator-clients.sh'

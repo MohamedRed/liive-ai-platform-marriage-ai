@@ -24,4 +24,26 @@ The agent can ask `verify_identity` with an empty object. The client verifies th
 
 The agent calls `interview_profile` and `review_interview_answer` both read the current owner’s answers with the private session ID. The server verifies the identity proof, interview and expiry, and supplies a separate confirmed profile capped at 14,000 UTF-8 bytes. Only this profile string is returned for history requests. Each new proposal has a unique request ID and must agree with existing wording and section. One editable draft can be open at a time. An authenticated server receipt is required before the client tells the agent an answer was saved.
 
-The Kotlin and Swift suites cover room and caller checks, malformed drafts, replay, discard, expiry, duplicate taps, retries and late receipts. The Firebase emulator exercises the actual server handlers. Device permissions, audio routing, provider behavior and interruption timing still require a separately approved staging run.
+The Kotlin and Swift suites cover room and caller checks, malformed drafts, replay, discard, expiry, duplicate taps, retries and late receipts. Device permissions, audio routing, provider behavior and interruption timing still require a separately approved staging run.
+
+## Shared account check
+
+The [native account workflow](../../.github/workflows/native-contracts.yml) runs both clients against the same fictional account. The Android client goes first in one run and the iOS client goes first in the other. Both sign in and read the same snapshot before either can write.
+
+1. The first client saves preferences, confirms an edited voice draft, repeats both requests after a simulated missing receipt, opts in and withdraws.
+2. The second client attempts an outdated profile edit, preference edit and opt-in. All three must fail. It reloads, moves city and opens a new interview. The confirmed Swedish answer is available in its history. The unconfirmed speech is absent. It saves an Arabic profile edit and repeats that submission.
+3. The original interview must lose its identity check, history and write access. Both clients must see the same new preferences and answer. Both prepare another edit. Revoking the identity evidence must block both reads and pending saves.
+4. Firestore must contain two edit receipts and two matching events with corresponding IDs. No question, draft or answer text may appear in those events.
+
+The test compiles the Kotlin client for the JVM with Android JSON and intercepts HTTPS connections there. It compiles a temporary copy of the Swift client with a local URL protocol in its ephemeral session. The processes exchange requests through private pipes. The test driver permits only the loopback Auth emulator and selected exported Node handlers backed by the Firestore emulator. In-memory identity evidence and local room tickets require no provider connection. No room is joined. The check does not exercise the platform UI, Firebase callable HTTP gateway or device lifecycle.
+
+On Linux use Node 22, Java 21, Swift 6 and the built Node functions. The script fetches two checksum-pinned JVM test libraries from Maven Central. Run from the repository root.
+
+```sh
+native/android/gradlew --version
+functions-nodejs/node_modules/.bin/firebase emulators:exec --only auth,firestore \
+  --config firebase.registration.json --project demo-just-married \
+  'bash native/scripts/check-emulator-clients.sh'
+```
+
+For an existing local Swift toolchain image, set `JM_SWIFT_IMAGE` to its tag. The container runs without networking and the command never pulls an image.
