@@ -10,7 +10,7 @@ import { proposalCopy } from './proposals/copy';
 import { ProposalDialog } from './proposals/dialog';
 import { decide, percentage, useProposals } from './proposals/service';
 
-export type VideoRequest = { uid: string; revision: string; language: Language };
+export type VideoRequest = { wali: boolean; uid: string; revision: string; language: Language };
 type VideoAction = { initialLanguage?: Language; onVideo?: (request: VideoRequest) => void };
 
 function Decision({ uid, row, language, multiple, onVideo }: VideoAction & {
@@ -48,7 +48,7 @@ function Decision({ uid, row, language, multiple, onVideo }: VideoAction & {
       {row.introduced && recorded && !pending && !confirming && !error &&
         <Conversation key={uid + row.revision} uid={uid} row={row} language={language} />}
       {row.introduced && onVideo && !pending && !confirming && !error &&
-        <button onClick={() => onVideo({ uid, revision: row.revision, language })}>{text.video}</button>}
+        <button onClick={() => onVideo({ uid, wali: review, revision: row.revision, language })}>{text.video}</button>}
       {error && <p role="alert">{text.error}</p>}
       {confirming && <p>{confirming === 'block' ? text.blockNote : text.confirm}</p>}
       <footer className={confirming ? 'jm-end' : ''}>

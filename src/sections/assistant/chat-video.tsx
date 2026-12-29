@@ -1,19 +1,20 @@
+import type { Admission } from './proposals/video-session';
 import type { VideoRequest } from './match-making';
 
 import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { getFunctions, httpsCallable } from 'firebase/functions';
-import { Room, RoomEvent, Track } from 'livekit-client';
+import { Room, Track } from 'livekit-client';
 
 import { AUTH, firebaseApp } from 'src/lib/firebase';
 
 import { proposalCopy } from './proposals/copy';
+import { checkAdmission, joinVideo } from './proposals/video-session';
 import { videoCopy } from './proposals/video-copy';
 
 import './interview/review.css';
 import './proposals/styles.css';
 
-type Admission = { url: string; accessToken: string; room: string };
 type Status = 'note' | 'waiting' | 'active' | 'ended' | 'failed';
 
 export function ChatVideo({ request, onClose }: { request: VideoRequest; onClose: () => void }) {
@@ -31,6 +32,9 @@ export function ChatVideo({ request, onClose }: { request: VideoRequest; onClose
     if (!room) return;
     for (const publication of room.localParticipant.trackPublications.values()) {
       publication.track?.stop();
+    }
+    for (const peer of room.remoteParticipants.values()) {
+      for (const publication of peer.trackPublications.values()) publication.track?.detach();
     }
     media.current?.replaceChildren();
     void room.disconnect();
@@ -57,8 +61,8 @@ export function ChatVideo({ request, onClose }: { request: VideoRequest; onClose
   }, [uid]);
 
   useEffect(() => {
-    if (status !== 'waiting') return undefined;
-    const timer = window.setTimeout(() => { leave(); setStatus('ended'); }, 120_000);
+    if (status !== 'waiting' && status !== 'active') return undefined;
+    const timer = window.setTimeout(() => { leave(); setStatus('ended'); }, status === 'active' ? 900_000 : 120_000);
     return () => window.clearTimeout(timer);
   }, [status]);
 
@@ -78,36 +82,23 @@ export function ChatVideo({ request, onClose }: { request: VideoRequest; onClose
       const admit = httpsCallable<{ revision: string }, Admission>(getFunctions(firebaseApp), 'livekitToken');
       const { data } = await admit({ revision });
       if (!current()) return;
-      if (!/^jm-supervised-[0-9a-f]{64}$/.test(data.room) || !data.accessToken ||
-          new URL(data.url).protocol !== 'wss:') throw Error('Invalid admission');
-      room.on(RoomEvent.Reconnecting, end);
-      room.on(RoomEvent.Disconnected, end);
-      room.on(RoomEvent.ParticipantDisconnected, end);
-      room.on(RoomEvent.TrackSubscribed, (track, publication) => {
-        if (!current()) return;
-        const match = /^seat-([0-3])-(mic|camera)$/.exec(publication.trackName);
-        if (!match) { end(); return; }
-        const element = track.attach();
-        if (track.kind === Track.Kind.Video) {
-          element.setAttribute('aria-label', Number(match[1]) < 2 ? text.participant : text.wali);
-        }
-        media.current?.appendChild(element);
-        setStatus('active');
-      });
-      room.on(RoomEvent.TrackUnsubscribed, track => track.detach().forEach(node => node.remove()));
-      await room.connect(data.url, data.accessToken);
-      if (!current() || room.name !== data.room) { await room.disconnect(); return; }
-      await room.startAudio();
-      if (!current()) return;
-      await room.localParticipant.enableCameraAndMicrophone();
-      if (!current()) { await room.disconnect(); return; }
-      const local = room.localParticipant.getTrackPublication(Track.Source.Camera)?.track;
-      if (local) {
+      checkAdmission(data, revision, request.wali);
+      await joinVideo({ room, grant: data, current, end, show: streams => {
+        const local = room.localParticipant.getTrackPublication(Track.Source.Camera)?.track;
+        if (!current() || !local || !media.current) { end(); return; }
         const self = local.attach();
         self.muted = true;
         self.setAttribute('aria-label', text.you);
-        media.current?.prepend(self);
-      }
+        media.current.appendChild(self);
+        for (const stream of streams) {
+          const element = stream.track!.attach();
+          if (stream.kind === Track.Kind.Video) {
+            element.setAttribute('aria-label', /^seat-[01]-/.test(stream.trackName) ? text.participant : text.wali);
+          }
+          media.current.appendChild(element);
+        }
+        setStatus('active');
+      } });
     } catch {
       if (roomRef.current === room) {
         leave();

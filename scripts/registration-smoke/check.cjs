@@ -11,6 +11,7 @@ const { checkDeletion } = require('./deletion.cjs');
 const { checkNetwork } = require('./network.cjs');
 
 async function main() {
+  await require('./video.cjs').checkVideo();
   const browser = await chromium.launch({ headless: true,
     ...(process.env.JM_CHROMIUM ? { executablePath: process.env.JM_CHROMIUM } : { channel: 'chrome' }), });
   let fixture;

@@ -46,7 +46,7 @@ function SmokeRoute() {
   if (location.pathname === '/video') {
     if (!session?.authenticated || !AUTH.currentUser) return null;
     return <ChatVideo request={{
-      uid: AUTH.currentUser.uid, revision: 'a'.repeat(64),
+      uid: AUTH.currentUser.uid, wali: false, revision: 'a'.repeat(64),
       language: location.search === '?ar' ? 'ar' : 'en',
     }} onClose={() => history.back()} />;
   }
