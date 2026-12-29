@@ -98,6 +98,19 @@ async function checkDeletion(fixture, browser) {
     const relation = db.doc('USER_WALI_RELATION_VERIFICATIONS/' + b.uid + '_' + b.wali);
     const queue = db.doc('MATCHING_REFRESH_QUEUE/' + b.uid);
     const previous = (await queue.get()).get('requestId');
+    const generation = randomUUID().replaceAll('-', '');
+    const ledger = db.doc('MATCHING_REFRESH_VECTOR_LEDGER/' + generation);
+    const active = db.doc('MATCHING_REFRESH_ACTIVE/' + uid);
+    const evidence = db.doc('MATCHING_REFRESH_EVIDENCE/' + uid);
+    const nested = evidence.collection('generations').doc(generation).collection('candidate_scores').doc(a.uid);
+    const catalog = db.doc('MATCHING_REFRESH_CONTROL/catalog');
+    const before = (await catalog.get()).get('revision') ?? 0;
+    const vectorOwner = role === 'uid' ? uid : a.uid;
+    await Promise.all([
+      active.set({ generationId: generation, answerCache: ['synthetic'] }),
+      ledger.set({ state: 'active', userId: vectorOwner, vectorIds: ['synthetic'] }),
+      evidence.set({ activeGenerationId: generation }), nested.set({ score: 0.5 }),
+    ]);
     const answer = db.collection('QA_EDIT_LOGS').doc();
     const outbox = db.collection('MATCHING_EVENT_OUTBOX').doc();
     const receipt = receiptFor(db, uid);
@@ -130,6 +143,21 @@ async function checkDeletion(fixture, browser) {
     assert.notEqual(changed, previous);
     await deliver();
     assert.equal((await queue.get()).get('requestId'), changed);
+    assert.equal((await active.get()).exists, false);
+    assert.equal((await evidence.get()).exists, false);
+    assert.equal((await nested.get()).exists, false);
+    assert.equal((await evidence.collection('generations').get()).empty, true);
+    assert.equal((await catalog.get()).get('revision'), before + 1);
+    const entry = (await ledger.get()).data();
+    if (role === 'uid') {
+      assert.equal(entry.state, 'retired');
+      assert.equal(entry.cleanupAfter.toMillis() > Date.now(), true);
+      assert.equal((await queue.get()).exists, false);
+    } else {
+      assert.equal(entry.state, 'active');
+      assert.equal(entry.cleanupAfter, undefined);
+      assert.equal((await queue.get()).get('pending'), true);
+    }
     await users.createUserDocuments.run(account, {});
     await provider.deliver(oldSession);
     await countSignup(db, uid, Date.now(), { code: link.code, consent: true });
@@ -158,6 +186,7 @@ async function checkDeletion(fixture, browser) {
     await assert.rejects(provider.start(uid), denied);
     assert.equal((await db.doc('ID_VERIFICATIONS/' + a.uid).get()).get('status'), 'verified');
     probe('revoked');
+    assert.equal((await evidence.collection('generations').get()).empty, true);
     await approved.assertStale();
     console.log('Auth deletion, stale session, revoked contact, cleanup and replay passed for ' + role + '.');
   }

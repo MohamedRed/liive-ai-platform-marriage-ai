@@ -27,6 +27,12 @@ EVIDENCE = "MATCHING_REFRESH_EVIDENCE"
 RECONCILE_SECONDS = 900
 
 
+def removed(source):
+    profile = source.get("profile") or {}
+    metadata = profile.get("userMetadata")
+    return isinstance(metadata, dict) and metadata.get("isDeleted") is True
+
+
 class RefreshStore(VectorRegistry):
     def __init__(self, db, args=None):
         self.db = db
@@ -75,11 +81,15 @@ class RefreshStore(VectorRegistry):
         @firestore.transactional
         def apply(tx):
             data = snapshot_data(ref.get(transaction=tx))
-            if data.get("pending") is True:
-                return True
             if recovery and not data:
                 return False
             source = self.source(user, tx)
+            if removed(source):
+                if data:
+                    tx.delete(ref)
+                return False
+            if data.get("pending") is True:
+                return True
             catalog = snapshot_data(self.catalog_ref().get(transaction=tx)).get("revision", 0)
             policy = self.matching_policy(tx)
             if (
@@ -114,6 +124,9 @@ class RefreshStore(VectorRegistry):
             if lease is not None and lease > now:
                 return None, lease
             source = self.source(user, tx)
+            if removed(source):
+                tx.delete(ref)
+                return None, None
             claim = {
                 "user": user, "request_id": data["requestId"],
                 "attempt_id": attempt, "source": source,
@@ -167,15 +180,18 @@ class RefreshStore(VectorRegistry):
         ref = (self.db.collection(EVIDENCE).document(claim["user"])
                .collection("generations").document(generation))
         # Each document has bounded evidence; no raw interview text is stored here.
-        batch = self.db.batch()
-        batch.set(ref, {"generationId": generation, "createdAt": firestore.SERVER_TIMESTAMP,
-                        "sourceVersions": claim["source"]["versions"],
-                        "retrievalContext": claim.get("retrieval_context"),
-                        "queryCache": claim.get("query_cache", []),
-                        "matchingPolicyKey": claim.get("matching_policy", {}).get("key")})
-        for candidate_id, data in candidates.items():
-            batch.set(ref.collection("candidate_scores").document(candidate_id), data)
-        batch.commit()
+        @firestore.transactional
+        def stage(tx):
+            self.assert_claim(tx, claim)
+            tx.set(ref, {"generationId": generation, "createdAt": firestore.SERVER_TIMESTAMP,
+                         "sourceVersions": claim["source"]["versions"],
+                         "retrievalContext": claim.get("retrieval_context"),
+                         "queryCache": claim.get("query_cache", []),
+                         "matchingPolicyKey": claim.get("matching_policy", {}).get("key")})
+            for candidate_id, data in candidates.items():
+                tx.set(ref.collection("candidate_scores").document(candidate_id), data)
+
+        stage(self.db.transaction())
 
     def finish(self, claim, active, catalog_revision, candidate_versions, match_payload, suggestion_payload):
         """Atomically publish evidence and results only for current snapshots."""

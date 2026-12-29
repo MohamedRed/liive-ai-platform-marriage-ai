@@ -1,5 +1,6 @@
 import { Firestore, Query, Timestamp } from "firebase-admin/firestore";
 import { LEGACY_COLLECTIONS as tables } from "@livve-1/database-types";
+import { ownedEvidence, retireMatching } from "./matching-removal";
 import { requestRefresh } from "./refresh";
 import { receiptFor } from "./referrals";
 
@@ -43,8 +44,9 @@ export async function closeDeletedAccount(db: Firestore, uid: string) {
   const profile = db.collection(tables.USER_INFO).doc(uid);
   await db.runTransaction(async tx => {
     const account = await tx.get(profile);
-    if (account.get("userMetadata.isDeleted") === true && account.get("revokedAt")) return;
     const now = Timestamp.now();
+    await retireMatching(tx, db, uid, now);
+    if (account.get("userMetadata.isDeleted") === true && account.get("revokedAt")) return;
     // Keep the revocation marker so delayed signup work cannot recreate the owner.
     tx.set(profile, { userMetadata: { isDeleted: true }, revokedAt: now });
     for (const name of [
@@ -53,7 +55,6 @@ export async function closeDeletedAccount(db: Firestore, uid: string) {
       "NEXT_QUESTION_SUGGESTIONS", "MARRIAGE_PROFILE_SUMMARIES",
     ]) tx.delete(db.collection(name).doc(uid));
     tx.delete(receipt);
-    requestRefresh(tx, db, uid, now);
   });
 
   // The account and identity change above already invalidate both sides of
@@ -64,4 +65,6 @@ export async function closeDeletedAccount(db: Firestore, uid: string) {
   await clearOwned(db, db.collection("ID_SESSION_OWNERS").where("uid", "==", uid));
   await clearOwned(db, db.collection(tables.QA_EDIT_LOGS).where("userId", "==", uid));
   await clearOwned(db, db.collection("MATCHING_EVENT_OUTBOX").where("userId", "==", uid));
+  // Generation and candidate documents survive deletion of their parent.
+  await db.recursiveDelete(ownedEvidence(db, uid));
 }

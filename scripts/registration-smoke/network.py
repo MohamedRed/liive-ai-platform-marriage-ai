@@ -66,6 +66,7 @@ elif state == "enrolled":
         })
     claim, _ = store.claim(invited)
     assert claim["source"]["eligible"]
+    store.write_evidence(claim, {direct: {"score": 0.5}})
     # Keep only test state, outside the production source and queue collections.
     db.document("SMOKE_CLAIMS", invited).set({
         "user": invited, "request_id": claim["request_id"], "attempt_id": claim["attempt_id"],
@@ -97,6 +98,17 @@ elif state == "preferenceEdit":
 elif state in ("revoked", "withdrawn"):
     assert left["eligible"] and not right["eligible"]
     previous = db.document("SMOKE_CLAIMS", invited).get().to_dict()
+    if state == "revoked" and right["profile"].get("userMetadata", {}).get("isDeleted") is True:
+        assert not store.wake(invited)
+        assert not store.wake(invited, recovery=True)
+        assert store.claim(invited) == (None, None)
+        assert not store.queue_ref(invited).get().exists
+    try:
+        store.write_evidence(previous, {direct: {"score": 0.1}})
+    except SupersededRefresh:
+        pass
+    else:
+        raise AssertionError("Stale matching evidence was written")
     try:
         store.renew(previous)
     except SupersededRefresh:

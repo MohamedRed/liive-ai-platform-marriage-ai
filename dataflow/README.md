@@ -330,8 +330,11 @@ upsert. The cleanup ledger fences retired/abandoned generations and retries
 ID-specific deletes after a grace period during subsequent refresh activity.
 It never authorizes deleting an active generation. Inactive generations
 cannot affect retrieval even before physical deletion. Cleanup when there
-is no refresh activity, old evidence retention, and account-deletion
-requirements still require operational lifecycle work.
+is no refresh activity and historical retention still require operational
+lifecycle work. In the isolated sandbox [owner deletion](../docs/account-removal.md)
+removes the owner’s active manifest and staged evidence tree. Staging verifies
+the lease and source in the same transaction as the writes. External vector
+erasure remains unverified.
 
 **Incremental answer processing (JM-02).** Compatible active vector manifests
 now contain a server-only per-answer fingerprint and the associated vector IDs.
