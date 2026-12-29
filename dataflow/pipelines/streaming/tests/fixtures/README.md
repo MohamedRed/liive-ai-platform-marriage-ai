@@ -20,6 +20,10 @@ nDCG exclude cases with no positive labels and report their denominators.
 Precision uses k as its denominator, penalizing short lists. These metrics
 measure agreement with labels, not probability of marriage success.
 
+## Long interview diagnostics
+
+The [multilingual experiment](../../../../../docs/interview-evaluation.md) adds longer cases with explicit requirements, directional judgments, corrections and conflicting evidence. Its synthetic results cannot enter the automatic tuner.
+
 ## Production-stage compatibility benchmark
 
 `compatibility_benchmark.json` contains 24 invented profiles, five isolated
