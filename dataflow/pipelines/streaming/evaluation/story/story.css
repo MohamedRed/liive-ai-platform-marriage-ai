@@ -1,0 +1,35 @@
+* { box-sizing: border-box }
+body { background: #fcfaf5; color: #173b39; font: 1.0625rem/1.6 system-ui, sans-serif; margin: 0 }
+header,main { width: min(90%, 45rem); margin-inline: auto }
+header,.modes,.actions { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem }
+header { justify-content: space-between; margin-block: 1.5rem 2rem }
+strong, h1 { font-family: Georgia, serif }
+strong { font-size: 1.375rem }
+h1 { font-size: clamp(2rem, 5vw, 3.35rem); line-height: 1.18; font-weight: 500; margin-block: 0 1rem }
+h2 { font-size: 1.25rem; line-height: 1.5; margin-block: 1.5rem .35rem }
+p { margin-block: 0 1rem }
+:lang(ar) { line-height: 1.85 }
+select,button { background: transparent; color: inherit; border: none; font: inherit; font-size: 1rem;
+  cursor: pointer; padding: .55rem .8rem; border-radius: .45rem; max-width: 100%; min-height: 44px }
+select { background: #ebece3 }
+button:hover { background: #e7e7de }
+.primary { padding-inline: 1.4rem; background: #125451; color: white; font-weight: 600 }
+.primary:hover { background: #103f3d }
+:focus-visible { outline: 3px solid #985620; outline-offset: 3px }
+article:focus,h2:focus { outline: none }
+figure { margin: 1.15rem 0 0; position: relative; overflow: hidden; border-radius: .65rem; aspect-ratio: 12/5 }
+figure img { display: block; width: 100%; position: absolute; inset: 0; }
+#train { width: 58%; top: 42%; left: 18% }
+.moving #train { animation: arrive 7s cubic-bezier(.3,.38,.3,1) both; animation-play-state: paused }
+.moving #table { animation: focus 7s ease-out both; animation-play-state: paused; transform-origin: center bottom }
+.moving.playing #train,.moving.playing #table { animation-play-state: running }
+@keyframes arrive { from { transform: translateX(-135%) } to { transform: translateX(0) } }
+@keyframes focus { from { transform: scale(.94) translateY(5%) } to { transform: scale(1) } }
+#reflect { color: #74432a; font-weight: 550 }
+.actions { margin-block-start: 1.45rem }
+#privacy { font-size: .92rem; color: #4e6462; margin: 1.5rem 0 2rem }
+@media (max-width: 480px) {
+  header { margin-block: .75rem 1.2rem }
+  .actions { gap: .3rem }
+  .primary { padding-inline: 1rem }
+}

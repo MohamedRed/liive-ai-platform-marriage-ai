@@ -14,6 +14,7 @@ on:
       - 'functions-python/video_bridge.py'
       - 'functions-python/main.py'
       - 'scripts/registration-smoke/**'
+      - 'dataflow/pipelines/streaming/evaluation/story/**'
       - 'livekit-openai-agent/**'
       - 'dataflow/pipelines/streaming/transforms/**'
       - 'dataflow/pipelines/streaming/utils/**'
@@ -34,6 +35,7 @@ on:
       - 'functions-python/video_bridge.py'
       - 'functions-python/main.py'
       - 'scripts/registration-smoke/**'
+      - 'dataflow/pipelines/streaming/evaluation/story/**'
       - 'livekit-openai-agent/**'
       - 'dataflow/pipelines/streaming/transforms/**'
       - 'dataflow/pipelines/streaming/utils/**'
@@ -91,6 +93,8 @@ jobs:
           npm --prefix functions-nodejs install --legacy-peer-deps --ignore-scripts --no-audit --no-fund
           npm --prefix functions-nodejs run build
           scripts/registration-smoke/node_modules/.bin/tsc -p scripts/registration-smoke/tsconfig.json
+      - name: Check offline story in four languages
+        run: node scripts/registration-smoke/story.cjs
       - name: Check signup, phone, identity, voice confirmation and matching in Chrome
         run: |
           set -o pipefail

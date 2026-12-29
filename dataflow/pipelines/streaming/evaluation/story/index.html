@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'">
+<title>The last train</title>
+<link rel="stylesheet" href="story.css">
+<script defer src="copy.js"></script>
+<script defer src="story.js"></script>
+</head>
+<body>
+<header>
+  <strong>Just Married</strong>
+  <select id="language" dir="auto" aria-label="Language">
+    <option value="en">English</option>
+    <option value="sv">Svenska</option>
+    <option value="fr">Français</option>
+    <option value="ar">العربية</option>
+  </select>
+</header>
+<main>
+  <h1 id="title"></h1>
+  <section id="reading">
+    <div class="modes">
+      <select id="mode">
+        <option value="text"></option>
+        <option value="art"></option>
+        <option value="motion"></option>
+      </select>
+      <button type="button" id="play" hidden></button>
+    </div>
+    <figure hidden>
+      <img id="art" src="winter.svg" alt="">
+      <img id="train" src="train.svg" alt="">
+      <img id="table" src="tea.svg" alt="">
+    </figure>
+    <article tabindex="-1" aria-live="polite" aria-atomic="true">
+      <h2 id="chapter"></h2>
+      <p id="scene"></p>
+      <p id="reflect"></p>
+    </article>
+    <div class="actions">
+      <button id="next" class="primary"></button>
+      <button id="back"></button>
+      <button id="skip"></button>
+    </div>
+  </section>
+  <section id="ending" hidden>
+    <h2 id="done" tabindex="-1"></h2>
+    <button id="restart" class="primary"></button>
+  </section>
+  <p id="privacy"></p>
+</main>
+</body>
+</html>

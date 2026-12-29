@@ -24,3 +24,11 @@ Run `python3 -m dataflow.pipelines.streaming.evaluation.discovery`. Six authored
 Provider spend was zero. The fixed English examples test the comparison method. They cannot establish the performance or cost of generative spouse simulations. No discovery output is eligible for participant use or training.
 
 For cultural usefulness, give independent reviewers the same shuffled, blinded `review_sheet(exercise())` with both fictional perspectives. Ask whether the question fits this context without imposing a family structure, gender role or cultural norm. Record a boolean per code. Check independence separately. Pass at least two complete sheets to `report` for the proportion of unique scene and question pairs unanimously considered useful. Resolve concerns separately even if the aggregate score is high. No ratings have been collected.
+
+## The last train
+
+This [offline story](../dataflow/pipelines/streaming/evaluation/story/index.html) has three scenes set in Uppsala. The reader considers a visit, learns of a cancellation and then hears about a night shift. The prompts invite reflection as each piece of context arrives. Readers can go back, skip the entire story or read again. No response is requested by the software, scored, saved or sent. This exercise is separate from participant interviews and matching.
+
+Text is the default. All four languages use the same original artwork and the same story across formats. Animation requires pressing play and can be paused or replayed. The silent train arrives in seven seconds. Switching formats or languages stops motion and keeps the current scene.
+
+Run `node scripts/registration-smoke/story.cjs` with the smoke package installed. The check serves the local files through intercepted Chromium requests and tests English, Swedish, French and RTL Arabic. Use `JM_CHROMIUM` for an explicit Chromium binary. No account or server is needed.
