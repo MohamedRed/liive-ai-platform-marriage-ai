@@ -6,14 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -23,14 +17,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.justmarriage.design.*
-import kotlinx.coroutines.delay
 
 enum class CounselorMode { Voice, Text }
 
@@ -38,9 +30,11 @@ enum class CounselorMode { Voice, Text }
 fun CounselorHomeScreen(
     modifier: Modifier = Modifier,
     initialMode: CounselorMode = CounselorMode.Voice,
-    initialConnected: Boolean = true,
+    initialConnected: Boolean = false,
+    preview: Boolean = false,
     onTab: (AppTab) -> Unit,
 ) {
+    var language by remember { mutableStateOf(ReviewLanguage.English) }
     var mode by remember { mutableStateOf(initialMode) }
     var connected by remember { mutableStateOf(initialConnected) }
     var boundaryNotice by remember { mutableStateOf<String?>(null) }
@@ -84,14 +78,19 @@ fun CounselorHomeScreen(
                 .background(JMPalette.White.copy(alpha = 0.1f)).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            toggleChip("Talk", Icons.Filled.Mic, mode == CounselorMode.Voice) { mode = CounselorMode.Voice }
-            toggleChip("Type", Icons.Filled.ChatBubble, mode == CounselorMode.Text) { mode = CounselorMode.Text }
+            toggleChip(language.talk, Icons.Filled.Mic, mode == CounselorMode.Voice) { mode = CounselorMode.Voice }
+            toggleChip(language.review, Icons.Filled.ChatBubble, mode == CounselorMode.Text) { mode = CounselorMode.Text }
         }
 
-        if (mode == CounselorMode.Voice) {
+        if (mode == CounselorMode.Voice && preview) {
             VoiceBody(connected, onToggleConnect = { connected = !connected }, onTab = onTab)
         } else {
-            TextCounsel(Modifier.weight(1f))
+            ReviewLanguageMenu(language) { language = it }
+            if (mode == CounselorMode.Voice) {
+                Text(language.voiceUnavailable, color = JMPalette.White)
+            } else {
+                AnswerReviewPanel(Modifier.weight(1f), language)
+            }
         }
     }
 }
@@ -221,64 +220,3 @@ private fun idleBarScale(index: Int): Float {
 }
 
 private val IdleBarScales = listOf(0.32f, 0.44f, 0.36f, 0.52f, 0.36f, 0.44f, 0.32f)
-
-// Text conversation with the counselor.
-@Composable
-private fun TextCounsel(modifier: Modifier = Modifier) {
-    data class Msg(val me: Boolean, val text: String)
-    val replies = listOf(
-        "Thank you for sharing that. How important is it that they share your level of religious practice?",
-        "Understood. And how do you both imagine sharing responsibilities at home, in light of Islamic guidance?",
-        "That's helpful. When you picture family life, where do children fit into your plans?",
-    )
-    var thread by remember { mutableStateOf(listOf(Msg(false, "Assalamu alaikum. Let's pick up where we left off — what matters most to you in a future spouse?"))) }
-    var draft by remember { mutableStateOf("") }
-    var typing by remember { mutableStateOf(false) }
-    var ri by remember { mutableStateOf(0) }
-    val listState = rememberLazyListState()
-
-    LaunchedEffect(thread.size, typing) {
-        listState.animateScrollToItem((thread.size).coerceAtLeast(0))
-    }
-    if (typing) {
-        LaunchedEffect(thread.size) {
-            delay(1400); thread = thread + Msg(false, replies[ri % replies.size]); ri++; typing = false
-        }
-    }
-
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(JMSpace.x3)) {
-        LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(thread) { m ->
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.me) Alignment.End else Alignment.Start) {
-                    if (!m.me) Text("COUNSELOR", color = JMPalette.White.copy(alpha = 0.55f),
-                        fontFamily = JMFontFamily.Sans, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                    Text(m.text, color = JMPalette.White, fontFamily = JMFontFamily.Sans, fontSize = 14.5.sp, lineHeight = 21.sp,
-                        modifier = Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(16.dp))
-                            .background(if (m.me) JMColors.primary else JMPalette.White.copy(alpha = 0.1f))
-                            .padding(horizontal = 15.dp, vertical = 11.dp))
-                }
-            }
-            if (typing) item {
-                Row(Modifier.clip(RoundedCornerShape(16.dp)).background(JMPalette.White.copy(alpha = 0.1f)).padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    repeat(3) { Box(Modifier.size(7.dp).clip(CircleShape).background(JMColors.secondary)) }
-                }
-            }
-        }
-        // Composer
-        Row(Modifier.clip(CircleShape).background(JMPalette.White.copy(alpha = 0.12f)).padding(start = 16.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) {
-                if (draft.isEmpty()) Text("Write your answer…", color = JMPalette.White.copy(alpha = 0.5f), fontSize = 14.5.sp)
-                BasicTextField(value = draft, onValueChange = { draft = it },
-                    textStyle = TextStyle(color = JMPalette.White, fontFamily = JMFontFamily.Sans, fontSize = 14.5.sp))
-            }
-            Icon(Icons.Filled.Mic, null, tint = JMPalette.White.copy(alpha = 0.6f))
-            Box(Modifier.size(40.dp).clip(CircleShape).background(JMColors.primary).clickable {
-                val t = draft.trim(); if (t.isNotEmpty()) { thread = thread + Msg(true, t); draft = ""; typing = true }
-            }, contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Filled.Send, null, tint = JMPalette.White, modifier = Modifier.size(19.dp))
-            }
-        }
-    }
-}

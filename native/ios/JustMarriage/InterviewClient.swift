@@ -1,0 +1,76 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct InterviewClient {
+    private struct SignIn: Encodable {
+        let email: String
+        let password: String
+        let returnSecureToken = true
+    }
+    private struct Auth: Decodable { let idToken: String }
+    private struct Input<T: Encodable>: Encodable { let data: T }
+    private struct Response<T: Decodable>: Decodable { let result: T }
+    private struct ListResult: Decodable { let answers: [InterviewAnswer] }
+    private struct Receipt: Decodable { let success: Bool; let revision: String }
+
+    private let project: String
+    private let webKey: String
+
+    init(bundle: Bundle = .main) {
+        project = bundle.object(forInfoDictionaryKey: "JMSandboxProject") as? String ?? ""
+        webKey = bundle.object(forInfoDictionaryKey: "JMSandboxWebKey") as? String ?? ""
+    }
+
+    var configured: Bool {
+        project.wholeMatch(of: #/[a-z][a-z0-9-]{4,28}[a-z0-9]/#) != nil &&
+            webKey.wholeMatch(of: #/[A-Za-z0-9_-]{20,128}/#) != nil
+    }
+
+    private func post<T: Encodable, Result: Decodable>(_ address: String, _ body: T, token: String? = nil) async throws -> Result {
+        guard configured, let url = URL(string: address), url.scheme == "https" else { throw URLError(.badURL) }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONEncoder().encode(body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return try JSONDecoder().decode(Result.self, from: data)
+    }
+
+    private func call<T: Encodable, R: Decodable>(_ name: String, _ data: T, token: String) async throws -> R {
+        let url = "https://us-central1-\(project).cloudfunctions.net/marriageFunctions-\(name)"
+        let response: Response<R> = try await post(url, Input(data: data), token: token)
+        return response.result
+    }
+
+    func signIn(email: String, password: String) async throws -> String {
+        let input = SignIn(email: email.trimmingCharacters(in: .whitespacesAndNewlines), password: password)
+        let auth: Auth = try await post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + webKey, input)
+        guard !auth.idToken.isEmpty else { throw URLError(.userAuthenticationRequired) }
+        return auth.idToken
+    }
+
+    func answers(token: String) async throws -> [InterviewAnswer] {
+        let list: ListResult = try await call("getReviewableAnswers", [String: String](), token: token)
+        return list.answers
+    }
+
+    func save(token: String, confirmation: Confirmation) async throws -> String {
+        let receipt: Receipt = try await call("updateUserAnswers", confirmation, token: token)
+        guard receipt.success else { throw URLError(.badServerResponse) }
+        return receipt.revision
+    }
+}

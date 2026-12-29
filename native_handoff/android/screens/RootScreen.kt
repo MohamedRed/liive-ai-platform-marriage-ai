@@ -57,7 +57,8 @@ fun RootScreen(visualScreenKey: String? = null) {
             when (tab) {
                 AppTab.Talk -> CounselorHomeScreen(
                     mod,
-                    initialMode = if (visualScreen == VisualParityScreen.TalkType) CounselorMode.Text else CounselorMode.Voice,
+                    preview = visualScreen != null,
+                    initialMode = if (visualScreen == null || visualScreen == VisualParityScreen.TalkType) CounselorMode.Text else CounselorMode.Voice,
                     initialConnected = visualScreen != VisualParityScreen.TalkIdle,
                 ) { tab = it }
                 AppTab.Matches -> MatchmakingScreen(mod, initialDetail = visualScreen == VisualParityScreen.MatchDetail)

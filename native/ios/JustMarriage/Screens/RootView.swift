@@ -38,7 +38,8 @@ struct RootView: View {
             } else {
                 TabView(selection: $app.tab) {
                     CounselorHomeView(
-                        initialMode: visualScreen == .talkType ? .text : .voice,
+                        initialMode: visualScreen == nil || visualScreen == .talkType ? .text : .voice,
+                        preview: visualScreen != nil,
                         initialListening: visualScreen != .talkIdle
                     )
                     .tag(AppTab.talk)

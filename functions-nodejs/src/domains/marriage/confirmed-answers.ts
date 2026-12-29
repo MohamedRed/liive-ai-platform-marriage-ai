@@ -60,7 +60,8 @@ export async function saveConfirmedAnswer(db: Firestore, uid: string, data: unkn
     const current = rows?.[id];
     if (previous.exists) {
       if (previous.get("userId") === uid && previous.get("questionId") === id &&
-          previous.get("source") === input.source && current?.revision === requestId && current.answer === answer &&
+          previous.get("source") === input.source && previous.get("previousRevision") === input.expectedRevision &&
+          current?.revision === requestId && current.answer === answer &&
           (input.source !== "voice" || (input.question === current.question && input.section === current.section))) {
         return { duplicate: true as const, eventId: previous.get("matchingEventId") as string };
       }

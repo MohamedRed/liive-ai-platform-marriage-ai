@@ -57,6 +57,9 @@ jobs:
         working-directory: native/android
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
+      - name: Check Kotlin answer review
+        run: bash native/scripts/check-review-android.sh
+
       - name: Check for whitespace errors
         run: git diff --check HEAD
 
@@ -84,6 +87,12 @@ jobs:
             fi
           done
           xcodebuild -version
+
+      - name: Check Swift answer review
+        working-directory: native
+        run: |
+          swiftc -swift-version 5 ios/JustMarriage/{ReviewCopy,AnswerReview,InterviewClient}.swift tests/ReviewTest.swift -o "$RUNNER_TEMP/review"
+          "$RUNNER_TEMP/review"
 
       - name: Install XcodeGen
         run: brew install xcodegen

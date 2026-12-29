@@ -15,6 +15,10 @@ WORKSPACE_ROOT = ROOT.parent
 HANDOFF_ROOT = WORKSPACE_ROOT / "native_handoff"
 ANDROID_DESIGN_FILES = ["Color.kt", "Components.kt", "Dimens.kt", "Shape.kt", "Theme.kt", "Type.kt"]
 ANDROID_SCREEN_FILES = [
+    "AnswerReview.kt",
+    "AnswerReviewPanel.kt",
+    "InterviewClient.kt",
+    "ReviewCopy.kt",
     "ChatScreen.kt",
     "CounselorHomeScreen.kt",
     "MatchmakingScreen.kt",
@@ -32,6 +36,7 @@ ANDROID_SCREEN_FILES = [
 ]
 IOS_DESIGN_FILES = ["Components.swift", "JMColor.swift", "JMFont.swift", "JMTheme.swift"]
 IOS_SCREEN_FILES = [
+    "AnswerReviewPanel.swift",
     "ChatView.swift",
     "CounselorHomeView.swift",
     "JMModels.swift",
@@ -47,7 +52,11 @@ IOS_SCREEN_FILES = [
     "WaliView.swift",
 ]
 
+IOS_REVIEW_FILES = ["AnswerReview.swift", "InterviewClient.swift", "ReviewCopy.swift"]
+
 REQUIRED = [
+    *[ROOT / "ios/JustMarriage" / name for name in IOS_REVIEW_FILES],
+    *[HANDOFF_ROOT / "ios" / name for name in IOS_REVIEW_FILES],
     ROOT / "README.md",
     ROOT / "docs/SERVICE_CONTRACTS.md",
     ROOT / "scripts/run-native-ci-locally.sh",
@@ -299,6 +308,7 @@ for path, needles in service_boundary_checks.items():
             sys.exit(1)
 
 mirror_pairs = [
+    *[(ROOT / "ios/JustMarriage" / name, HANDOFF_ROOT / "ios" / name) for name in IOS_REVIEW_FILES],
     *[
         (
             ROOT / "android/app/src/main/java/com/justmarriage/design" / name,

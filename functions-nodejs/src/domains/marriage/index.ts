@@ -8,3 +8,4 @@ export * from "./chat-handlers";
 export * from "./scheduled-handlers";
 export { updateUserAnswers } from "./confirmed-answers";
 export { startVoiceInterview } from "./interview-access";
+export { getReviewableAnswers } from "./answer-review";

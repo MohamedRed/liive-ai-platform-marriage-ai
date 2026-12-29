@@ -3,7 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { join } = require('node:path');
 const { TokenVerifier } = require('../../functions-nodejs/node_modules/livekit-server-sdk');
-const { startVoiceInterview, updateUserAnswers } = require('../../functions-nodejs/lib/domains/marriage');
+const { startVoiceInterview, updateUserAnswers, getReviewableAnswers } = require('../../functions-nodejs/lib/domains/marriage');
 
 async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   const auth = { uid, token: { email_verified: true } };
@@ -118,6 +118,13 @@ async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   const history = await page.evaluate(() => window.invoke('interview_profile', {}));
   assert.equal(JSON.parse(history)[0].answer, answer);
   assert.equal(await page.evaluate(() => window.invoke('interview_profile', {}, 'stranger')), 'unavailable');
+  const read = (data = {}, caller = auth) => getReviewableAnswers.run({ auth: caller, data });
+  assert.deepEqual(await read(), { answers: [{ questionId: fixture.questionId, question: stored.question,
+    answer, revision: stored.revision }] });
+  await assert.rejects(read({ uid }), { code: 'invalid-argument' });
+  await assert.rejects(read({}, { uid, token: {} }), { code: 'permission-denied' });
+  await assert.rejects(read({}, { uid, token: { email_verified: true, firebase: { sign_in_provider: 'anonymous' } } }),
+    { code: 'unauthenticated' });
   const retry = { ...payload, answer };
   const repeated = await save(retry);
   assert.equal(repeated.revision, fixture.requestId);
@@ -130,12 +137,16 @@ async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   }
   const update = { source: 'profile', requestId: randomUUID(), questionId: fixture.questionId,
     answer: 'Weekends with family.', expectedRevision: stored.revision, confirmed: true };
-  await save(update);
+  const receipt = await save(update);
+  assert.deepEqual(await save(update), receipt);
+  await assert.rejects(save({ ...update, requestId: randomUUID() }), { code: 'aborted' });
+  assert.equal((await read()).answers[0].revision, update.requestId);
   await assert.rejects(save({ ...retry, requestId: randomUUID(), expectedRevision: stored.revision }));
   assert.equal((await profile.get()).get('questions')[fixture.questionId].answer, update.answer);
   await session.update({ expiresAt: new Date(0) });
   await assert.rejects(save({ ...retry, requestId: randomUUID(), expectedRevision: update.requestId }));
   assert.equal((await logs.get()).size, 2);
+  assert.equal((await events.get()).size, 2);
   console.log('Voice draft, dismissal, disconnect, explicit edited confirmation, retry and stale edits passed.');
 }
 

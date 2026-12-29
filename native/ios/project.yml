@@ -16,6 +16,8 @@ targets:
       path: JustMarriage/Info.plist
       properties:
         CFBundleDisplayName: Just Marriage
+        JMSandboxProject: "$(JM_SANDBOX_PROJECT)"
+        JMSandboxWebKey: "$(JM_SANDBOX_WEB_KEY)"
         UIAppFonts:
           - Anton-Regular.ttf
           - PublicSans[wght].ttf
