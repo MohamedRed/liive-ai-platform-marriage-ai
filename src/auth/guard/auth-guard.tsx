@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 
 import { paths } from 'src/routes/paths';
-import { useRouter, usePathname, useSearchParams } from 'src/routes/hooks';
+import { useRouter, usePathname } from 'src/routes/hooks';
 
 import { CONFIG } from 'src/config-global';
 
@@ -20,21 +20,9 @@ export function AuthGuard({ children }: Props) {
 
   const pathname = usePathname();
 
-  const searchParams = useSearchParams();
-
   const { authenticated, loading } = useAuthContext();
 
   const [isChecking, setIsChecking] = useState<boolean>(true);
-
-  const createQueryString = useCallback(
-    (name: string, value: string) => {
-      const params = new URLSearchParams(searchParams.toString());
-      params.set(name, value);
-
-      return params.toString();
-    },
-    [searchParams]
-  );
 
   const checkPermissions = async (): Promise<void> => {
     if (loading) {
@@ -52,7 +40,7 @@ export function AuthGuard({ children }: Props) {
         supabase: paths.auth.supabase.signIn,
       }[method];
 
-      const href = `${signInPath}?${createQueryString('returnTo', pathname)}`;
+      const href = `${signInPath}?${new URLSearchParams({ returnTo: pathname })}`;
 
       router.replace(href);
       return;
@@ -66,7 +54,7 @@ export function AuthGuard({ children }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authenticated, loading]);
 
-  if (isChecking) {
+  if (isChecking || loading || !authenticated) {
     return <SplashScreen />;
   }
 

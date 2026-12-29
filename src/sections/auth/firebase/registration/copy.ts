@@ -15,7 +15,7 @@ export const copy = {
     check: 'Check your inbox', sent: 'Follow the link in your email to verify your account before signing in.',
     error: 'We couldn’t complete your request. Check your details and try again.',
     pending: 'Your account was created. Try again to finish setting it up.', retry: 'Finish setup',
-    invalid: 'Enter your first and last name.', used: 'This email is already registered. Please sign in.',
+    invalid: 'Enter your first and last name.',
   },
   sv: {
     terms: 'Genom att registrera dig godkänner du användarvillkoren och integritetspolicyn.',
@@ -30,7 +30,7 @@ export const copy = {
     check: 'Kolla din inkorg', sent: 'Följ länken i mejlet för att verifiera ditt konto innan du loggar in.',
     error: 'Det gick inte att slutföra din begäran. Kontrollera dina uppgifter och försök igen.',
     pending: 'Ditt konto har skapats. Försök igen för att slutföra registreringen.', retry: 'Slutför registreringen',
-    invalid: 'Ange förnamn och efternamn.', used: 'E-postadressen är redan registrerad. Logga in.',
+    invalid: 'Ange förnamn och efternamn.',
   },
   ar: {
     terms: 'بالتسجيل، فإنك توافق على شروط الخدمة وسياسة الخصوصية.',
@@ -45,7 +45,7 @@ export const copy = {
     check: 'تحقّق من بريدك', sent: 'اتبع الرابط في الرسالة لتأكيد حسابك قبل تسجيل الدخول.',
     error: 'تعذّر إكمال طلبك. تحقّق من بياناتك وحاول مرة أخرى.',
     pending: 'تم إنشاء حسابك. حاول مجددًا لإكمال إعداده.', retry: 'إكمال الإعداد',
-    invalid: 'أدخل اسمك الأول واسم العائلة.', used: 'هذا البريد مسجّل بالفعل. يرجى تسجيل الدخول.',
+    invalid: 'أدخل اسمك الأول واسم العائلة.',
   },
   fr: {
     terms: 'En vous inscrivant, vous acceptez les conditions d’utilisation et la politique de confidentialité.',
@@ -60,6 +60,6 @@ export const copy = {
     check: 'Consultez vos e-mails', sent: 'Suivez le lien reçu par e-mail pour vérifier votre compte avant de vous connecter.',
     error: 'Impossible de terminer cette opération. Vérifiez vos informations et réessayez.',
     pending: 'Votre compte a été créé. Réessayez pour terminer sa configuration.', retry: 'Terminer l’inscription',
-    invalid: 'Saisissez votre prénom et votre nom.', used: 'Cette adresse est déjà enregistrée. Connectez-vous.',
+    invalid: 'Saisissez votre prénom et votre nom.',
   },
 };

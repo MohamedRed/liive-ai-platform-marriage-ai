@@ -31,6 +31,7 @@ describe("account and interview diagnostics", () => {
       .map(name => "src/sections/assistant/" + name + ".tsx"),
     "src/sections/auth/firebase/registration/phone.tsx",
     "src/sections/auth/firebase/firebase-reset-password-view.tsx",
+    "src/sections/auth/firebase/firebase-sign-in-view.tsx",
     "src/notifications/device.ts",
     "src/utils/axios.ts",
     "src/sections/assistant/interview/api.ts",

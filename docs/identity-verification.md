@@ -14,6 +14,12 @@ This slice covers web and native onboarding in the adaptive sandbox. The backend
 
 The voice assistant can ask for a yes or no answer during an interview. Web, Android and iOS check the room agent and signed-in participant before and after the read. The server checks the active interview, current adult evidence and status projection. The agent receives only a yes or no answer. The response cannot authorize matching or contact. It never starts verification or leaves the room.
 
+## Web account access
+
+The web sign-in, password reset and verification screens use the same languages as signup. The selected language can travel in a link. Password reset requests stay on the form page, clear the address on completion and show the same message for known and unknown addresses. Sign-in errors and registration conflicts do not identify a registered address in the interface. Check provider-side email enumeration protection, abuse limits and actual delivery separately. An unverified email sign-in closes its Firebase session.
+
+The protected view hides when authentication is lost or the server status is unavailable. It checks the current verification expiry on live updates, a timer, page restoration and tab visibility changes. A separate server check still applies to protected actions.
+
 ## Native email registration
 
 In a [configured native sandbox](../native/docs/ANSWER_REVIEW.md), Profile supports Firebase email signup and sign-in. Profile setup sends only the name and display name. If setup fails after signup, the same signed-in session can retry that step. Email verification can be resent. Follow the email link and sign in again for a fresh token.

@@ -17,6 +17,9 @@ import { connectFirestoreEmulator } from 'firebase/firestore';
 
 import { AUTH, FIRESTORE, firebaseApp } from '../../src/lib/firebase';
 import { AuthProvider } from '../../src/auth/context/firebase/auth-provider';
+import { FirebaseSignInView } from '../../src/sections/auth/firebase/firebase-sign-in-view';
+import { FirebaseResetPasswordView } from '../../src/sections/auth/firebase/firebase-reset-password-view';
+import { FirebaseVerifyView } from '../../src/sections/auth/firebase/firebase-verify-view';
 import { FirebaseSignUpView } from '../../src/sections/auth/firebase/firebase-sign-up-view';
 
 connectAuthEmulator(AUTH, 'http://127.0.0.1:9198', { disableWarnings: true });
@@ -26,6 +29,7 @@ connectFirestoreEmulator(FIRESTORE, '127.0.0.1', 8876);
 connectFunctionsEmulator(getFunctions(firebaseApp), '127.0.0.1', Number(location.port));
 // Only the test bundle exposes this in-memory room. No call or microphone is opened.
 Object.assign(window, {
+  hasSignedInAccount: () => AUTH.currentUser !== null,
   async signInFixture(email: string, password: string) {
     await signInWithEmailAndPassword(AUTH, email, password);
   },
@@ -41,7 +45,12 @@ Object.assign(window, {
 
 function SmokeRoute() {
   const session = useContext(AuthContext);
-  if (location.search === '?method=phone' && session?.authenticated) {
+  if (location.pathname.endsWith('/reset-password')) return <FirebaseResetPasswordView />;
+  if (location.pathname.endsWith('/verify')) return <FirebaseVerifyView />;
+  if (location.pathname.endsWith('/sign-in')) {
+    return session?.authenticated ? <OnboardingView /> : <FirebaseSignInView />;
+  }
+  if (new URLSearchParams(location.search).get('method') === 'phone' && session?.authenticated) {
     return <OnboardingView />;
   }
   if (location.pathname === '/alerts') {

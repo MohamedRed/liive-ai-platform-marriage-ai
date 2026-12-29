@@ -1,221 +1,78 @@
-import { z as zod } from 'zod';
+import type { FormEvent } from 'react';
+
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
 
-import Link from '@mui/material/Link';
-import Alert from '@mui/material/Alert';
-import Stack from '@mui/material/Stack';
-import Divider from '@mui/material/Divider';
-import IconButton from '@mui/material/IconButton';
-import Typography from '@mui/material/Typography';
-import LoadingButton from '@mui/lab/LoadingButton';
-import InputAdornment from '@mui/material/InputAdornment';
-
+import { CONFIG } from 'src/config-global';
 import { paths } from 'src/routes/paths';
-import { useRouter } from 'src/routes/hooks';
-import { RouterLink } from 'src/routes/components';
-
-import { useBoolean } from 'src/hooks/use-boolean';
-
-import { Form, Field } from 'src/components/hook-form';
-import { Iconify, SocialIcon } from 'src/components/iconify';
-
-import { useAuthContext } from 'src/auth/hooks';
+import { useAuthContext } from 'src/auth/hooks/use-auth-context';
 import {
-  signInWithGoogle,
-  signInWithGithub,
-  signInWithTwitter,
-  signInWithPassword,
-} from 'src/auth/context/firebase';
+  requireVerifiedSignIn, signInWithGoogle, signInWithGithub, signInWithTwitter, signInWithPassword,
+} from 'src/auth/context/firebase/action';
 
-// ----------------------------------------------------------------------
+import { copy } from './registration/copy';
+import { accessCopy } from './registration/access-copy';
+import { phoneEnabled } from './registration/phone';
+import { phoneCopy } from './registration/phone-copy';
+import { AccessLayout, entryLanguage, localLink, PasswordField } from './registration/access';
 
-export type SignInSchemaType = zod.infer<typeof SignInSchema>;
-
-export const SignInSchema = zod.object({
-  email: zod
-    .string()
-    .min(1, { message: 'Email is required!' })
-    .email({ message: 'Email must be a valid email address!' }),
-  password: zod
-    .string()
-    .min(1, { message: 'Password is required!' })
-    .min(6, { message: 'Password must be at least 6 characters!' }),
-});
-
-// ----------------------------------------------------------------------
+const providers = { Google: signInWithGoogle, GitHub: signInWithGithub, Twitter: signInWithTwitter };
 
 export function FirebaseSignInView() {
-  const router = useRouter();
-
   const { checkUserSession } = useAuthContext();
+  const [language, setLanguage] = useState(entryLanguage);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const text = copy[language];
+  const labels = accessCopy[language];
+  const link = (path: string) => localLink(CONFIG.site.basePath + path, language);
 
-  const [errorMsg, setErrorMsg] = useState('');
-
-  const password = useBoolean();
-
-  const defaultValues = {
-    email: '',
-    password: '',
-  };
-
-  const methods = useForm<SignInSchemaType>({
-    resolver: zodResolver(SignInSchema),
-    defaultValues,
-  });
-
-  const {
-    handleSubmit,
-    formState: { isSubmitting },
-  } = methods;
-
-  const onSubmit = handleSubmit(async (data) => {
+  async function submit(action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError(false);
     try {
-      await signInWithPassword({ email: data.email, password: data.password });
+      await action();
       await checkUserSession?.();
-
-      router.refresh();
     } catch {
-      setErrorMsg('Check your email, password and verification status, then try again.');
+      setError(true);
+    } finally {
+      setBusy(false);
     }
-  });
+  }
 
-  const handleSignInWithGoogle = async () => {
-    try {
-      await signInWithGoogle();
-    } catch {
-      setErrorMsg('Sign-in could not be completed. Try again.');
-    }
-  };
-
-  const handleSignInWithGithub = async () => {
-    try {
-      await signInWithGithub();
-    } catch {
-      setErrorMsg('Sign-in could not be completed. Try again.');
-    }
-  };
-
-  const handleSignInWithTwitter = async () => {
-    try {
-      await signInWithTwitter();
-    } catch {
-      setErrorMsg('Sign-in could not be completed. Try again.');
-    }
-  };
-
-  const renderHead = (
-    <Stack spacing={1.5} sx={{ mb: 5 }}>
-      <Typography variant="h5">Sign in to your account</Typography>
-
-      <Stack direction="row" spacing={0.5}>
-        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-          {`Don't have an account?`}
-        </Typography>
-
-        <Link component={RouterLink} href={paths.auth.firebase.signUp} variant="subtitle2">
-          Get started
-        </Link>
-      </Stack>
-    </Stack>
-  );
-
-  const renderForm = (
-    <Stack spacing={3}>
-      <Field.Text name="email" label="Email address" InputLabelProps={{ shrink: true }} />
-
-      <Stack spacing={1.5}>
-        <Link
-          component={RouterLink}
-          href={paths.auth.firebase.resetPassword}
-          variant="body2"
-          color="inherit"
-          sx={{ alignSelf: 'flex-end' }}
-        >
-          Forgot password?
-        </Link>
-
-        <Field.Text
-          name="password"
-          label="Password"
-          placeholder="6+ characters"
-          type={password.value ? 'text' : 'password'}
-          InputLabelProps={{ shrink: true }}
-          InputProps={{
-            endAdornment: (
-              <InputAdornment position="end">
-                <IconButton onClick={password.onToggle} edge="end">
-                  <Iconify icon={password.value ? 'solar:eye-bold' : 'solar:eye-closed-bold'} />
-                </IconButton>
-              </InputAdornment>
-            ),
-          }}
-        />
-      </Stack>
-
-      <LoadingButton
-        fullWidth
-        color="inherit"
-        size="large"
-        type="submit"
-        variant="contained"
-        loading={isSubmitting}
-        loadingIndicator="Sign in..."
-      >
-        Sign in
-      </LoadingButton>
-    </Stack>
-  );
-
-  const renderSignInWithSocials = (
-    <>
-      <Divider
-        sx={{
-          my: 3,
-          typography: 'overline',
-          color: 'text.disabled',
-          '&::before, :after': { borderTopStyle: 'dashed' },
-        }}
-      >
-        OR
-      </Divider>
-
-      <Stack direction="row" justifyContent="center" spacing={1}>
-        <IconButton onClick={handleSignInWithGoogle}>
-          <SocialIcon icon="google" width={22} />
-        </IconButton>
-
-        <IconButton onClick={handleSignInWithGithub}>
-          <SocialIcon icon="github" width={22} />
-        </IconButton>
-
-        <IconButton onClick={handleSignInWithTwitter}>
-          <SocialIcon icon="twitter" width={22} />
-        </IconButton>
-      </Stack>
-    </>
-  );
+  function signIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const email = String(data.get('email')).trim();
+    const password = String(data.get('password'));
+    void submit(() => signInWithPassword({ email, password }));
+  }
 
   return (
-    <>
-      {renderHead}
-
-      {!!errorMsg && (
-        <Alert severity="error" sx={{ mb: 3 }}>
-          {errorMsg}
-        </Alert>
-      )}
-
-      <Form methods={methods} onSubmit={onSubmit}>
-        {renderForm}
-      </Form>
-
-      {import.meta.env.VITE_JM_PHONE_AUTH === 'sandbox' &&
-        <Link component={RouterLink} href={paths.auth.firebase.signUp + '?method=phone'} sx={{ mt: 2 }}>
-          Continue by phone
-        </Link>}
-      {renderSignInWithSocials}
-    </>
+    <AccessLayout language={language} onChange={setLanguage} heading={labels.welcome} intro={labels.intro}>
+      <h2>{text.signIn}</h2>
+      {error && <p role="alert">{labels.error}</p>}
+      <form onSubmit={signIn} aria-busy={busy}>
+        <fieldset disabled={busy}>
+          <label>{text.email}<input name="email" type="email" autoComplete="username" dir="ltr" required /></label>
+          <PasswordField language={language} />
+          <a className="jm-reset" href={link(paths.auth.firebase.resetPassword)}>{labels.forgot}</a>
+          <button className="jm-action" type="submit">{busy ? text.busy : text.signIn}</button>
+          {phoneEnabled && <a className="jm-phone-link" href={link(paths.auth.firebase.signUp + '?method=phone')}>
+            {phoneCopy[language].title}
+          </a>}
+          <div className="jm-social">
+            <span>{text.alternate}</span>
+            {Object.entries(providers).map(([name, login]) => (
+              <button type="button" key={name} onClick={() => submit(async () => {
+                const { user } = await login();
+                await requireVerifiedSignIn(user);
+              })}>{name}</button>
+            ))}
+          </div>
+        </fieldset>
+      </form>
+      <div className="jm-sign-in">{labels.new} <a href={link(paths.auth.firebase.signUp)}>{text.title}</a></div>
+    </AccessLayout>
   );
 }

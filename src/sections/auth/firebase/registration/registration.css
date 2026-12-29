@@ -94,3 +94,12 @@
 }
 .jm-preferences .jm-names { align-items: end; }
 .jm-join .jm-choices { align-items: start; }
+
+.jm-access h1 { font-size: clamp(43px, 5.5vw, 76px); overflow-wrap: anywhere; }
+.jm-access .jm-grid { padding-block-start: clamp(56px, 14vh, 175px); }
+.jm-access .jm-reset { justify-self: end; color: var(--muted); font-size: 14px; }
+.jm-access .jm-phone-link { text-align: center; color: var(--ink); }
+@media (max-width: 840px) {
+  .jm-access .jm-grid { padding-block-start: 40px; gap: 26px; }
+  .jm-access .jm-form form { margin-top: 12px; }
+}

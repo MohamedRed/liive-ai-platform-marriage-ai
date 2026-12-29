@@ -23,7 +23,9 @@ export function GuestGuard({ children }: Props) {
 
   const [isChecking, setIsChecking] = useState<boolean>(true);
 
-  const returnTo = searchParams.get('returnTo') || CONFIG.auth.redirectPath;
+  const requested = searchParams.get('returnTo');
+  const returnTo = requested && /^\/(?!\/)[a-zA-Z0-9_/-]+$/.test(requested)
+    ? requested : CONFIG.auth.redirectPath;
 
   const checkPermissions = async (): Promise<void> => {
     if (loading) {

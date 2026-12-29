@@ -1,9 +1,9 @@
 import type { FormEvent } from 'react';
-import type { Language } from './copy';
 
 import { useRef, useState } from 'react';
 
 import { copy } from './copy';
+import { entryLanguage, localLink, PasswordField } from './access';
 import { PhoneRegistration, phoneEnabled } from './phone';
 import { phoneCopy } from './phone-copy';
 import { RegistrationHeader } from './header';
@@ -21,13 +21,12 @@ type Props = {
 };
 
 export function Registration({ referral, signInPath, startEmail, startSocial }: Props) {
-  const [language, setLanguage] = useState<Language>('en');
+  const [language, setLanguage] = useState(entryLanguage);
   const [count, setCount] = useState(false);
-  const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [phone, setPhone] = useState(() => phoneEnabled && new URLSearchParams(window.location.search).get('method') === 'phone');
   const [sent, setSent] = useState(false);
-  const [error, setError] = useState<'error' | 'invalid' | 'pending' | 'used'>();
+  const [error, setError] = useState<'error' | 'invalid' | 'pending'>();
   const pending = useRef<Finish>();
   const text = copy[language];
   const code = count ? referral : undefined;
@@ -38,10 +37,8 @@ export function Registration({ referral, signInPath, startEmail, startSocial }: 
     setBusy(true);
     try {
       await action();
-    } catch (err) {
-      if (pending.current) setError('pending');
-      else if ((err as { code?: string })?.code === 'auth/email-already-in-use') setError('used');
-      else setError('error');
+    } catch {
+      setError(pending.current ? 'pending' : 'error');
     } finally {
       setBusy(false);
     }
@@ -98,14 +95,7 @@ export function Registration({ referral, signInPath, startEmail, startSocial }: 
                   <label>{text.last}<input name="lastName" autoComplete="family-name" maxLength={80} required /></label>
                 </div>
                 <label>{text.email}<input name="email" type="email" autoComplete="email" dir="ltr" required /></label>
-                <div>
-                  <label htmlFor="jm-password">{text.password}</label>
-                  <div className="jm-password">
-                    <input id="jm-password" name="password" type={show ? 'text' : 'password'}
-                      placeholder={text.minimum} autoComplete="new-password" minLength={6} required />
-                    <button type="button" onClick={() => setShow(!show)}>{show ? text.hide : text.show}</button>
-                  </div>
-                </div>
+                <PasswordField language={language} create />
                 {referral && (
                   <label className="jm-consent">
                     <input type="checkbox" checked={count} onChange={(event) => setCount(event.target.checked)} />
@@ -130,7 +120,7 @@ export function Registration({ referral, signInPath, startEmail, startSocial }: 
               </fieldset>
             </form>
           )}
-          <div className="jm-sign-in">{!sent && text.existing} <a href={signInPath}>{text.signIn}</a></div>
+          <div className="jm-sign-in">{!sent && text.existing} <a href={localLink(signInPath, language)}>{text.signIn}</a></div>
         </section>
       </div>
     </main>

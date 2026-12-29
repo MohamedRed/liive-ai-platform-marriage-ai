@@ -1,3 +1,5 @@
+import type { User } from 'firebase/auth';
+
 import {
   signOut as _signOut,
   signInWithPopup as _signInWithPopup,
@@ -24,9 +26,17 @@ export type ForgotPasswordParams = {
 /** **************************************
  * Sign in
  *************************************** */
+export async function requireVerifiedSignIn(user: User) {
+  if (AUTH.currentUser !== user) throw new Error('Account changed.');
+  if (!user.emailVerified) {
+    await _signOut(AUTH);
+    throw new Error('Verified email required.');
+  }
+}
+
 export const signInWithPassword = async ({ email, password }: SignInParams): Promise<void> => {
   const { user } = await _signInWithEmailAndPassword(AUTH, email, password);
-  if (!user.emailVerified) throw new Error('Email not verified!');
+  await requireVerifiedSignIn(user);
 };
 
 export const signInWithGoogle = async () => {

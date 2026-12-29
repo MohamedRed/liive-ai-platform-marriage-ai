@@ -126,9 +126,7 @@ const authFirebase = {
       path: 'sign-in',
       element: (
         <GuestGuard>
-          <AuthSplitLayout section={{ title: 'Hi, Welcome back' }}>
-            <Firebase.SignInPage />
-          </AuthSplitLayout>
+          <Firebase.SignInPage />
         </GuestGuard>
       ),
     },
@@ -142,19 +140,11 @@ const authFirebase = {
     },
     {
       path: 'verify',
-      element: (
-        <AuthSplitLayout>
-          <Firebase.VerifyPage />
-        </AuthSplitLayout>
-      ),
+      element: <Firebase.VerifyPage />,
     },
     {
       path: 'reset-password',
-      element: (
-        <AuthSplitLayout>
-          <Firebase.ResetPasswordPage />
-        </AuthSplitLayout>
-      ),
+      element: <Firebase.ResetPasswordPage />,
     },
   ],
 };

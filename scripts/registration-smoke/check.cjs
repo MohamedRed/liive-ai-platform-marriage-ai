@@ -123,6 +123,7 @@ async function main() {
     assert.equal((await db.collection('REGISTRATION_CAMPAIGNS').doc(link.campaignId).get()).get('signups'), 1);
     assert.deepEqual(errors, []);
     await require('./alerts.cjs').checkAlerts({ ...fixture, browser });
+    await require('./access.cjs').checkAccess(fixture, browser);
     await checkPhone(fixture, browser);
     await checkWali(fixture);
     await checkWaliScreens(fixture, browser);
