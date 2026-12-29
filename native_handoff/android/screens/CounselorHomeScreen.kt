@@ -32,9 +32,10 @@ fun CounselorHomeScreen(
     initialMode: CounselorMode = CounselorMode.Voice,
     initialConnected: Boolean = false,
     preview: Boolean = false,
+    language: ReviewLanguage,
+    choose: (ReviewLanguage) -> Unit,
     onTab: (AppTab) -> Unit,
 ) {
-    var language by remember { mutableStateOf(ReviewLanguage.English) }
     var mode by remember { mutableStateOf(initialMode) }
     var connected by remember { mutableStateOf(initialConnected) }
     var boundaryNotice by remember { mutableStateOf<String?>(null) }
@@ -85,7 +86,7 @@ fun CounselorHomeScreen(
         if (mode == CounselorMode.Voice && preview) {
             VoiceBody(connected, onToggleConnect = { connected = !connected }, onTab = onTab)
         } else {
-            ReviewLanguageMenu(language) { language = it }
+            ReviewLanguageMenu(language, choose = choose)
             AnswerReviewPanel(Modifier.weight(1f), language, mode == CounselorMode.Voice)
         }
     }

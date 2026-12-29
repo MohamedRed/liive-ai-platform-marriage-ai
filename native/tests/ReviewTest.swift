@@ -2,6 +2,26 @@ import Foundation
 
 @main struct ReviewTest {
     static func main() throws {
+        let name = AccountName("  First ", "  Last ")!
+        let encoded = try JSONEncoder().encode(AccountSetup(name))
+        let profile = try JSONSerialization.jsonObject(with: encoded) as! NSDictionary
+        precondition(profile == ["displayName": "First Last", "name": ["firstName": "First", "lastName": "Last"]])
+        precondition(AccountName("  ", "Last") == nil)
+        precondition(AccountName("First", String(repeating: "😀", count: 41)) == nil)
+        let safeLink = "https://verify.stripe.com/start/test"
+        precondition(IdentityStep.verificationLink(safeLink)?.absoluteString == safeLink)
+        for invalid in ["http://verify.stripe.com/start", "https://verify.stripe.com.evil.test/start",
+                        "https://verify.stripe.com@evil.test/start", "https://verify.stripe.com:444/start",
+                        "https://verify.stripe.com/"] {
+            precondition(IdentityStep.verificationLink(invalid) == nil)
+        }
+        for step in ["verify_contact", "underage", "processing", "verified"] {
+            precondition(IdentityStep(rawValue: step)?.canStart == false)
+        }
+        for step in ["start", "expired", "requires_input", "canceled", "redacted", "incomplete"] {
+            precondition(IdentityStep(rawValue: step)?.canStart == true)
+        }
+        precondition(IdentityStep(rawValue: "unknown") == nil)
         let row = InterviewAnswer(questionId: "Q1", question: "Fictional question", answer: "Old", revision: "legacy")
         var review = AnswerReview(edit: row, now: 1)
         precondition(review.confirm("  ", now: 1) == nil)
@@ -57,7 +77,7 @@ import Foundation
         try voiceAccess()
         try preferences()
         try introductionChecks()
-        print("Swift review, voice, participation, preferences and introductions passed")
+        print("Swift account, review, voice, participation, preferences and introductions passed")
     }
 }
 

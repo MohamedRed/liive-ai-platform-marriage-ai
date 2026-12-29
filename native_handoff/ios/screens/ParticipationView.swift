@@ -6,7 +6,8 @@ struct ParticipationView: View {
     private var settings: Bool { tab == .settings }
     private var review: Bool { tab == .wali }
     @Environment(\.scenePhase) private var phase
-    @State private var copy: ReviewLanguage = .english
+    @EnvironmentObject private var app: AppState
+    private var copy: ReviewLanguage { app.language }
     @State private var email = ""
     @State private var password = ""
     @State private var account: InterviewAccount?
@@ -19,7 +20,7 @@ struct ParticipationView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: JMSpace.x4) {
-                Picker(copy.label, selection: $copy) {
+                Picker(copy.label, selection: $app.language) {
                     ForEach(ReviewLanguage.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.menu)

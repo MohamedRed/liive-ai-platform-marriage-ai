@@ -2,7 +2,7 @@
 
 ## Scope
 
-This slice covers participant web onboarding and the adaptive sandbox. The backend can also verify an existing wali account bound by the server to `WALI_INFO/{uid}`. A verified wali identity and a verified relationship are separate requirements. Verification never opts anyone into matching, confirms a relationship or approves an introduction.
+This slice covers web and native onboarding in the adaptive sandbox. The backend can also verify an existing wali account bound by the server to `WALI_INFO/{uid}`. A verified wali identity and a verified relationship are separate requirements. Verification never opts anyone into matching, confirms a relationship or approves an introduction.
 
 ## Data and authority
 
@@ -13,6 +13,14 @@ This slice covers participant web onboarding and the adaptive sandbox. The backe
 5. A transaction writes the result and projection and invalidates affected opted-in matching work. The adaptive worker checks both identities again. Missing, underage, inconsistent, redacted and legacy proofs fail closed. Existing accounts must verify again. The [pilot preference contract](partner-preferences.md) bounds the age used in matching. Both roles need current evidence. The web account guard, interview token and confirmed answer transaction reject expired verification. A participant can start a new session after expiry. Duplicate verified events never extend the evidence window.
 
 The voice assistant can ask for a yes or no answer during an interview. The web handler checks the room agent, local participant and current account, reads the owner projection directly from the server, and returns no personal details. The response cannot authorize matching or contact. It never starts verification or leaves the room.
+
+## Native email registration
+
+In a [configured native sandbox](../native/docs/ANSWER_REVIEW.md), Profile supports Firebase email signup and sign-in. Profile setup sends only the name and display name. If setup fails after signup, the same signed-in session can retry that step. Email verification can be resent. Follow the email link and sign in again for a fresh token.
+
+`identityVerificationFunctions-getIdentityStatus` accepts only an empty object from a signed-in owner. It checks contact verification, resolves the role and reads the bound evidence in a transaction. Its only output is a status. The status display grants no permissions. Checking it never starts a provider session. A separate explicit action starts or resumes verification and only opens hosted HTTPS links on `verify.stripe.com`. Sign in again on return to read current evidence. Clearing the tab or backgrounding the app clears the in-memory Profile session.
+
+Native phone entry and referral links are still open. The native clients and simulated backend have separate tests. Email delivery, hosted verification, return navigation and device behavior require an approved sandbox run.
 
 ## Phone signup and sign-in
 

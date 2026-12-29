@@ -5,7 +5,7 @@ struct CounselorHomeView: View {
     @EnvironmentObject var app: AppState
     enum Mode { case voice, text }
     @State private var mode: Mode
-    @State private var language: ReviewLanguage = .english
+    private var language: ReviewLanguage { app.language }
     private let preview: Bool
     @State private var listening: Bool
     @State private var notificationNotice: String? = nil
@@ -31,7 +31,7 @@ struct CounselorHomeView: View {
                 if mode == .voice && preview {
                     voiceBody
                 } else {
-                    Picker(language.label, selection: $language) {
+                    Picker(language.label, selection: $app.language) {
                         ForEach(ReviewLanguage.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                     .tint(JMColor.white)

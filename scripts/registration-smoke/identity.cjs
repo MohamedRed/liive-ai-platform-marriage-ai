@@ -3,10 +3,17 @@ const { checkInterview } = require('./interview.cjs');
 const { randomUUID } = require('node:crypto');
 const { sandbox } = require('./synthetic-identity.cjs');
 
+const { getIdentityStatus } = require('../../functions-nodejs/lib/domains/identity-verification/status');
 const action = 'identityVerificationFunctions-createIdentityVerificationSession';
 
 async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   const { url, calls, db, provider } = fixture;
+  const readStatus = (data = {}, token = { email_verified: true }) =>
+    getIdentityStatus.run({ auth: { uid, token }, data });
+  await assert.rejects(readStatus({ uid }), { code: 'invalid-argument' });
+  await assert.rejects(readStatus({}, { firebase: { sign_in_provider: 'anonymous' } }), { code: 'unauthenticated' });
+  assert.deepEqual(await readStatus({}, {}), { status: 'verify_contact' });
+  assert.deepEqual(await readStatus(), { status: 'start' });
   const onboarding = new URL('/dashboard/onboarding', url).href;
   const voiceCheck = (caller, subject = uid) =>
     page.evaluate(([agent, id]) => window.checkVoiceIdentity(agent, id), [caller, subject]);
@@ -38,6 +45,7 @@ async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   assert.deepEqual(calls.splice(0), [action]);
   const session = await provider.sessionOf(uid);
   const status = db.doc('IDENTITY_STATUS/' + uid);
+  assert.deepEqual(await readStatus(), { status: 'requires_input' });
   assert.equal(page.url(), session.url);
   assert.deepEqual((await status.get()).data(), { role: 'userId', status: 'requires_input' });
   for (const path of ['WALI_INVITATIONS/' + uid, 'WALI_INFO/' + uid,
@@ -53,7 +61,9 @@ async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   session.status = 'processing';
   await provider.deliver(session);
   await page.getByText('Stripe is reviewing your ID').waitFor();
+  assert.deepEqual(await readStatus(), { status: 'processing' });
   await provider.finish(uid, desktop ? 29 : 17);
+  assert.deepEqual(await readStatus(), { status: desktop ? 'verified' : 'underage' });
   if (!desktop) {
     await page.getByText('You must be 18 to join').waitFor();
     assert.equal(await page.getByText('Continue to my account').count(), 0);
@@ -76,6 +86,7 @@ async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   await status.update({ validUntil });
   await page.getByText('Continue to my account').waitFor();
   await provider.deliver(session, 'redacted');
+  assert.deepEqual(await readStatus(), { status: 'redacted' });
   await page.getByText('Your verification was removed').waitFor();
   assert.equal(await voiceCheck('synthetic-agent'), 'false');
   assert.equal(await page.getByText('Protected account').count(), 0);

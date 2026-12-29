@@ -5,6 +5,8 @@ import Stripe from "stripe";
 import { verifiedContact } from "../users/contact";
 import { processEvent, signedEvent, startVerification } from "./sessions";
 
+export { getIdentityStatus } from "./status";
+
 const sandboxKey = defineSecret("STRIPE_IDENTITY_RESTRICTED_SANDBOX");
 const signingSecret = defineSecret("STRIPE_IDENTITY_WEBHOOK_SANDBOX1");
 const returnUrl = defineString("JM_IDENTITY_RETURN_URL");

@@ -1,11 +1,13 @@
 # Just Marriage Native Apps
 
-This folder turns the `native_handoff` design system into standalone native app project skeletons:
+These standalone apps use the design system in `native_handoff`.
 
 - `android/` — Jetpack Compose Android app using `RootScreen()`
 - `ios/` — SwiftUI iOS app using `RootView()` with an XcodeGen project spec
 
-In a configured sandbox, Talk and Review support [voice sessions and answer confirmation](docs/ANSWER_REVIEW.md). Settings supports [matching participation and withdrawal](../docs/referrals.md#matching-participation) and [partner preferences](../docs/partner-preferences.md) through separate actions. Matches and Wali read [current proposals and decisions](../docs/introductions.md#native-review). The native previews remain available for visual checks. They do not establish identity, matching, payment or introduction status.
+Normal launch opens Profile. In a configured sandbox it supports [email registration and identity status](../docs/identity-verification.md#native-email-registration). The selected language applies across tabs. Explicit visual launch keys keep the original preview screens available.
+
+Talk and Review support [voice sessions and answer confirmation](docs/ANSWER_REVIEW.md). Settings supports [matching participation and withdrawal](../docs/referrals.md#matching-participation) and [partner preferences](../docs/partner-preferences.md) through separate actions. Matches and Wali read [current proposals and decisions](../docs/introductions.md#native-review). The native previews remain available for visual checks. They do not establish identity, matching, payment or introduction status.
 
 Production backend requirements are captured in `docs/SERVICE_CONTRACTS.md`; it maps the Android/iOS service interfaces to the API semantics required before preview blockers can become real user flows.
 

@@ -38,12 +38,14 @@ struct InterviewClient {
             webKey.wholeMatch(of: #/[A-Za-z0-9_-]{20,128}/#) != nil
     }
 
-    private func post<T: Encodable, Result: Decodable>(_ address: String, _ body: T, token: String? = nil) async throws -> Result {
+    private func post<T: Encodable, Result: Decodable>(_ address: String, _ body: T, token: String? = nil,
+                                                      language: String? = nil) async throws -> Result {
         guard configured, let url = URL(string: address), url.scheme == "https" else { throw URLError(.badURL) }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.httpMethod = "POST"
         request.httpBody = try JSONEncoder().encode(body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let language { request.setValue(language, forHTTPHeaderField: "X-Firebase-Locale") }
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
@@ -60,10 +62,49 @@ struct InterviewClient {
     }
 
     func signIn(email: String, password: String) async throws -> InterviewAccount {
+        try await authenticate("signInWithPassword", email, password)
+    }
+
+    func signUp(email: String, password: String) async throws -> InterviewAccount {
+        try await authenticate("signUp", email, password)
+    }
+
+    private func authenticate(_ operation: String, _ email: String, _ password: String) async throws -> InterviewAccount {
         let input = SignIn(email: email.trimmingCharacters(in: .whitespacesAndNewlines), password: password)
-        let auth: InterviewAccount = try await post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + webKey, input)
+        let auth: InterviewAccount = try await post("https://identitytoolkit.googleapis.com/v1/accounts:" + operation + "?key=" + webKey, input)
         guard !auth.idToken.isEmpty, !auth.localId.isEmpty else { throw URLError(.userAuthenticationRequired) }
         return auth
+    }
+
+    private struct SetupResult: Decodable { let success: Bool }
+    private struct MailResult: Decodable { let email: String }
+    private struct Verification: Decodable { let status: IdentityStep; let url: String? }
+
+    func setup(token: String, name: AccountName) async throws {
+        let result: SetupResult = try await call("updateUserProfile", AccountSetup(name),
+                                                 token: token, group: "userFunctions")
+        guard result.success else { throw URLError(.badServerResponse) }
+    }
+
+    func sendVerification(token: String, language: String) async throws {
+        let address = "https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=" + webKey
+        let result: MailResult = try await post(address, ["requestType": "VERIFY_EMAIL", "idToken": token],
+                                               language: language)
+        guard !result.email.isEmpty else { throw URLError(.badServerResponse) }
+    }
+
+    func identity(token: String) async throws -> IdentityStep {
+        let result: Verification = try await call("getIdentityStatus", [String: String](), token: token,
+                                                   group: "identityVerificationFunctions")
+        return result.status
+    }
+
+    func startVerification(token: String) async throws -> URL? {
+        let result: Verification = try await call("createIdentityVerificationSession", [String: String](),
+                                                   token: token, group: "identityVerificationFunctions")
+        guard result.status == .requiresInput else { return nil }
+        guard let value = result.url, let url = IdentityStep.verificationLink(value) else { throw URLError(.badURL) }
+        return url
     }
 
     func participation(token: String, change: Participation? = nil) async throws -> Participation {

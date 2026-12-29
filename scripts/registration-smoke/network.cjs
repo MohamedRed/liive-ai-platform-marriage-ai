@@ -140,6 +140,10 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
 
   const expired = new Date(Date.now() - 365 * 86400000);
   await proof.update({ 'ageProof.checkedAt': expired });
+  const { getIdentityStatus } = backend('./lib/domains/identity-verification/status');
+  assert.deepEqual(await getIdentityStatus.run({
+    auth: { uid: proof.id, token: { email_verified: true } }, data: {},
+  }), { status: 'expired' });
   await provider.deliver(adult);
   assert.equal((await proof.get()).get('ageProof.checkedAt').toMillis(), expired.getTime());
   assert.equal((await provider.start(invited)).status, 'requires_input');

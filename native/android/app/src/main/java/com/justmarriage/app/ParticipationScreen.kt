@@ -30,7 +30,12 @@ import kotlinx.coroutines.launch
 private enum class Failure { SignIn, Load, Change }
 
 @Composable
-fun ParticipationScreen(modifier: Modifier, tab: AppTab = AppTab.Settings) {
+fun ParticipationScreen(
+    modifier: Modifier,
+    copy: ReviewLanguage,
+    choose: (ReviewLanguage) -> Unit,
+    tab: AppTab = AppTab.Settings,
+) {
     val settings = tab == AppTab.Settings
     val review = tab == AppTab.Wali
     val context = LocalContext.current
@@ -38,7 +43,6 @@ fun ParticipationScreen(modifier: Modifier, tab: AppTab = AppTab.Settings) {
         InterviewClient(context.getString(R.string.jm_sandbox_project), context.getString(R.string.jm_sandbox_web_key))
     }
     val scope = rememberCoroutineScope()
-    var copy by remember { mutableStateOf(ReviewLanguage.English) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var account by remember { mutableStateOf<InterviewAccount?>(null) }
@@ -95,7 +99,7 @@ fun ParticipationScreen(modifier: Modifier, tab: AppTab = AppTab.Settings) {
             Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Box(Modifier.align(Alignment.End)) {
-                    ReviewLanguageMenu(copy, JMColors.ink) { copy = it }
+                    ReviewLanguageMenu(copy, JMColors.ink, choose)
                 }
                 val heading = when {
                     settings -> copy.networkHeading

@@ -1,6 +1,24 @@
 package com.justmarriage.app
 
 fun main() {
+    val name = checkNotNull(AccountName.from(" First ", " Last "))
+    check(name.displayName == "First Last" && name.firstName == "First" && name.lastName == "Last")
+    check(AccountName.from("  ", "Last") == null)
+    check(AccountName.from("First", "😀".repeat(41)) == null)
+    val safeLink = "https://verify.stripe.com/start/test"
+    check(IdentityStep.verificationLink(safeLink) == safeLink)
+    for (invalid in listOf("http://verify.stripe.com/start", "https://verify.stripe.com.evil.test/start",
+        "https://verify.stripe.com@evil.test/start", "https://verify.stripe.com:444/start",
+        "https://verify.stripe.com/")) {
+        check(IdentityStep.verificationLink(invalid) == null)
+    }
+    for (step in listOf("verify_contact", "underage", "processing", "verified")) {
+        check(!IdentityStep.parse(step).canStart)
+    }
+    for (step in listOf("start", "expired", "requires_input", "canceled", "redacted", "incomplete")) {
+        check(IdentityStep.parse(step).canStart)
+    }
+    check(runCatching { IdentityStep.parse("unknown") }.isFailure)
     val row = InterviewAnswer("Q1", "Fictional question", "Old answer", "legacy")
     val review = AnswerReview.edit(row, 100)
     check(review.confirm(" ", 101) == null)
@@ -45,7 +63,7 @@ fun main() {
     voiceAccess()
     preferences()
     introductionChecks()
-    println("Kotlin review, voice, participation, preferences and introductions passed")
+    println("Kotlin account, review, voice, participation, preferences and introductions passed")
 }
 
 private fun voiceAccess() {

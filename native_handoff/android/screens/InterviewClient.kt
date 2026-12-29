@@ -10,7 +10,7 @@ class InterviewClient(private val project: String, private val webKey: String) {
     val configured = project.matches(Regex("[a-z][a-z0-9-]{4,28}[a-z0-9]")) &&
         webKey.matches(Regex("[A-Za-z0-9_-]{20,128}"))
 
-    private suspend fun post(url: String, body: JSONObject, token: String? = null) = withContext(Dispatchers.IO) {
+    private suspend fun post(url: String, body: JSONObject, token: String? = null, language: String? = null) = withContext(Dispatchers.IO) {
         check(configured)
         val connection = URL(url).openConnection() as HttpsURLConnection
         try {
@@ -22,6 +22,7 @@ class InterviewClient(private val project: String, private val webKey: String) {
                 useCaches = false
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
+                if (language != null) setRequestProperty("X-Firebase-Locale", language)
                 if (token != null) setRequestProperty("Authorization", "Bearer $token")
             }
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
@@ -62,12 +63,40 @@ class InterviewClient(private val project: String, private val webKey: String) {
             reply.opt("matchedUserId") as? String, reply.opt("targetUserId") as? String))
     }
 
-    suspend fun signIn(email: String, password: String): InterviewAccount {
+    suspend fun signIn(email: String, password: String) = authenticate("signInWithPassword", email, password)
+
+    suspend fun signUp(email: String, password: String) = authenticate("signUp", email, password)
+
+    private suspend fun authenticate(operation: String, email: String, password: String): InterviewAccount {
         val input = JSONObject().put("email", email.trim()).put("password", password).put("returnSecureToken", true)
-        val response = post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$webKey", input)
+        val response = post("https://identitytoolkit.googleapis.com/v1/accounts:$operation?key=$webKey", input)
         return InterviewAccount(response.getString("idToken"), response.getString("localId")).also {
             check(it.token.isNotBlank() && it.uid.isNotBlank())
         }
+    }
+
+    suspend fun setup(token: String, name: AccountName) {
+        val fields = JSONObject().put("firstName", name.firstName).put("lastName", name.lastName)
+        val profile = JSONObject().put("name", fields).put("displayName", name.displayName)
+        check(call(token, "updateUserProfile", profile, "userFunctions").getBoolean("success"))
+    }
+
+    suspend fun sendVerification(token: String, language: String) {
+        val input = JSONObject().put("requestType", "VERIFY_EMAIL").put("idToken", token)
+        val response = post("https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=$webKey",
+            input, language = language)
+        check((response.opt("email") as? String)?.isNotBlank() == true)
+    }
+
+    suspend fun identity(token: String): IdentityStep {
+        val data = call(token, "getIdentityStatus", JSONObject(), "identityVerificationFunctions")
+        return IdentityStep.parse(data.getString("status"))
+    }
+
+    suspend fun startVerification(token: String): String? {
+        val data = call(token, "createIdentityVerificationSession", JSONObject(), "identityVerificationFunctions")
+        if (IdentityStep.parse(data.getString("status")) != IdentityStep.RequiresInput) return null
+        return checkNotNull(IdentityStep.verificationLink(data.getString("url")))
     }
 
     suspend fun participation(token: String, change: Participation? = null): Participation {

@@ -1,4 +1,3 @@
-// RootView.swift — tab navigation + onboarding gate for Just Marriage (SwiftUI).
 import SwiftUI
 import UIKit
 
@@ -9,7 +8,7 @@ struct RootView: View {
     init(visualScreen: VisualParityScreen? = VisualParityLaunch.processScreen()) {
         self.visualScreen = visualScreen
         _app = StateObject(wrappedValue: AppState(
-            initialTab: visualScreen?.tab ?? .talk,
+            initialTab: visualScreen?.tab ?? .profile,
             onboarded: visualScreen != nil
         ))
         let appearance = UITabBarAppearance()
@@ -43,36 +42,33 @@ struct RootView: View {
                         initialListening: visualScreen != .talkIdle
                     )
                     .tag(AppTab.talk)
-                    .tabItem { Label("Talk", systemImage: "mic.fill") }
+                    .tabItem { Label(app.language.talk, systemImage: "mic.fill") }
                     Group {
                         if visualScreen == nil { ParticipationView(tab: .matches) }
                         else { MatchmakingView(initialShowDetail: visualScreen == .matchDetail) }
                     }
                     .tag(AppTab.matches)
-                        .tabItem { Label("Matches", systemImage: "heart.fill") }
-                    ProfileQuestionnaireView().tag(AppTab.profile)
-                        .tabItem { Label("Profile", systemImage: "person.fill") }
+                        .tabItem { Label(app.language.accountMatches, systemImage: "heart.fill") }
+                    Group {
+                        if visualScreen == nil { AccountView() } else { ProfileQuestionnaireView() }
+                    }
+                    .tag(AppTab.profile)
+                        .tabItem { Label(app.language.accountProfile, systemImage: "person.fill") }
                     Group {
                         if visualScreen == nil { ParticipationView(tab: .wali) } else { WaliView() }
                     }
                     .tag(AppTab.wali)
-                        .tabItem { Label("Wali", systemImage: "shield.lefthalf.filled") }
+                        .tabItem { Label(app.language.accountWali, systemImage: "shield.lefthalf.filled") }
                     Group {
                         if visualScreen == nil { ParticipationView() } else { SettingsView() }
                     }
                     .tag(AppTab.settings)
-                        .tabItem { Label("Settings", systemImage: "gearshape.fill") }
+                        .tabItem { Label(app.language.accountSettings, systemImage: "gearshape.fill") }
                 }
                 .tint(JMColor.primary)
                 .environmentObject(app)
-            }
-
-            if visualScreen == nil && !app.onboarded {
-                OnboardingView().environmentObject(app)
-                    .transition(.move(edge: .trailing))
-                    .zIndex(2)
+                .environment(\.layoutDirection, app.language == .arabic ? .rightToLeft : .leftToRight)
             }
         }
-        .animation(JMMotion.easeOut, value: app.onboarded)
     }
 }
