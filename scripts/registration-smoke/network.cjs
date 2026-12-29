@@ -106,7 +106,8 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
   const edit = data => setPartnerPreferences.run({ auth: caller(direct), data });
   const change = { requestId: randomUUID(), expectedRevision: original.revision, ageRange: original.ageRange,
     geography: { ...original.geography, maxDistanceKm: 63 } };
-  await edit(change);
+  const { checkConversation } = require('./conversation.cjs');
+  await checkConversation({ browser, db, auth, url, direct, invited, wa, wali, invalidate: () => edit(change) });
   await stale.assertStale();
   const directQueue = db.doc('MATCHING_REFRESH_QUEUE/' + direct);
   const saved = (await directQueue.get()).get('requestId');

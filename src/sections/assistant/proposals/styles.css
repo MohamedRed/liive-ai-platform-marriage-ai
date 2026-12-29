@@ -12,3 +12,16 @@
 .jm-video:not(:empty) { margin-bottom: 18px; }
 .jm-video video { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #121a15; border-radius: 8px; }
 .jm-video audio { display: none; }
+
+.jm-conversation { display: grid; gap: 12px; min-width: 0; margin-block: 20px; }
+.jm-conversation > p, .jm-conversation textarea { margin-bottom: 0; }
+.jm-conversation > div { display: flex; flex-wrap: wrap; gap: 4px; }
+.jm-conversation ol { display: grid; margin: 0; padding: 0; gap: 16px; list-style: none; }
+.jm-conversation li { min-width: 0; overflow-wrap: anywhere; }
+.jm-conversation li div { white-space: pre-wrap; unicode-bidi: plaintext; }
+.jm-conversation strong { font-size: .9rem; }
+.jm-conversation button { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 510px) {
+  .jm-conversation > div { flex-direction: column; }
+}
+.jm-proposals footer button.jm-withdraw:first-child { flex: none; background: transparent; color: #893929; }

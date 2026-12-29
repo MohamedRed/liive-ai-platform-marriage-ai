@@ -91,7 +91,7 @@ jobs:
       - name: Check Swift answer review
         working-directory: native
         run: |
-          swiftc -swift-version 5 ios/JustMarriage/{ReviewCopy,AnswerReview,VoiceAccess,WaliExchange,AccountSetup,Participation,Introduction,PartnerPreferences,InterviewClient}.swift tests/ReviewTest.swift -o "$RUNNER_TEMP/review"
+          swiftc -swift-version 5 ios/JustMarriage/{ReviewCopy,AnswerReview,VoiceAccess,WaliExchange,Conversation,AccountSetup,Participation,Introduction,PartnerPreferences,InterviewClient}.swift tests/ReviewTest.swift -o "$RUNNER_TEMP/review"
           "$RUNNER_TEMP/review"
 
       - name: Verify XcodeGen 2.49.1

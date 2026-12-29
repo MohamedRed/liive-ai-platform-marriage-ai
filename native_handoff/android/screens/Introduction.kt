@@ -18,6 +18,8 @@ class Introduction(
             revision.matches(Regex("[0-9a-f]{64}")) && (!introduced || recorded) &&
             (if (review) compatibility == null else compatibility?.let { it in 0.0..100.0 } ?: recorded)
 
+    val conversation get() = if (introduced && recorded) ConversationAddress(counterpart, revision, participant) else null
+
     fun request(choice: IntentChoice): DecisionRequest? {
         if (choice == IntentChoice.Block) {
             if (wali) return null

@@ -64,7 +64,7 @@ fun main() {
     voiceAccess()
     preferences()
     introductionChecks()
-    println("Kotlin account, review, voice, participation, preferences, wali exchange and introductions passed")
+    println("Kotlin account, review, voice, participation, preferences, wali exchange, introductions and messages passed")
 }
 
 private fun voiceAccess() {
@@ -144,6 +144,23 @@ private fun introductionChecks() {
     val review = Introduction("peer", "owner", revision, null, false, false)
     check(review.valid("wali", true) && !review.valid("owner", true) && !review.valid("wali", false))
     check(review.request(IntentChoice.Block) == null)
+    check(first.conversation == null && review.conversation == null && accepted.conversation == null)
+    val member = checkNotNull(Introduction("peer", null, revision, null, true, true).conversation)
+    val guardian = checkNotNull(Introduction("peer", "owner", revision, null, true, true).conversation)
+    check(guardian.fields == mapOf("userId" to "owner", "matchedUserId" to "peer", "revision" to revision))
+    check(guardian.readOnly && guardian.prepare("text") == null)
+    check(member.prepare("  ") == null && member.prepare("😀".repeat(1001)) == null)
+    val sending = checkNotNull(member.prepare(" Hi "))
+    val key = sending.fields.getValue("idempotencyKey")
+    check(sending.fields == member.fields + mapOf("message" to "Hi", "idempotencyKey" to key))
+    check(member.prepare("Hi")?.fields?.get("idempotencyKey") != key)
+    val chatId = "marriage_chat_$revision"
+    check(sending.accepts("sent", chatId, revision))
+    check(!sending.accepts("sent", "other", revision))
+    val entry = ConversationPage.Entry("message", "Text", true)
+    check(member.accepts(ConversationPage(chatId, listOf(entry))))
+    check(!member.accepts(ConversationPage("other", listOf(entry))))
+    check(!member.accepts(ConversationPage(chatId, listOf(entry, entry))))
     val approval = checkNotNull(review.request(IntentChoice.Accept))
     check(approval.method == "reviewIntroduction" && approval.accepts(null, true, null, null))
     check(approval.data == yes.data + mapOf("userId" to "owner", "approve" to true))

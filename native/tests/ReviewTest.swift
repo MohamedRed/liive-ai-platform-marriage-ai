@@ -78,7 +78,7 @@ import Foundation
         try voiceAccess()
         try preferences()
         try introductionChecks()
-        print("Swift account, review, voice, participation, preferences, wali exchange and introductions passed")
+        print("Swift account, review, voice, participation, preferences, wali exchange, introductions and messages passed")
     }
 }
 
@@ -200,6 +200,24 @@ private func introductionChecks() throws {
     let review = try row(["userId": "owner", "matchedUserId": "peer", "approved": false])
     precondition(review.valid(owner: "wali", review: true) && !review.valid(owner: "owner", review: true))
     precondition(!review.valid(owner: "wali", review: false) && review.request(.block) == nil)
+    precondition(first.conversation == nil && review.conversation == nil && accepted.conversation == nil)
+    let memberChat = try row(["id": "peer", "accepted": true, "introduced": true]).conversation!
+    let waliChat = try row(["userId": "owner", "matchedUserId": "peer", "approved": true, "introduced": true]).conversation!
+    let read = try JSONSerialization.jsonObject(with: JSONEncoder().encode(waliChat)) as! NSDictionary
+    precondition(read == ["matchedUserId": "peer", "userId": "owner", "revision": revision])
+    precondition(waliChat.readOnly && waliChat.prepare("text") == nil)
+    precondition(memberChat.prepare("  ") == nil && memberChat.prepare(String(repeating: "😀", count: 1001)) == nil)
+    let sending = memberChat.prepare(" Hi ")!
+    let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(sending)) as! NSDictionary
+    precondition(payload == ["matchedUserId": "peer", "message": "Hi", "revision": revision,
+                             "idempotencyKey": sending.idempotencyKey])
+    precondition(sending.idempotencyKey != memberChat.prepare("Hi")!.idempotencyKey)
+    precondition(sending.accepts(.init(status: "sent", chatId: memberChat.chatId, messageId: revision)))
+    precondition(!sending.accepts(.init(status: "sent", chatId: "other", messageId: revision)))
+    let message = ConversationPage.Entry(id: "message", body: "Text", fromParticipant: true)
+    precondition(memberChat.accepts(ConversationPage(chatId: memberChat.chatId, messages: [message])))
+    precondition(!memberChat.accepts(ConversationPage(chatId: "other", messages: [message])))
+    precondition(!memberChat.accepts(ConversationPage(chatId: memberChat.chatId, messages: [message, message])))
     let approve = try encoded(review.request(.accept)!)
     precondition(approve == ["userId": "owner", "matchedUserId": "peer", "revision": revision, "approve": true])
     precondition(review.request(.end)?.approve == false)

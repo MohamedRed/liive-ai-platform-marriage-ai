@@ -22,9 +22,9 @@ async function introductions(db, a, b, wa, wb, probe) {
   const accept = (uid, other) => invoke('acceptMatch', uid, { matchedUserId: other, revision: row.revision });
   const review = (wali, userId, matchedUserId, approve = true) =>
     invoke('reviewIntroduction', wali, { userId, matchedUserId, revision: row.revision, approve });
-  const message = { matchedUserId: b, message: 'A fictional message', idempotencyKey: randomUUID() };
+  const message = { revision: row.revision, matchedUserId: b, message: 'A fictional message', idempotencyKey: randomUUID() };
   const send = () => invoke('sendSupervisedChatMessage', a, message);
-  const read = (uid, userId = uid) => invoke('getSupervisedChatMessages', uid, { userId, matchedUserId: b });
+  const read = (uid, userId = uid) => invoke('getSupervisedChatMessages', uid, { userId, matchedUserId: b, revision: row.revision });
   const notifications = db.collection('MATCH_ACCEPTANCE_NOTIFICATION_OUTBOX').where('revision', '==', row.revision);
   await denied(invoke('acceptMatch', a, { matchedUserId: b, revision: '0'.repeat(64) }));
   await denied(send());
@@ -101,11 +101,22 @@ async function introductions(db, a, b, wa, wb, probe) {
   assert.deepEqual(await overview(a), [{ ...row, compatibility: null, accepted: true, introduced: true }]);
   assert.equal((await invoke('getMatchSummary', a)).compatibility, null);
   probe('refresh');
-  const receipt = await send();
+  const old = "0".repeat(64);
+  await denied(invoke('sendSupervisedChatMessage', a, { ...message, revision: old }));
+  await denied(invoke('getSupervisedChatMessages', a, { matchedUserId: b, revision: old }));
+  await denied(invoke('sendSupervisedChatMessage', wa, message));
+  await assert.rejects(invoke('sendSupervisedChatMessage', wa, { ...message, userId: a }), { code: 'invalid-argument' });
+  const [receipt, concurrent] = await Promise.all([send(), send()]);
+  assert.deepEqual(receipt, concurrent);
   assert.deepEqual(await send(), receipt);
   await assert.rejects(invoke('sendSupervisedChatMessage', a, { ...message, message: 'different' }),
     { code: 'already-exists' });
-  assert.equal((await read(wa, a)).messages.length, 1);
+  const own = { id: receipt.messageId, fromParticipant: true, body: message.message };
+  assert.deepEqual((await read(wa, a)).messages, [own]);
+  for (const uid of [b, wb]) {
+    const opposite = await invoke('getSupervisedChatMessages', uid, { revision: row.revision, userId: b, matchedUserId: a });
+    assert.deepEqual(opposite.messages, [{ ...own, fromParticipant: false }]);
+  }
   assert.equal((await read(a)).messages[0].body, message.message);
   await denied(read(randomUUID(), a));
   await denied(read(wb, a));

@@ -146,6 +146,17 @@ struct InterviewClient {
         return result
     }
 
+    func conversation(token: String, address: ConversationAddress) async throws -> ConversationPage {
+        let page: ConversationPage = try await call("getSupervisedChatMessages", address, token: token)
+        guard address.accepts(page) else { throw URLError(.badServerResponse) }
+        return page
+    }
+
+    func send(token: String, request: OutgoingMessage) async throws {
+        let reply: OutgoingMessage.Receipt = try await call("sendSupervisedChatMessage", request, token: token)
+        guard request.accepts(reply) else { throw URLError(.badServerResponse) }
+    }
+
     func decide(account: InterviewAccount, request: DecisionRequest) async throws {
         let receipt: DecisionRequest.Receipt = try await call(request.method, request, token: account.idToken)
         guard request.accepts(receipt) else { throw URLError(.badServerResponse) }

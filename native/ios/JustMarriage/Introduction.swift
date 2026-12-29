@@ -34,6 +34,11 @@ struct Introduction: Decodable, Identifiable {
         return recorded
     }
 
+    var conversation: ConversationAddress? {
+        guard introduced, recorded, let counterpart else { return nil }
+        return ConversationAddress(matchedUserId: counterpart, revision: revision, userId: userId)
+    }
+
     func request(_ choice: IntentChoice) -> DecisionRequest? {
         guard let counterpart else { return nil }
         if choice == .block {

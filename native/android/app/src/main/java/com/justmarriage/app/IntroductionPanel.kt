@@ -20,6 +20,7 @@ import java.util.Locale
 @Composable
 fun IntroductionPanel(copy: ReviewLanguage, client: InterviewClient, account: InterviewAccount, review: Boolean) {
     val scope = rememberCoroutineScope()
+    var selected by remember { mutableStateOf<ConversationAddress?>(null) }
     var current by remember { mutableStateOf<Introductions?>(null) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -52,12 +53,24 @@ fun IntroductionPanel(copy: ReviewLanguage, client: InterviewClient, account: In
         if (loaded === current) current = null
     }
 
+    selected?.let { address ->
+        ConversationPanel(copy, client, account, address) {
+            selected = null
+            refresh()
+        }
+        return
+    }
     current?.let { loaded ->
         loaded.answered?.let { Text(copy.proposalAnswered + " " + it) }
         if (loaded.rows.isEmpty()) Text(copy.proposalEmpty)
         loaded.rows.forEach { row ->
             key(row.revision) {
-                IntroductionDecision(copy, row) { choice ->
+                IntroductionDecision(copy, row, open = {
+                    if (current === loaded && SystemClock.elapsedRealtime() < deadline) {
+                        selected = row.conversation
+                        current = null
+                    }
+                }) { choice ->
                     if (current === loaded && SystemClock.elapsedRealtime() < deadline) {
                         row.request(choice)?.let { refresh(it) }
                     }
@@ -71,7 +84,7 @@ fun IntroductionPanel(copy: ReviewLanguage, client: InterviewClient, account: In
 }
 
 @Composable
-private fun IntroductionDecision(copy: ReviewLanguage, row: Introduction, act: (IntentChoice) -> Unit) {
+private fun IntroductionDecision(copy: ReviewLanguage, row: Introduction, open: () -> Unit, act: (IntentChoice) -> Unit) {
     var pending by remember { mutableStateOf<IntentChoice?>(null) }
     val score = row.compatibility
     val title = when {
@@ -100,6 +113,9 @@ private fun IntroductionDecision(copy: ReviewLanguage, row: Introduction, act: (
                 }
                 TextButton(onClick = { pending = null }) { Text(copy.proposalCancel) }
             } else {
+                if (row.conversation != null) {
+                    TextButton(onClick = open) { Text(copy.chatOpen, fontWeight = FontWeight.Bold) }
+                }
                 if (!row.recorded) {
                     Button(onClick = { act(IntentChoice.Accept) }, shape = JMShapes.md,
                         colors = ButtonDefaults.buttonColors(containerColor = JMColors.ink)) {

@@ -12,7 +12,7 @@ A refresh can reorder or drop a row without losing a current acceptance. A dropp
 
 Normal Android and iOS launches use the configured sandbox in the Matches and Wali tabs. The visual preview routes retain the sample cards. Users sign in on the relevant tab. Leaving it or backgrounding the app clears the session. Participants see the number of confirmed answers separately from any compatibility estimate. The interface uses a short reference to distinguish introductions and never displays raw account IDs.
 
-Matches lets the participant accept, decline, withdraw or block. Wali shows only mutual cases the server authorizes for the signed-in reviewer. A wali can approve, decline or withdraw their approval. Ending a proposal or blocking someone requires a second tap after reviewing the consequences. The server rechecks the full revision when recording decisions. Blocking targets a person independently of the ranking revision. Each successful action reloads current state. After a minute the screen clears the results and requires a refresh. Errors hide the previous results. Native supervised chat and video remain separate work.
+Matches lets the participant accept, decline, withdraw or block. Wali shows only mutual cases the server authorizes for the signed-in reviewer. A wali can approve, decline or withdraw their approval. Ending a proposal or blocking someone requires a second tap after reviewing the consequences. The server rechecks the full revision when recording decisions. Blocking targets a person independently of the ranking revision. Each successful action reloads current state. After a minute the screen clears the results and requires a refresh. Errors hide the previous results. Both apps provide [supervised messages](#supervised-messages). Native video remains open.
 
 ## Signed-in calls
 
@@ -22,6 +22,14 @@ Use the Firebase callable prefix `marriageFunctions-`. The service derives the c
 - `acceptMatch`, `declineMatch` and `unmatch` require `matchedUserId` and `revision`. Acceptance checks the caller’s proposal. Unmatch can revoke a recorded acceptance during a pause. The caller can opt out of their wali’s notification with `notifyWali: false`. Both approvals are always required.
 - `getWaliReviews` returns only the caller’s verified assignments after mutual acceptance. `reviewIntroduction` requires the assigned `userId`, `matchedUserId`, `revision` and boolean `approve`.
 - `sendSupervisedChatMessage` checks both acceptances and both approvals in the write transaction. A retry with the same `idempotencyKey` returns the original receipt. `getSupervisedChatMessages` checks the same evidence. A wali passes the assigned participant as `userId` and has read access only. Messages are scoped to one pair revision.
+
+## Supervised messages
+
+On web, Android and iOS choose **Open messages** on an approved introduction. Both participants can write. The two assigned walis have read-only access. The server checks current approvals, identity, matching consent, exclusions, relationships and the precise introduction revision in every transaction. No message is delivered between revisions. This is an asynchronous shared conversation. It does not imply a wali is online or has read a message.
+
+The read and send calls require the matched participant’s ID and the displayed revision. Reads return the most recent 50 messages by default in chronological order. Each row has an opaque reference, plain text and a flag indicating whether it came from the participant on the reader’s side. Sending requires a nonblank message of up to 2,000 UTF-16 units and a fresh UUID. A retry must use the same UUID and text. A lost response may mean that a message was delivered. The clients allow an explicit retry while retaining the request in memory. The audit record contains neither the message nor the supplied retry key.
+
+Refresh to check for new messages. A failed read hides previous results. The clients expire displayed messages after one minute and clear the conversation on exit or backgrounding. An authorization change prevents further reads and writes but cannot recall text that was already displayed. Shared messages and audit retention still need policy review before live use.
 
 ## Wali notification settings
 

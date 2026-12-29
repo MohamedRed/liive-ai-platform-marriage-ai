@@ -6,6 +6,7 @@ struct IntroductionPanel: View {
     let client: InterviewClient
     let account: InterviewAccount
     let review: Bool
+    @State private var selected: ConversationAddress?
     @State private var current: Introductions?
     @State private var work: Task<Void, Never>?
     @State private var expiry: Task<Void, Never>?
@@ -14,18 +15,28 @@ struct IntroductionPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: JMSpace.x4) {
-            if let current {
+            if let selected {
+                ConversationPanel(copy: copy, client: client, account: account, address: selected) {
+                    self.selected = nil
+                    refresh()
+                }
+            } else if let current {
                 if let count = current.answered {
                     Text(copy.proposalAnswered + " " + String(count))
                 }
                 if current.rows.isEmpty { Text(copy.proposalEmpty) }
                 ForEach(current.rows) { row in
-                    IntroductionDecision(copy: copy, row: row) { act(row, $0) }
+                    IntroductionDecision(copy: copy, row: row, open: {
+                        guard ProcessInfo.processInfo.systemUptime < deadline else { return }
+                        expiry?.cancel()
+                        selected = row.conversation
+                        self.current = nil
+                    }) { act(row, $0) }
                 }
             }
             if failed { Text(copy.proposalError) }
             if work != nil { ProgressView() }
-            Button(copy.proposalRetry) { refresh() }.disabled(work != nil)
+            if selected == nil { Button(copy.proposalRetry) { refresh() }.disabled(work != nil) }
         }
         .onAppear { if current == nil { refresh() } }
         .onDisappear {
@@ -34,6 +45,7 @@ struct IntroductionPanel: View {
             work = nil
             current = nil
             deadline = 0
+            selected = nil
         }
     }
 
@@ -73,6 +85,7 @@ struct IntroductionPanel: View {
 private struct IntroductionDecision: View {
     let copy: ReviewLanguage
     let row: Introduction
+    let open: () -> Void
     let act: (IntentChoice) -> Void
     @State private var pending: IntentChoice?
 
@@ -102,6 +115,9 @@ private struct IntroductionDecision: View {
                         .font(JMFont.sans(16, .bold)).frame(minHeight: 44)
                     Button(copy.proposalCancel) { self.pending = nil }.frame(minHeight: 44)
                 } else {
+                    if row.conversation != nil {
+                        Button(copy.chatOpen, action: open).font(JMFont.sans(16, .bold)).frame(minHeight: 44)
+                    }
                     if !row.recorded {
                         Button(row.wali ? copy.proposalApprove : copy.proposalAccept) { act(.accept) }
                             .font(JMFont.sans(16, .bold)).frame(minHeight: 44)

@@ -5,6 +5,7 @@ import type { Language } from 'src/sections/auth/firebase/registration/copy';
 import { useState } from 'react';
 import { copy } from 'src/sections/auth/firebase/registration/copy';
 
+import { Conversation } from './proposals/conversation';
 import { proposalCopy } from './proposals/copy';
 import { ProposalDialog } from './proposals/dialog';
 import { decide, percentage, useProposals } from './proposals/service';
@@ -44,6 +45,8 @@ function Decision({ uid, row, language, multiple, onVideo }: VideoAction & {
         {(multiple || review) && <small dir="ltr"> #{row.revision.slice(0, 6).toUpperCase()}</small>}
       </h2>
       {recorded && <p>{status}</p>}
+      {row.introduced && recorded && !pending && !confirming && !error &&
+        <Conversation key={uid + row.revision} uid={uid} row={row} language={language} />}
       {row.introduced && onVideo && !pending && !confirming && !error &&
         <button onClick={() => onVideo({ uid, revision: row.revision, language })}>{text.video}</button>}
       {error && <p role="alert">{text.error}</p>}
@@ -51,7 +54,8 @@ function Decision({ uid, row, language, multiple, onVideo }: VideoAction & {
       <footer className={confirming ? 'jm-end' : ''}>
         {!confirming && !recorded &&
           <button disabled={pending} onClick={() => submit(true)}>{positive}</button>}
-        <button disabled={pending} onClick={() => confirming ? submit(false) : setConfirming(true)}>
+        <button className={recorded && !confirming ? 'jm-withdraw' : undefined}
+          disabled={pending} onClick={() => confirming ? submit(false) : setConfirming(true)}>
           {negative}
         </button>
         {confirming && <button disabled={pending} onClick={() => setConfirming(false)}>{text.cancel}</button>}
@@ -75,7 +79,7 @@ function Proposals({ language, onVideo }: VideoAction & { language: Language }) 
   const rows = [...proposals.data, ...reviews.data];
   return (
     <>
-      {proposals.data.length > 0 && <p>{text.note}</p>}
+      {proposals.data.some(row => !row.introduced) && <p>{text.note}</p>}
       {!rows.length && <p>{text.empty}</p>}
       {rows.map(row => <Decision key={row.revision} uid={uid} row={row} language={language} onVideo={onVideo} multiple={rows.length > 1} />)}
     </>

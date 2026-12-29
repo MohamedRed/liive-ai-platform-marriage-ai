@@ -77,6 +77,22 @@ class InterviewClient(private val project: String, private val webKey: String) {
         return result
     }
 
+    suspend fun conversation(token: String, address: ConversationAddress): ConversationPage {
+        val data = call(token, "getSupervisedChatMessages", JSONObject(address.fields))
+        val rows = data.getJSONArray("messages")
+        val page = ConversationPage(data.get("chatId") as String, List(rows.length()) { index ->
+            val item = rows.getJSONObject(index)
+            ConversationPage.Entry(item.get("id") as String, item.get("body") as String, item.get("fromParticipant") as Boolean)
+        })
+        check(address.accepts(page))
+        return page
+    }
+
+    suspend fun send(token: String, request: OutgoingMessage) {
+        val data = call(token, "sendSupervisedChatMessage", JSONObject(request.fields))
+        check(request.accepts(data.get("status") as String, data.get("chatId") as String, data.get("messageId") as String))
+    }
+
     suspend fun decide(account: InterviewAccount, request: DecisionRequest) {
         val reply = call(account.token, request.method, JSONObject(request.data))
         check(request.accepts(reply.opt("status") as? String, reply.opt("recorded") as? Boolean,
