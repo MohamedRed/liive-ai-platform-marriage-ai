@@ -3,7 +3,8 @@ import { getFirestore, Timestamp, Transaction, Firestore } from "firebase-admin/
 import { z } from "zod";
 import { defineSecret } from "firebase-functions/params";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
-import { isBound, proofFor, subject } from "../identity-verification/store";
+import { currentAdult } from "../identity-verification/freshness";
+import { proofFor, subject } from "../identity-verification/store";
 import { requireAuthenticatedUid } from "./request-validation";
 
 const launch = z.object({ language: z.enum(["en", "fr", "ar", "sv"]) }).strict();
@@ -14,12 +15,7 @@ export const sessionFor = (db: Firestore, uid: string) => db.collection("VOICE_I
 
 export async function verifiedParticipant(tx: Transaction, db: Firestore, uid: string) {
   const record = await tx.get(proofFor(db, uid));
-  const proof = record.get("ageProof");
-  if (!isBound(record, "userId") || record.get("status") !== "verified" ||
-      !record.get("sessionId") || proof?.sessionId !== record.get("sessionId") ||
-      !Number.isInteger(proof?.years) || proof.years < 18 || proof.years >= 120 ||
-      !(proof.checkedAt instanceof Timestamp) || proof.checkedAt.toMillis() > Date.now() ||
-      await subject(db, uid, tx) !== "userId") {
+  if (!currentAdult(record, "userId") || await subject(db, uid, tx) !== "userId") {
     throw new HttpsError("permission-denied", "A verified adult participant is required.");
   }
   return record.get("sessionId") as string;

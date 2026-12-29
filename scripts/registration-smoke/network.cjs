@@ -7,7 +7,7 @@ const backend = createRequire(join(__dirname, '../../functions-nodejs/package.js
 const { RelationshipType } = backend('@livve-1/database-types');
 const { buildVerifiedWaliRelationPayload } = backend('./lib/domains/marriage/wali-verification');
 const { initializeRegistration } = backend('./lib/domains/users/registration');
-const { recordReferral, setNetworkParticipation } = backend('./lib/domains/users');
+const { recordReferral, setPartnerPreferences, setNetworkParticipation } = backend('./lib/domains/users');
 
 const caller = (uid) => ({ uid, token: { firebase: { sign_in_provider: 'password' } } });
 
@@ -26,6 +26,12 @@ async function seedParticipant(db, auth, provider, gender, lookingFor) {
   batch.create(db.doc('WALI_INFO/' + wali), { userId: uid, waliId: wali });
   batch.create(db.doc('USER_WALI_RELATION_VERIFICATIONS/' + uid + '_' + wali), proof);
   await batch.commit();
+  const preferences = {
+    requestId: randomUUID(), expectedRevision: null, ageRange: { min: 27, max: 29 },
+    geography: { home: gender === 'male' ? 'stockholm' : 'uppsala', maxDistanceKm: 64,
+      relocateTo: [], acceptIncoming: false },
+  };
+  await setPartnerPreferences.run({ auth: caller(uid), data: preferences });
   const [first, second] = await Promise.all([provider.start(uid), provider.start(uid)]);
   assert.equal(first.url, second.url);
   assert.equal((await provider.start(uid)).url, first.url);
@@ -88,6 +94,20 @@ async function checkNetwork({ db, auth, link, provider }) {
   assert.deepEqual((await proof.get()).data(), verified);
   probe('enrolled');
 
+  const profile = db.doc('USER_INFO/' + direct);
+  const original = (await profile.get()).get('preferences');
+  const edit = data => setPartnerPreferences.run({ auth: caller(direct), data });
+  const change = { requestId: randomUUID(), expectedRevision: original.revision, ageRange: original.ageRange,
+    geography: { ...original.geography, maxDistanceKm: 63 } };
+  await edit(change);
+  const directQueue = db.doc('MATCHING_REFRESH_QUEUE/' + direct);
+  const saved = (await directQueue.get()).get('requestId');
+  await edit(change);
+  assert.equal((await directQueue.get()).get('requestId'), saved);
+  await assert.rejects(edit({ ...change, requestId: randomUUID() }), { code: 'aborted' });
+  await assert.rejects(edit({ ...change, ageRange: { min: 18, max: 30 } }), { code: 'aborted' });
+  probe('preferenceEdit');
+  await edit({ ...change, requestId: randomUUID(), expectedRevision: change.requestId, geography: original.geography });
   const guardian = await provider.sessionOf(wali);
   await provider.deliver(guardian, 'redacted');
   assert.notEqual((await queue.get()).get('requestId'), enrolled);
@@ -97,6 +117,15 @@ async function checkNetwork({ db, auth, link, provider }) {
   probe('enrolled');
   await setNetworkParticipation.run({ auth: caller(invited), data: { enabled: false } });
   probe('withdrawn');
+
+  const expired = new Date(Date.now() - 365 * 86400000);
+  await proof.update({ 'ageProof.checkedAt': expired });
+  await provider.deliver(adult);
+  assert.equal((await proof.get()).get('ageProof.checkedAt').toMillis(), expired.getTime());
+  assert.equal((await provider.start(invited)).status, 'requires_input');
+  assert.notEqual((await provider.sessionOf(invited)).id, adult.id);
+  await provider.deliver(adult);
+  assert.equal((await projection.get()).get('status'), 'requires_input');
 }
 
 module.exports = { checkNetwork };

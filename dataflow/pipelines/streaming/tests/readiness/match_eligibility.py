@@ -69,12 +69,14 @@ class MatchEligibilityChecks:
     def test_match_hard_filters_reject_ineligible_candidates_even_with_high_score(self):
         eligibility = importlib.import_module("dataflow.pipelines.streaming.transforms.eligibility")
 
+        from ..test_network_source import preferences
         triggering_profile = {
             "id": "u1",
             "gender": "female",
             "lookingFor": ["male"],
             "age": 30,
-            "preferences": {"ageRange": {"min": 28, "max": 38}},
+            "ageUpperBound": 31,
+            "preferences": {**preferences(), "ageRange": {"min": 28, "max": 38}},
             "blockedUserIds": [],
             "userMetadata": {"acceptedTerms": True},
         }
@@ -82,7 +84,7 @@ class MatchEligibilityChecks:
             "id": "u2",
             "gender": "male",
             "lookingFor": ["female"],
-            "age": 33,
+            "age": 33, "ageUpperBound": 34, "preferences": preferences(),
             "userMetadata": {"acceptedTerms": True},
         }
         wrong_gender_candidate = {**valid_candidate, "id": "u3", "gender": "female"}

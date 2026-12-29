@@ -67,6 +67,13 @@ async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   assert.equal(new URL(page.url()).pathname, '/dashboard/assistant');
   assert.deepEqual(calls, []);
   await checkInterview(page, fixture, uid, endpoint, headers);
+  const validUntil = (await status.get()).get('validUntil');
+  assert.ok(validUntil > Date.now());
+  await status.update({ validUntil: Date.now() - 1 });
+  await page.getByText('Please verify your identity again').waitFor();
+  assert.equal(await voiceCheck('synthetic-agent'), 'false');
+  await status.update({ validUntil });
+  await page.getByText('Continue to my account').waitFor();
   await provider.deliver(session, 'redacted');
   await page.getByText('Your verification was removed').waitFor();
   assert.equal(await voiceCheck('synthetic-agent'), 'false');

@@ -5,7 +5,7 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 import { AUTH, FIRESTORE, firebaseApp } from 'src/lib/firebase';
 
 const states = ['requires_input', 'processing', 'underage', 'incomplete', 'redacted', 'canceled', 'verified'] as const;
-type State = typeof states[number] | 'start' | 'loading' | 'error';
+type State = typeof states[number] | 'expired' | 'start' | 'loading' | 'error';
 type Identity = { uid: string; state: State; role?: 'userId' | 'waliId' };
 
 export function useIdentityStatus(uid: string | undefined) {
@@ -14,7 +14,9 @@ export function useIdentityStatus(uid: string | undefined) {
     setIdentity(undefined);
     if (!uid) return undefined;
     const error = () => setIdentity({ uid, state: 'error' });
-    return onSnapshot(doc(FIRESTORE, 'IDENTITY_STATUS', uid), { includeMetadataChanges: true }, (snap) => {
+    let timer: number | undefined;
+    const unsubscribe = onSnapshot(doc(FIRESTORE, 'IDENTITY_STATUS', uid), { includeMetadataChanges: true }, (snap) => {
+      window.clearTimeout(timer);
       if (snap.metadata.hasPendingWrites || snap.metadata.fromCache) {
         setIdentity(undefined);
         return;
@@ -23,13 +25,25 @@ export function useIdentityStatus(uid: string | undefined) {
         setIdentity({ uid, state: 'start' });
         return;
       }
-      const { status, role } = snap.data();
+      const { status, role, validUntil } = snap.data();
       if (!states.includes(status) || (role !== 'userId' && role !== 'waliId')) {
         error();
         return;
       }
-      setIdentity({ uid, state: status, role });
-    }, error);
+      const checkExpiry = () => {
+        const remaining = validUntil - Date.now();
+        if (status === 'verified') {
+          if (!Number.isSafeInteger(validUntil) || remaining <= 0) {
+            setIdentity({ uid, state: 'expired', role });
+            return;
+          }
+          timer = window.setTimeout(checkExpiry, Math.min(remaining, 86400000));
+        }
+        setIdentity({ uid, state: status, role });
+      };
+      checkExpiry();
+    }, () => { window.clearTimeout(timer); error(); });
+    return () => { window.clearTimeout(timer); unsubscribe(); };
   }, [uid]);
   if (!uid || identity?.uid !== uid) return { state: 'loading' as const, role: undefined };
   return identity;

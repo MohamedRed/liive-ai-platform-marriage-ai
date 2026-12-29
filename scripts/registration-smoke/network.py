@@ -26,6 +26,12 @@ elif state == "enrolled":
         assert first["eligible"] and first["profile"]["age"] == 28
         assert is_candidate_hard_eligible(
             first["profile"], second["profile"], second["identity"], second["wali"])
+    direct_claim, _ = store.claim(direct)
+    if direct_claim:
+        db.document("SMOKE_CLAIMS", direct).set({
+            "user": direct, "request_id": direct_claim["request_id"], "attempt_id": direct_claim["attempt_id"],
+            "source": {"versions": direct_claim["source"]["versions"]},
+        })
     claim, _ = store.claim(invited)
     assert claim["source"]["eligible"]
     # Keep only test state, outside the production source and queue collections.
@@ -33,6 +39,28 @@ elif state == "enrolled":
         "user": invited, "request_id": claim["request_id"], "attempt_id": claim["attempt_id"],
         "source": {"versions": claim["source"]["versions"]},
     })
+elif state == "preferenceEdit":
+    assert left["eligible"] and right["eligible"]
+    assert not is_candidate_hard_eligible(left["profile"], right["profile"], right["identity"], right["wali"])
+    old = db.document("SMOKE_CLAIMS", direct).get().to_dict()
+    try:
+        store.renew(old)
+    except SupersededRefresh:
+        pass
+    else:
+        raise AssertionError("Edit did not invalidate pending work")
+    incoming = db.document("SMOKE_CLAIMS", invited).get().to_dict()
+    store.active_ref(invited).set({"generationId": "invited"})
+    store.active_ref(direct).set({"generationId": "direct"})
+    try:
+        store.finish(incoming, {"generationId": "invited"}, 0, {
+            direct: {"generation_id": "direct", "versions": old["source"]["versions"]},
+        }, {}, None)
+    except SupersededRefresh as error:
+        assert "Candidate evidence changed" in str(error)
+    else:
+        raise AssertionError("Candidate edit did not fence stale results")
+    assert not db.document("MATCHES", invited).get().exists
 elif state in ("revoked", "withdrawn"):
     assert left["eligible"] and not right["eligible"]
     previous = db.document("SMOKE_CLAIMS", invited).get().to_dict()

@@ -10,6 +10,7 @@ import re
 from datetime import datetime, timezone
 from hashlib import sha256
 
+from .partner_preferences import valid_preferences
 from .eligibility import is_profile_matchable
 from .live_refresh_records import snapshot_data, snapshot_version
 from ..common.definitions import COLLECTIONS
@@ -27,7 +28,7 @@ def network_opted_in(profile):
     )
 
 
-def verified_age(identity, role, uid):
+def verified_age(identity, role, uid, now):
     """Accept only session-bound adult evidence in an explicitly selected environment."""
     proof = identity.get("ageProof")
     session = identity.get("sessionId")
@@ -42,10 +43,15 @@ def verified_age(identity, role, uid):
     ):
         return None
     checked = proof.get("checkedAt")
-    if not isinstance(checked, datetime) or checked.tzinfo is None or checked > datetime.now(timezone.utc):
+    if not isinstance(checked, datetime) or checked.tzinfo is None or checked > now:
         return None
     years = proof.get("years")
-    return years if type(years) is int and 18 <= years < 120 else None
+    days = (now.date() - checked.astimezone(timezone.utc).date()).days
+    if days >= 365 or type(years) is not int or not 18 <= years < 120:
+        return None
+    # A birthday can have occurred since the first UTC midnight. Retain
+    # neither the birthday nor a next-birthday timestamp that reveals it.
+    return years, years + int(days > 0)
 
 
 def verified_relationship(user, rows):
@@ -64,7 +70,7 @@ def verified_relationship(user, rows):
     return row
 
 
-def read_network_source(db, user, transaction, relations):
+def read_network_source(db, user, transaction, relations, *, now=None):
     def read(name, key):
         return db.collection(name).document(key).get(transaction=transaction)
 
@@ -89,17 +95,22 @@ def read_network_source(db, user, transaction, relations):
         snapshot_version(relation) if relation else None,
         snapshot_version(wali_identity_doc) if wali_identity_doc else None,
     ])
-    age = verified_age(identity, "userId", user)
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    bounds = verified_age(identity, "userId", user, now)
+    guardian = verified_age(wali_identity, "waliId", wali["waliId"], now) if relation else None
     if profile is not None:
-        profile["age"] = age
+        profile["age"], profile["ageUpperBound"] = bounds or (None, None)
     eligible = bool(
-        network_opted_in(profile)
-        and is_profile_matchable(profile)
-        and age is not None and relation
-        and verified_age(wali_identity, "waliId", wali["waliId"]) is not None
+        network_opted_in(profile) and profile.get("userId") == user
+        and is_profile_matchable(profile) and valid_preferences(profile)
+        and bounds and guardian
     )
+    # Time changes eligibility without a Firestore write. Fence both expiry
+    # and the first possible birthday in claims, vector pointers and recovery.
+    versions.append("age-v1:%d:%d:%d" % (
+        bool(bounds), bool(bounds and bounds[0] != bounds[1]), bool(guardian)))
     return {
         "user": user, "versions": versions, "questions": questions, "profile": profile,
-        "identity": {"status": "verified"} if age is not None else {},
+        "identity": {"status": "verified"} if bounds else {},
         "wali": wali, "eligible": eligible,
     }

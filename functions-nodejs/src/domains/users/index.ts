@@ -9,6 +9,7 @@ import { receiptFor } from "./referrals";
 
 export { recordReferral } from "./referrals";
 export { setNetworkParticipation } from "./participation";
+export { setPartnerPreferences } from "./partner-preferences";
 
 import { 
   UserInfo,

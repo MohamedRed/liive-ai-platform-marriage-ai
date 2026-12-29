@@ -3,10 +3,12 @@ const { randomUUID } = require('node:crypto');
 const { chromium } = require('playwright-core');
 const { start } = require('./server.cjs');
 const { checkIdentity } = require('./identity.cjs');
+const { checkPreferences } = require('./preferences.cjs');
 const { checkNetwork } = require('./network.cjs');
 
 async function main() {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await chromium.launch({ headless: true,
+    ...(process.env.JM_CHROMIUM ? { executablePath: process.env.JM_CHROMIUM } : { channel: 'chrome' }), });
   let fixture;
   try {
     fixture = await start();
@@ -91,6 +93,8 @@ async function main() {
         if (process.env.CAPTURE_DIR) {
           await page.screenshot({ path: process.env.CAPTURE_DIR + '/choice-' + (optIn ? 'desktop' : 'mobile') + '.png', fullPage: true });
         }
+        await checkPreferences(page, db, uid, optIn);
+        assert.deepEqual(calls.splice(0), ['userFunctions-setPartnerPreferences']);
         await page.getByRole('button', { name: 'I agree to take part in matching' }).click();
         await page.getByText('You’ve opted in').waitFor();
         const queue = db.collection('MATCHING_REFRESH_QUEUE').doc(uid);

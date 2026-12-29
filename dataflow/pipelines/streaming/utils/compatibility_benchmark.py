@@ -85,6 +85,7 @@ def provider_models(instructions, rerank_model, *, api_key=None):
 def source_snapshot(record):
     user = record["id"]
     profile, identity, wali = record["profile"], record["identity"], record["wali"]
+    profile = {**profile, "ageUpperBound": profile["age"]}
     if profile.get("id") != user:
         raise ValueError("Profile ID mismatch")
     return {

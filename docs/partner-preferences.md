@@ -1,0 +1,29 @@
+# Matching preferences in the Swedish sandbox
+
+Saving preferences never changes registration, attribution or consent. The signed-in participant calls `userFunctions-setPartnerPreferences` with a fresh UUID as `requestId`, the last saved `preferences.revision` as `expectedRevision` (null on first save), and the following two objects.
+
+```json
+{
+  "ageRange": { "min": 26, "max": 33 },
+  "geography": {
+    "home": "uppsala",
+    "maxDistanceKm": 25,
+    "relocateTo": ["stockholm"],
+    "acceptIncoming": false
+  }
+}
+```
+
+The server writes these fields under `USER_INFO/{uid}.preferences` with the request ID as the new revision. A retry of the same current edit is a no-op. Conflicting edits require reloading the current settings. Editing an opted-in profile replaces the refresh request in the same transaction. Candidate and participant document versions fence late results. Missing or malformed preferences exclude the profile until it has valid settings.
+
+## Age
+
+Both private adult proofs are valid for 365 UTC dates including the verification date. A check on 29 February 2028 expires at 00:00 UTC on 28 February 2029. Renewal requires a new verification session. The public-facing account projection includes only the owner’s role, status and expiry in epoch milliseconds.
+
+The service discards the birth date. On the verification date the completed age is exact. From the next UTC midnight a birthday may have occurred. Both the verified age and that age plus one must fit the other person’s inclusive range of 18 through 119. A member verified at 28 can meet a 28–29 preference throughout the window. A maximum of 28 excludes that member after the first day. This deliberately excludes uncertain boundary cases. The first midnight and proof expiry change the source version even without document writes. Neither age nor city preferences belong in vector metadata.
+
+## Geography
+
+The pilot uses city centres in Uppsala and Stockholm. The great-circle distance rounds up to 64 km. Both whole-kilometre limits (0–1000) must cover that distance. Zero means the same city. Beyond either limit, one person must explicitly choose the other’s city as a destination and the person there must accept an incoming move. Two offers to move without permission to move in do not qualify. Location comes from these settings, never from a referral, address or interview inference.
+
+These are sandbox rules. Review the expiry window and conservative boundary exclusions before pilot recruitment. Existing published results and contact rights need their own authorization checks.

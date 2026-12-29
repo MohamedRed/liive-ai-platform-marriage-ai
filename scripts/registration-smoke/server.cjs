@@ -64,6 +64,7 @@ async function start() {
           'userFunctions-updateUserProfile': users.updateUserProfile,
           'userFunctions-recordReferral': users.recordReferral,
           'userFunctions-setNetworkParticipation': users.setNetworkParticipation,
+          'userFunctions-setPartnerPreferences': users.setPartnerPreferences,
         };
         if (!Object.hasOwn(handlers, name)) throw Error('Unknown call');
         const token = await auth.verifyIdToken(request.headers.authorization.slice(7));

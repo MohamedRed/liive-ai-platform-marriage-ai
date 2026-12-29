@@ -2,6 +2,7 @@ import { DocumentSnapshot, Firestore, Timestamp, Transaction } from "firebase-ad
 import { HttpsError } from "firebase-functions/v2/https";
 import { LEGACY_COLLECTIONS as collections } from "@livve-1/database-types";
 import { requestRefresh } from "../users/refresh";
+import { expiresAt, isBound } from "./freshness";
 import { decision, environment, policy, Role } from "./evidence";
 
 export const proofFor = (db: Firestore, uid: string) =>
@@ -42,11 +43,6 @@ async function wakeParticipants(db: Firestore, tx: Transaction, uid: string, rol
   }
 }
 
-export function isBound(doc: DocumentSnapshot, role: Role) {
-  return doc.get("policy") === policy && doc.get("environment") === environment &&
-    doc.get("provider") === "stripe" && doc.get(role) === doc.id;
-}
-
 type Result = ReturnType<typeof decision>;
 
 // A provider request happens outside Firestore. Never commit its response over
@@ -85,6 +81,9 @@ export async function persist(
       verificationMetadata: { attempts: attempts + Number(creating) },
       createdAt: creating ? now : current.get("createdAt"), updatedAt: now,
     });
-    tx.set(db.collection("IDENTITY_STATUS").doc(uid), { status: result.status, role });
+    tx.set(db.collection("IDENTITY_STATUS").doc(uid), {
+      status: result.status, role,
+      ...(result.status === "verified" && { validUntil: expiresAt(result.ageProof.checkedAt) }),
+    });
   });
 }

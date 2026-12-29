@@ -78,3 +78,19 @@
 }
 .jm-join .jm-participate { margin-top: 28px; }
 .jm-join .jm-continue { text-align: center; text-decoration: none; }
+
+.jm-preferences { margin-block-start: 42px; }
+.jm-preferences h2 { font-size: 26px; }
+.jm-preferences p, .jm-preferences small { margin: 10px 0 0; font-size: 14px; text-align: start; }
+.jm-preferences small { margin-block-start: 0; }
+.jm-preferences select {
+  width: 100%;
+  background: white;
+  border: 1px solid #b1b8b1;
+  border-radius: 7px;
+  min-height: 50px;
+  padding: 10px;
+  font-size: 16px;
+}
+.jm-preferences .jm-names { align-items: end; }
+.jm-join .jm-choices { align-items: start; }

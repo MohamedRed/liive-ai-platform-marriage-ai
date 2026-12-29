@@ -10,6 +10,11 @@ from ..transforms.eligibility import build_match_metadata, is_candidate_hard_eli
 from ..transforms.network_source import CONSENT_VERSION, read_network_source
 
 
+def preferences(home="uppsala", radius=100):
+    return {"ageRange": {"min": 18, "max": 119}, "geography": {
+        "home": home, "maxDistanceKm": radius, "relocateTo": [], "acceptIncoming": False}}
+
+
 def snapshot(key, data):
     return SimpleNamespace(id=key, exists=data is not None, to_dict=lambda: data,
                            update_time=datetime(2026, 1, 1, tzinfo=timezone.utc))
@@ -29,7 +34,7 @@ class NetworkSourceTests(TestCase):
         self.addCleanup(env.stop)
         self.db = MagicMock()
         self.tx = object()
-        self.profile = {"userId": "a", "age": 27, "gender": "male", "lookingFor": ["female"],
+        self.profile = {"preferences": preferences(), "userId": "a", "age": 27, "gender": "male", "lookingFor": ["female"],
                         "matching": {"enabled": True, "consentVersion": CONSENT_VERSION}}
         self.docs = {
             ("QAS", "a"): {"questions": {}},
@@ -50,9 +55,9 @@ class NetworkSourceTests(TestCase):
         return SimpleNamespace(document=lambda key: SimpleNamespace(
             get=lambda transaction: read(key, transaction)))
 
-    def source(self):
+    def source(self, now=None):
         self.relations.limit.return_value.get.return_value = self.rows
-        result = read_network_source(self.db, "a", self.tx, self.relations)
+        result = read_network_source(self.db, "a", self.tx, self.relations, now=now)
         self.relations.limit.assert_called_with(2)
         self.relations.limit.return_value.get.assert_called_with(transaction=self.tx)
         return result
@@ -105,7 +110,8 @@ class NetworkSourceTests(TestCase):
             self.profile.update(age=reported, demographics={"age": 42})
             source = self.source()
             self.assertTrue(source["eligible"])
-            self.assertEqual(build_match_metadata(source["profile"])["age"], 27)
+            self.assertEqual(source["profile"]["age"], 27)
+            self.assertNotIn("age", build_match_metadata(source["profile"]))
             self.assertEqual(source["identity"], {"status": "verified"})
 
     def test_missing_legacy_forged_and_underage_proofs_are_excluded(self):
@@ -126,7 +132,7 @@ class NetworkSourceTests(TestCase):
         self.assertFalse(self.source()["eligible"])
 
     def test_direct_and_referred_profiles_have_identical_matching_rules(self):
-        other = {"id": "b", "gender": "female", "age": 28, "lookingFor": ["male"]}
+        other = {"preferences": preferences(), "ageUpperBound": 28, "id": "b", "gender": "female", "age": 28, "lookingFor": ["male"]}
         verified = {"status": "verified"}
         expected = build_match_metadata(self.profile)
         for channel in ("student", "imam", None):
@@ -137,3 +143,66 @@ class NetworkSourceTests(TestCase):
             self.assertTrue(is_candidate_hard_eligible(source["profile"], other, verified, verified))
             self.assertFalse(is_candidate_hard_eligible(
                 source["profile"], {**other, "blockedUserIds": ["a"]}, verified, verified))
+
+    def test_utc_window_rejects_uncertain_boundaries_and_fences_clock_changes(self):
+        checked = datetime(2028, 2, 29, 23, 59, 59, tzinfo=timezone.utc)
+        for key in ("a", "w"):
+            self.docs["ID_VERIFICATIONS", key]["ageProof"]["checkedAt"] = checked
+        self.profile.update(age=24, ageUpperBound=24, dob="2000-01-01")
+        self.assertFalse(self.source(checked - timedelta(microseconds=1))["eligible"])
+        today = self.source(checked)
+        tomorrow = self.source(checked + timedelta(seconds=1))
+        self.assertTrue(today["eligible"] and tomorrow["eligible"])
+        self.assertNotEqual(today["versions"], tomorrow["versions"])
+        self.assertEqual(today["profile"]["ageUpperBound"], 27)
+        self.assertEqual(tomorrow["profile"]["ageUpperBound"], 28)
+        other = {**today["profile"], "id": "B", "gender": "female", "lookingFor": ["male"],
+                 "preferences": {**preferences(), "ageRange": {"min": 27, "max": 27}}}
+        for source, allowed in ((today, True), (tomorrow, False)):
+            self.check_pair(source["profile"], other, allowed)
+        other["preferences"]["ageRange"]["max"] = 28
+        self.check_pair(tomorrow["profile"], other, True)
+        other["preferences"]["ageRange"]["min"] = 28
+        self.check_pair(tomorrow["profile"], other, False)
+        boundary = datetime(2029, 2, 28, tzinfo=timezone.utc)
+        self.assertTrue(self.source(boundary - timedelta(microseconds=1))["eligible"])
+        self.assertFalse(self.source(boundary)["eligible"])
+        self.assertNotEqual(tomorrow["versions"], self.source(boundary)["versions"])
+        self.docs["ID_VERIFICATIONS", "a"]["ageProof"]["checkedAt"] = boundary
+        self.assertFalse(self.source(boundary)["eligible"])
+
+    def check_pair(self, first, second, expected):
+        verified = {"status": "verified"}
+        for left, right in ((first, second), (second, first)):
+            self.assertEqual(is_candidate_hard_eligible(left, right, verified, verified), expected)
+
+    def test_reciprocal_distance_and_explicit_direction_of_move(self):
+        from ..transforms.eligibility import build_pinecone_hard_filter
+        a = self.source()["profile"]
+        b = {**a, "id": "Candidate", "gender": "female", "lookingFor": ["male"],
+             "preferences": preferences("stockholm", 64)}
+        here, there = a["preferences"]["geography"], b["preferences"]["geography"]
+        here["maxDistanceKm"] = 64
+        self.check_pair(a, b, True)
+        here["maxDistanceKm"] = 63
+        self.check_pair(a, b, False)
+        here.update(relocateTo=["stockholm"], acceptIncoming=True)
+        self.check_pair(a, b, False)
+        there["acceptIncoming"] = True
+        self.check_pair(a, b, True)
+        self.check_pair({**a, "blockedUserIds": [], "safety": {"blockedUserIds": ["Candidate"]}}, b, False)
+        self.check_pair({**a, "matchingPaused": True}, b, False)
+        self.assertNotIn("country", build_pinecone_hard_filter({"country": "Sweden"}, "attribute"))
+
+    def test_invalid_or_missing_constraints_fail_closed(self):
+        for value in (None, {}, "sweden", {"ageRange": {"min": 18}},
+                      {**preferences(), "ageRange": {"min": 32, "max": 31}},
+                      {**preferences(), "ageRange": {"min": "18", "max": 34}}):
+            self.profile["preferences"] = value
+            self.assertFalse(self.source()["eligible"])
+        for change in ({"acceptIncoming": 1}, {"home": []}, {"home": "unknown"},
+                       {"relocateTo": ["uppsala"]}, {"maxDistanceKm": True},
+                       {"maxDistanceKm": -1}, {"maxDistanceKm": float("nan")}):
+            self.profile["preferences"] = preferences()
+            self.profile["preferences"]["geography"].update(change)
+            self.assertFalse(self.source()["eligible"])

@@ -9,6 +9,7 @@ import { AUTH, FIRESTORE, firebaseApp } from 'src/lib/firebase';
 
 import { copy } from './copy';
 import { RegistrationHeader } from './header';
+import { PartnerPreferences, type Preferences } from './partner-preferences';
 import { networkCopy } from './network-copy';
 
 import './registration.css';
@@ -17,6 +18,7 @@ const consentVersion = 'unified-network-v1';
 
 export default function Participation() {
   const [language, setLanguage] = useState<Language>('en');
+  const [profile, setProfile] = useState<{ uid: string; preferences?: Preferences }>();
   const [enabled, setEnabled] = useState<boolean>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<'load' | 'save'>();
@@ -24,11 +26,14 @@ export default function Participation() {
   const text = networkCopy[language];
 
   useEffect(() => {
+    setEnabled(undefined);
+    setProfile(undefined);
     if (!uid) return undefined;
     const unavailable = () => { setEnabled(undefined); setError('load'); };
     return onSnapshot(doc(FIRESTORE, 'USER_INFO', uid), { includeMetadataChanges: true }, (snap) => {
       if (snap.metadata.fromCache) return;
       if (!snap.exists()) { unavailable(); return; }
+      setProfile({ uid, preferences: snap.get('preferences') });
       const choice = snap.get('matching');
       setEnabled(choice?.enabled === true && choice.consentVersion === consentVersion);
       setError(undefined);
@@ -55,19 +60,20 @@ export default function Participation() {
   return (
     <main className="jm-join" lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'}>
       <RegistrationHeader language={language} onChange={setLanguage} />
-      <div className="jm-grid">
+      <div className="jm-grid jm-choices">
         <section>
           <h1>{text.heading}</h1>
           <p>{text.intro}</p>
           <p>{text.detail}</p>
         </section>
         <section className="jm-form" aria-live="polite">
-          {enabled !== undefined && (
+          {enabled !== undefined && profile?.uid === uid && uid && (
             <>
               <h2>{enabled ? text.enabled : text.disabled}</h2>
               <button className="jm-action jm-participate" type="button" onClick={changeChoice} disabled={pending}>
                 {pending ? copy[language].busy : enabled ? text.leave : text.join}
               </button>
+              <PartnerPreferences key={uid} uid={uid} language={language} initial={profile?.preferences} />
             </>
           )}
           {enabled === undefined && !error && <p>{copy[language].busy}</p>}

@@ -19,7 +19,7 @@ export function OnboardingView() {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const text = identityCopy[language];
-  const actionable = ['start', 'requires_input', 'canceled', 'redacted', 'incomplete', 'underage'].includes(state);
+  const actionable = ['expired', 'start', 'requires_input', 'canceled', 'redacted', 'incomplete', 'underage'].includes(state);
 
   async function verify() {
     if (!uid || pending || !actionable) return;

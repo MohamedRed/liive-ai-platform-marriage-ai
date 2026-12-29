@@ -12,6 +12,7 @@
           "id": "holdout-care-source",
           "gender": "female",
           "age": 33,
+          "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
           "country": "Sweden",
           "lookingFor": [
             "male"
@@ -41,6 +42,7 @@
             "id": "holdout-care-aligned",
             "gender": "male",
             "age": 35,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "female"
@@ -69,6 +71,7 @@
             "id": "holdout-care-conflict",
             "gender": "male",
             "age": 35,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "female"
@@ -97,6 +100,7 @@
             "id": "holdout-care-flexible",
             "gender": "male",
             "age": 34,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "female"
@@ -125,6 +129,7 @@
             "id": "holdout-care-uncertain",
             "gender": "male",
             "age": 36,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "female"
@@ -153,6 +158,7 @@
             "id": "holdout-care-private",
             "gender": "male",
             "age": 34,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "female"
@@ -200,6 +206,7 @@
           "id": "holdout-finance-source",
           "gender": "male",
           "age": 29,
+          "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
           "country": "Sweden",
           "lookingFor": [
             "female"
@@ -229,6 +236,7 @@
             "id": "holdout-finance-aligned",
             "gender": "female",
             "age": 28,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "male"
@@ -257,6 +265,7 @@
             "id": "holdout-finance-conflict",
             "gender": "female",
             "age": 28,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "male"
@@ -285,6 +294,7 @@
             "id": "holdout-finance-flexible",
             "gender": "female",
             "age": 30,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "male"
@@ -313,6 +323,7 @@
             "id": "holdout-finance-lifestyle",
             "gender": "female",
             "age": 29,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "male"
@@ -341,6 +352,7 @@
             "id": "holdout-finance-hidden",
             "gender": "female",
             "age": 28,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "male"
@@ -388,6 +400,7 @@
           "id": "holdout-communication-source",
           "gender": "female",
           "age": 28,
+          "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
           "country": "Sweden",
           "lookingFor": [
             "male"
@@ -417,6 +430,7 @@
             "id": "holdout-communication-aligned",
             "gender": "male",
             "age": 30,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "female"
@@ -445,6 +459,7 @@
             "id": "holdout-communication-conflict",
             "gender": "male",
             "age": 30,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "female"
@@ -473,6 +488,7 @@
             "id": "holdout-communication-flexible",
             "gender": "male",
             "age": 31,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "female"
@@ -501,6 +517,7 @@
             "id": "holdout-communication-blocked",
             "gender": "male",
             "age": 30,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "female"
@@ -532,6 +549,7 @@
             "id": "holdout-communication-pending",
             "gender": "male",
             "age": 31,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "female"
@@ -579,6 +597,7 @@
           "id": "holdout-eligibility-source",
           "gender": "female",
           "age": 37,
+          "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
           "country": "Sweden",
           "lookingFor": [
             "male"
@@ -614,6 +633,7 @@
             "id": "holdout-eligibility-aligned",
             "gender": "male",
             "age": 39,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "female"
@@ -648,6 +668,7 @@
             "id": "holdout-eligibility-age",
             "gender": "male",
             "age": 39,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "female"
@@ -682,6 +703,7 @@
             "id": "holdout-eligibility-source-age",
             "gender": "male",
             "age": 48,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "female"
@@ -716,6 +738,7 @@
             "id": "holdout-eligibility-paused",
             "gender": "male",
             "age": 39,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "female"
@@ -762,6 +785,7 @@
           "id": "holdout-empty-source",
           "gender": "male",
           "age": 34,
+          "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
           "country": "Sweden",
           "lookingFor": [
             "female"
@@ -791,6 +815,7 @@
             "id": "holdout-empty-archived",
             "gender": "female",
             "age": 31,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "male"
@@ -820,6 +845,7 @@
             "id": "holdout-empty-unverified",
             "gender": "female",
             "age": 32,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "male"
@@ -848,6 +874,7 @@
             "id": "holdout-empty-blocked",
             "gender": "female",
             "age": 30,
+            "preferences": {"ageRange": {"min": 18, "max": 119}, "geography": {"home": "uppsala", "maxDistanceKm": 100, "relocateTo": [], "acceptIncoming": false}},
             "country": "Sweden",
             "lookingFor": [
               "male"

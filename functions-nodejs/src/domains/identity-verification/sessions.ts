@@ -3,7 +3,8 @@ import type { Firestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import type Stripe from "stripe";
 import { assertSession, decision, hostedUrl, policy, Role, Session } from "./evidence";
-import { isBound, ownerFor, persist, proofFor, subject } from "./store";
+import { isBound, currentAdult, expiresAt } from "./freshness";
+import { ownerFor, persist, proofFor, subject } from "./store";
 
 type Sessions = Pick<Stripe.Identity.VerificationSessionsResource, "create" | "retrieve">;
 
@@ -26,7 +27,20 @@ export async function startVerification(db: Firestore, api: Sessions, uid: strin
   const [role, current] = await Promise.all([subject(db, uid), proofFor(db, uid).get()]);
   if (isBound(current, role)) {
     const status = current.get("status");
-    if (status === "verified" || status === "processing") return { status };
+    if (status === "processing") return { status };
+    if (currentAdult(current, role)) {
+      // Upgrade a projection issued before expiry was exposed, without extending the proof.
+      const projection = db.collection("IDENTITY_STATUS").doc(uid);
+      await db.runTransaction(async tx => {
+        const [proof, view] = await tx.getAll(current.ref, projection);
+        if (!currentAdult(proof, role) || !proof.updateTime!.isEqual(current.updateTime!)) {
+          throw new HttpsError("aborted", "Verification changed.");
+        }
+        const validUntil = expiresAt(proof.get("ageProof.checkedAt").toDate());
+        if (view.get("validUntil") !== validUntil) tx.set(projection, { status, role, validUntil });
+      });
+      return { status };
+    }
     if (status === "requires_input") {
       const session = await currentSession(api, current.get("sessionId"), uid);
       const result = decision(session, new Date());
