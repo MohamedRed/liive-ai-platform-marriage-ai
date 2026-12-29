@@ -3,6 +3,7 @@ import type { Language } from 'src/sections/auth/firebase/registration/copy';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 
 import { AUTH, firebaseApp } from 'src/lib/firebase';
+import { refreshProposals } from '../proposals/service';
 
 export type InterviewSession = { sessionId: string; room: string; url: string; accessToken: string };
 export type Proposal = { questionId: string; requestId: string; question: string; answer: string; section: string };
@@ -57,5 +58,8 @@ export async function confirmAnswer(uid: string, input: Confirmation) {
     getFunctions(firebaseApp), 'marriageFunctions-updateUserAnswers'
   );
   const { data } = await submit({ ...input, confirmed: true });
-  if (data.success !== true || data.revision !== input.requestId) throw Error('Save not acknowledged');
+  if (AUTH.currentUser?.uid !== uid || data.success !== true || data.revision !== input.requestId) {
+    throw Error('Save not acknowledged');
+  }
+  refreshProposals(uid);
 }

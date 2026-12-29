@@ -124,6 +124,7 @@ async function main() {
     assert.deepEqual(errors, []);
     await require('./alerts.cjs').checkAlerts({ ...fixture, browser });
     await require('./access.cjs').checkAccess(fixture, browser);
+    await require('./account.cjs').checkAccount(fixture, browser);
     await checkPhone(fixture, browser);
     await checkWali(fixture);
     await checkWaliScreens(fixture, browser);

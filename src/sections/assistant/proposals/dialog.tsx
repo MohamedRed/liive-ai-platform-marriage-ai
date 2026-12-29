@@ -5,6 +5,7 @@ import { useRef, useEffect, useState, useId } from 'react';
 import { copy, languages } from 'src/sections/auth/firebase/registration/copy';
 
 import { alertCopy } from 'src/notifications/copy';
+import { accountCopy } from '../account-copy';
 import { waliCopy } from '../wali/copy';
 import { proposalCopy } from './copy';
 
@@ -15,7 +16,7 @@ export type DialogProps = { isOpen: boolean; onClose: () => void };
 
 type Props = {
   onClose: () => void;
-  title: 'title' | 'stats' | 'wali' | 'settings';
+  title: 'title' | 'stats' | 'wali' | 'settings' | 'profile';
   initialLanguage?: Language;
   children: (language: Language) => ReactNode;
 };
@@ -25,7 +26,7 @@ export function ProposalDialog({ onClose, title, children, initialLanguage = 'en
   const heading = useId();
   const [language, setLanguage] = useState<Language>(initialLanguage);
   const text = proposalCopy[language];
-  const titles = { ...text, wali: waliCopy[language].title, settings: alertCopy[language].title };
+  const titles = { ...text, profile: accountCopy[language].profile, wali: waliCopy[language].title, settings: alertCopy[language].title };
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();

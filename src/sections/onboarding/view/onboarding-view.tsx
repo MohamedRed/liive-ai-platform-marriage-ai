@@ -3,6 +3,7 @@ import type { Language } from 'src/sections/auth/firebase/registration/copy';
 import { useState } from 'react';
 
 import { AUTH } from 'src/lib/firebase';
+import { entryLanguage, localLink } from 'src/sections/auth/firebase/registration/access';
 import { CONFIG } from 'src/config-global';
 import { copy } from 'src/sections/auth/firebase/registration/copy';
 import { RegistrationHeader } from 'src/sections/auth/firebase/registration/header';
@@ -24,7 +25,7 @@ import 'src/sections/auth/firebase/registration/registration.css';
 export function OnboardingView() {
   const uid = AUTH.currentUser?.uid;
   const { state, role } = useIdentityStatus(uid);
-  const [language, setLanguage] = useState<Language>('en');
+  const [language, setLanguage] = useState<Language>(entryLanguage);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [showWali, setShowWali] = useState(false);
@@ -52,7 +53,7 @@ export function OnboardingView() {
   return (
     <>
     <main className="jm-join" lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'}>
-      <RegistrationHeader language={language} onChange={setLanguage} />
+      <RegistrationHeader signedIn language={language} onChange={setLanguage} />
       <div className="jm-grid">
         <section>
           <h1>{text.heading}</h1>
@@ -71,7 +72,7 @@ export function OnboardingView() {
           )}
           {actionable && failed && <p role="alert">{text.failed}</p>}
           {state === 'verified' && role === 'userId' && (
-            <a className="jm-action jm-participate jm-continue" href={CONFIG.site.basePath + CONFIG.auth.redirectPath}>
+            <a className="jm-action jm-participate jm-continue" href={localLink(CONFIG.site.basePath + CONFIG.auth.redirectPath, language)}>
               {text.next}
             </a>
           )}
@@ -94,7 +95,7 @@ export function OnboardingView() {
           )}
           {!isWali && (
             <div className="jm-sign-in">
-              <a href={CONFIG.site.basePath + '/auth/firebase/participation'}>{text.settings}</a>
+              <a href={localLink(CONFIG.site.basePath + '/auth/firebase/participation', language)}>{text.settings}</a>
             </div>
           )}
           {uid && !pending && <AccountRemoval key={uid} uid={uid} language={language} />}

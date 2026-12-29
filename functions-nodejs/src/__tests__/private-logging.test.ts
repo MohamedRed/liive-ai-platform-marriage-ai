@@ -27,7 +27,7 @@ describe("account and interview diagnostics", () => {
       "marriage/wali-handlers", "marriage/confirmed-answers", "identity-verification/index"]
       .map(name => "functions-nodejs/src/domains/" + name + ".ts"),
     ...["interview/answer-review", "proposals/conversation", "chat-nav-item", "user-settings", "chat-video",
-      "wali-create-view", "livekit-room-content", "view/assistant-view", "user-profile", "match-making"]
+      "wali-create-view", "livekit-room-content", "view/assistant-view", "user-profile", "match-making", "account-home"]
       .map(name => "src/sections/assistant/" + name + ".tsx"),
     "src/sections/auth/firebase/registration/phone.tsx",
     "src/sections/auth/firebase/firebase-reset-password-view.tsx",

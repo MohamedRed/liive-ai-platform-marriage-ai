@@ -38,6 +38,7 @@ async function checkAccess({ url, auth }, browser) {
       await page.locator('select').selectOption(lang);
       await page.locator('.jm-sign-in a').click();
       await checkLayout(lang, 'sign-in');
+      assert.equal(new URL(page.url()).searchParams.get('lang'), lang === 'en' ? null : lang);
       await page.locator('.jm-reset').click();
       await checkLayout(lang, 'reset');
       await page.locator('.jm-sign-in a').click();

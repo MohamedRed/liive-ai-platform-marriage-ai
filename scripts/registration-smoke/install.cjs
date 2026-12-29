@@ -54,11 +54,18 @@ async function checkBrowser() {
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
-      const file = join(root, url.pathname === '/' ? 'index.html' : url.pathname);
+      const file = join(root, route.request().isNavigationRequest() ? 'index.html' : url.pathname);
       if (!file.startsWith(root + '/') || !statSync(file, { throwIfNoEntry: false })?.isFile()) return route.abort();
       return route.fulfill({ path: file });
     });
     await page.goto(origin + '/');
+    await page.locator('main.jm-join input[autocomplete="new-password"]').waitFor();
+    assert.equal(await page.locator('main input[type="checkbox"]').count(), 0);
+    assert.equal(await page.title(), 'Just Married');
+    await page.locator('.jm-sign-in a').click();
+    await page.locator('input[autocomplete="current-password"]').waitFor();
+    await page.locator('.jm-reset').click();
+    await page.locator('main.jm-access form input[type=email]').waitFor();
     const client = await context.newCDPSession(page);
     const report = await client.send('Page.getAppManifest');
     assert.equal(JSON.parse(report.data).name, manifest.name);

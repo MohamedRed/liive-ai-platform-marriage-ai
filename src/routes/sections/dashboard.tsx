@@ -115,6 +115,18 @@ const layoutContent = (
 
 export const dashboardRoutes = [
   {
+    path: 'dashboard/assistant',
+    element: (
+      <AuthGuard>
+        <OnboardingGuard pending={<LoadingScreen />}>
+          <Suspense fallback={<LoadingScreen />}>
+            <AssistantPage />
+          </Suspense>
+        </OnboardingGuard>
+      </AuthGuard>
+    ),
+  },
+  {
     path: 'dashboard/onboarding',
     element: (
       <AuthGuard>
@@ -149,7 +161,6 @@ export const dashboardRoutes = [
           </OnboardingGuard>
         ),
         children: [
-          { path: 'assistant', element: <AssistantPage /> },
           { path: 'profile', element: <ProfilePage /> },
           { path: 'ecommerce', element: <OverviewEcommercePage /> },
           { path: 'analytics', element: <OverviewAnalyticsPage /> },

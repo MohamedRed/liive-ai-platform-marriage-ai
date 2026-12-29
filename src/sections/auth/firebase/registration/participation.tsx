@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 
+import { entryLanguage, localLink } from 'src/sections/auth/firebase/registration/access';
 import { CONFIG } from 'src/config-global';
 import { AUTH, FIRESTORE, firebaseApp } from 'src/lib/firebase';
 
@@ -17,7 +18,7 @@ import './registration.css';
 const consentVersion = 'unified-network-v1';
 
 export default function Participation() {
-  const [language, setLanguage] = useState<Language>('en');
+  const [language, setLanguage] = useState<Language>(entryLanguage);
   const [profile, setProfile] = useState<{ uid: string; revision: string | null; preferences?: Preferences }>();
   const [enabled, setEnabled] = useState<boolean>();
   const [pending, setPending] = useState(false);
@@ -60,7 +61,7 @@ export default function Participation() {
 
   return (
     <main className="jm-join" lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'}>
-      <RegistrationHeader language={language} onChange={setLanguage} />
+      <RegistrationHeader signedIn language={language} onChange={setLanguage} />
       <div className="jm-grid jm-choices">
         <section>
           <h1>{text.heading}</h1>
@@ -79,7 +80,7 @@ export default function Participation() {
           )}
           {enabled === undefined && !error && <p>{copy[language].busy}</p>}
           {error && <p role="alert">{error === 'load' ? text.unavailable : copy[language].error}</p>}
-          <div className="jm-sign-in"><a href={CONFIG.site.basePath + CONFIG.auth.redirectPath}>{text.home}</a></div>
+          <div className="jm-sign-in"><a href={localLink(CONFIG.site.basePath + CONFIG.auth.redirectPath, language)}>{text.home}</a></div>
         </section>
       </div>
     </main>

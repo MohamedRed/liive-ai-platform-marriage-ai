@@ -7,6 +7,8 @@ import { CONFIG } from 'src/config-global';
 
 import { SplashScreen } from 'src/components/loading-screen';
 
+import { entryLanguage, localLink } from 'src/sections/auth/firebase/registration/language';
+
 import { useAuthContext } from '../hooks';
 
 // ----------------------------------------------------------------------
@@ -42,7 +44,7 @@ export function AuthGuard({ children }: Props) {
 
       const href = `${signInPath}?${new URLSearchParams({ returnTo: pathname })}`;
 
-      router.replace(href);
+      router.replace(method === 'firebase' ? localLink(href, entryLanguage()) : href);
       return;
     }
 

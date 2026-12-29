@@ -13,7 +13,7 @@ const marriage = backend('./lib/domains/marriage');
 const users = backend('./lib/domains/users');
 const projectId = 'demo-just-married';
 
-async function start() {
+async function start({ applicationHtml } = {}) {
   if (process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:8876' ||
       process.env.FIREBASE_AUTH_EMULATOR_HOST !== '127.0.0.1:9198') {
     throw new Error('Both local demo emulators are required.');
@@ -91,7 +91,7 @@ async function start() {
       }
       const asset = outputFiles.find((file) => file.path.endsWith(request.url));
       response.setHeader('Content-Type', asset ? (request.url.endsWith('.js') ? 'text/javascript' : 'text/css') : 'text/html');
-      response.end(asset?.contents ?? html);
+      response.end(asset?.contents ?? applicationHtml ?? html);
     } catch (err) {
       console.error('Call failed', err.code);
       response.writeHead(500);

@@ -7,6 +7,8 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 
 import { AUTH, firebaseApp } from 'src/lib/firebase';
+import { CONFIG } from 'src/config-global';
+import { localLink } from 'src/sections/auth/firebase/registration/access';
 import { alertCopy } from 'src/notifications/copy';
 import { DeliveryHours } from 'src/notifications/hours';
 import { registerBrowser } from 'src/notifications/device';
@@ -107,7 +109,7 @@ export function UserSettings({ isOpen, onClose, initialLanguage, wali }: Props) 
           {!wali && (
             <>
               <h2>{alertCopy[language].privacy}</h2>
-              <a href="/auth/firebase/participation">{alertCopy[language].network}</a>
+              <a href={localLink(CONFIG.site.basePath + '/auth/firebase/participation', language)}>{alertCopy[language].network}</a>
             </>
           )}
           <h2>{alertCopy[language].alerts}</h2>

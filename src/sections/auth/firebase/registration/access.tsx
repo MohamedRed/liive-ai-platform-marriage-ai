@@ -6,19 +6,13 @@ import { useState } from 'react';
 import { CONFIG } from 'src/config-global';
 import { paths } from 'src/routes/paths';
 
-import { copy, languages } from './copy';
+import { copy } from './copy';
+import { localLink } from './language';
 import { RegistrationHeader } from './header';
 
+export { entryLanguage, localLink } from './language';
+
 import './registration.css';
-
-export function entryLanguage(): Language {
-  const lang = new URLSearchParams(window.location.search).get('lang');
-  return lang && Object.prototype.hasOwnProperty.call(languages, lang) ? lang as Language : 'en';
-}
-
-export function localLink(path: string, language: Language) {
-  return language === 'en' ? path : path + (path.includes('?') ? '&' : '?') + 'lang=' + language;
-}
 
 export function AccessLayout({ language, onChange, heading, intro, children }: {
   language: Language;

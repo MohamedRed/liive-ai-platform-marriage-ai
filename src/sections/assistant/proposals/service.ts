@@ -26,6 +26,10 @@ export function percentage(score: number, language: string) {
 
 const refresh = 'jm:proposals-changed';
 
+export function refreshProposals(uid: string) {
+  if (AUTH.currentUser?.uid === uid) window.dispatchEvent(new Event(refresh));
+}
+
 export function useProposals<K extends keyof Queries>(name: K) {
   const [state, setState] = useState<{ uid?: string; data?: Queries[K]; failed?: boolean }>({});
   const [version, update] = useState(0);
@@ -76,7 +80,7 @@ export async function decide(uid: string, row: Proposal | Review, action: Action
   } else {
     await recordDecision(row, action === 'accept');
   }
-  if (AUTH.currentUser?.uid === uid) window.dispatchEvent(new Event(refresh));
+  refreshProposals(uid);
 }
 
 async function recordDecision(row: Proposal | Review, positive: boolean) {

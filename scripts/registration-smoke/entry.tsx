@@ -3,7 +3,10 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { InterviewHarness } from './interview';
 import { OnboardingGuard } from '../../src/auth/guard/onboarding-guard';
 import { OnboardingView } from '../../src/sections/onboarding/view/onboarding-view';
-import { StrictMode, useContext } from 'react';
+import { AccountHome } from '../../src/sections/assistant/account-home';
+import { UserProfile } from '../../src/sections/assistant/user-profile';
+import { entryLanguage } from '../../src/sections/auth/firebase/registration/access';
+import { StrictMode, useContext, useState } from 'react';
 import { AuthContext } from '../../src/auth/context/auth-context';
 import Participation from '../../src/sections/auth/firebase/registration/participation';
 import { createRoot } from 'react-dom/client';
@@ -43,6 +46,16 @@ Object.assign(window, {
   },
 });
 
+function AccountHarness() {
+  const [language, changeLanguage] = useState(entryLanguage);
+  const [profile, setProfile] = useState(false);
+  return <>
+    <AccountHome language={language} changeLanguage={changeLanguage} open={panel => setProfile(panel === 'profile')}
+      connect={() => { throw Error('No call in account tests'); }} starting={false} failed={false} />
+    <UserProfile isOpen={profile} onClose={() => setProfile(false)} language={language} />
+  </>;
+}
+
 function SmokeRoute() {
   const session = useContext(AuthContext);
   if (location.pathname.endsWith('/reset-password')) return <FirebaseResetPasswordView />;
@@ -72,6 +85,9 @@ function SmokeRoute() {
     return session?.authenticated ? (
       <BrowserRouter>
         <Routes>
+          <Route path="/dashboard/home" element={
+            <OnboardingGuard pending={null}><AccountHarness /></OnboardingGuard>
+          } />
           <Route path="/dashboard/onboarding" element={<OnboardingView />} />
           <Route path="/dashboard/assistant" element={
             <OnboardingGuard pending={null}><div>Protected account</div><InterviewHarness /></OnboardingGuard>
