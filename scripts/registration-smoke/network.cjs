@@ -160,6 +160,7 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
   probe('refresh', next.uid);
   const { checkProposals } = require('./proposals.cjs');
   await checkProposals({ db, auth, browser, url, direct, other: next.uid });
+  probe('excluded', next.uid);
 }
 
 module.exports = { checkNetwork, networkProbe, seedParticipant };

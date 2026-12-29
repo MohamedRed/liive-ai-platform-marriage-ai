@@ -210,6 +210,12 @@ private func introductionChecks() throws {
     let review = try row(["userId": "owner", "matchedUserId": "peer", "approved": false])
     precondition(review.valid(owner: "wali", review: true) && !review.valid(owner: "owner", review: true))
     precondition(!review.valid(owner: "wali", review: false) && review.request(.block) == nil)
+    precondition(review.request(.blockAndReport) == nil)
+    let report = first.request(.blockAndReport)!
+    let target = try encoded(report)
+    precondition(report.method == "blockAndReportMarriageUser" && target == block)
+    precondition(!report.accepts(.init(status: "blocked", recorded: nil, matchedUserId: nil, targetUserId: "peer")))
+    precondition(report.accepts(.init(status: "blocked_and_reported", recorded: nil, matchedUserId: nil, targetUserId: "peer")))
     precondition(first.conversation == nil && review.conversation == nil && accepted.conversation == nil)
     let memberChat = try row(["id": "peer", "accepted": true, "introduced": true]).conversation!
     let waliChat = try row(["userId": "owner", "matchedUserId": "peer", "approved": true, "introduced": true]).conversation!

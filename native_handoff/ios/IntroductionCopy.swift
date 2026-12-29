@@ -108,10 +108,16 @@ extension ReviewLanguage {
          "حظر هذا الشخص"][rawValue]
     }
     var proposalBlockNote: String {
-        ["Blocking stops matching and contact with this person.",
-         "En blockering stoppar matchning och kontakt med personen.",
-         "Le blocage empêche toute mise en relation et tout contact avec cette personne.",
-         "يوقف الحظر التعارف والتواصل مع هذا الشخص."][rawValue]
+        ["Blocking prevents further matches and contact with this person. You can also report a safety concern to moderators. No messages will be attached.",
+         "Blockering förhindrar nya matchningar och kontakt med personen. Du kan också anmäla en säkerhetsrisk till moderatorerna. Inga meddelanden bifogas.",
+         "Le blocage empêche toute nouvelle mise en relation ou prise de contact. Vous pouvez aussi signaler un problème de sécurité à la modération. Aucun message ne sera joint.",
+         "يمنع الحظر التعارف والتواصل مجددًا مع هذا الشخص. يمكنك أيضًا إبلاغ فريق الإشراف بمخاوف تتعلق بالسلامة. لن تُرفق أي رسائل."][rawValue]
+    }
+    var proposalReport: String {
+        ["Block and report",
+         "Blockera och anmäl",
+         "Bloquer et signaler",
+         "حظر وإبلاغ"][rawValue]
     }
     var proposalReviewNote: String {
         ["Review only after both participants accept. Both walis must independently approve.",

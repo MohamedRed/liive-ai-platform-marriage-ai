@@ -1,6 +1,6 @@
 import Foundation
 
-enum IntentChoice { case accept, end, block }
+enum IntentChoice { case accept, end, block, blockAndReport }
 
 struct Introduction: Decodable, Identifiable {
     private let idFromServer: String?
@@ -41,8 +41,10 @@ struct Introduction: Decodable, Identifiable {
 
     func request(_ choice: IntentChoice) -> DecisionRequest? {
         guard let counterpart else { return nil }
-        if choice == .block {
-            return wali ? nil : DecisionRequest(method: "blockMarriageUser", targetUserId: counterpart)
+        if choice == .block || choice == .blockAndReport {
+            guard !wali else { return nil }
+            let method = choice == .blockAndReport ? "blockAndReportMarriageUser" : "blockMarriageUser"
+            return DecisionRequest(method: method, targetUserId: counterpart)
         }
         let positive = choice == .accept
         if positive && recorded { return nil }
@@ -78,6 +80,7 @@ struct DecisionRequest: Encodable {
         case "declineMatch": return receipt.status == "declined" && receipt.matchedUserId == matchedUserId
         case "unmatch": return receipt.status == "unmatched" && receipt.matchedUserId == matchedUserId
         case "reviewIntroduction": return receipt.recorded == true
+        case "blockAndReportMarriageUser": return receipt.status == "blocked_and_reported" && receipt.targetUserId == targetUserId
         case "blockMarriageUser": return receipt.status == "blocked" && receipt.targetUserId == targetUserId
         default: return false
         }

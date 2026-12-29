@@ -3,6 +3,8 @@
 .jm-proposals p { margin-bottom: 18px; }
 .jm-proposals .jm-close { text-align: end; margin-top: 16px; }
 .jm-proposals .jm-close button { color: inherit; background: transparent; }
+.jm-proposals article > footer { flex-wrap: wrap; }
+.jm-proposals article > footer button { white-space: normal; overflow-wrap: anywhere; }
 .jm-proposals .jm-end button:first-child { background: #893929; }
 .jm-summary { display: grid; gap: 20px; width: min(100%, 36rem); margin: 24px auto; }
 .jm-summary > div { display: flex; align-items: baseline; gap: 14px; justify-content: space-between; }

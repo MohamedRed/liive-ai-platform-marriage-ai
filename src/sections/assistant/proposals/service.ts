@@ -60,13 +60,30 @@ export function useProposals<K extends keyof Queries>(name: K) {
   return { ...(state.uid === AUTH.currentUser?.uid ? state : {}), reload };
 }
 
-export async function decide(uid: string, row: Proposal | Review, positive: boolean) {
+export type Action = 'accept' | 'end' | 'block' | 'report';
+
+export async function decide(uid: string, row: Proposal | Review, action: Action) {
   if (AUTH.currentUser?.uid !== uid) throw new Error('Session changed');
+  if (action === 'block' || action === 'report') {
+    if ('userId' in row) throw new Error('Participant required');
+    const name = action === 'report' ? 'blockAndReportMarriageUser' : 'blockMarriageUser';
+    const status = action === 'report' ? 'blocked_and_reported' : 'blocked';
+    const call = httpsCallable<{ targetUserId: string }, { status: string; targetUserId: string }>(
+      getFunctions(firebaseApp), 'marriageFunctions-' + name,
+    );
+    const result = await call({ targetUserId: row.id });
+    if (result.data.status !== status || result.data.targetUserId !== row.id) throw new Error('Unverified receipt');
+  } else {
+    await recordDecision(row, action === 'accept');
+  }
+  if (AUTH.currentUser?.uid === uid) window.dispatchEvent(new Event(refresh));
+}
+
+async function recordDecision(row: Proposal | Review, positive: boolean) {
   const name = 'userId' in row ? 'reviewIntroduction'
     : positive ? 'acceptMatch' : row.accepted ? 'unmatch' : 'declineMatch';
   const data = 'userId' in row
     ? { userId: row.userId, matchedUserId: row.matchedUserId, approve: positive }
     : { matchedUserId: row.id };
   await httpsCallable(getFunctions(firebaseApp), 'marriageFunctions-' + name)({ ...data, revision: row.revision });
-  window.dispatchEvent(new Event(refresh));
 }

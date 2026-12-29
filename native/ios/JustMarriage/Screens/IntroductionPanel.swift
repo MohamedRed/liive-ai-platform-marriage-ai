@@ -113,6 +113,9 @@ private struct IntroductionDecision: View {
                     Text(pending == .block ? copy.proposalBlockNote : copy.proposalConfirm)
                     Button(pending == .block ? copy.proposalBlock : end) { act(pending) }
                         .font(JMFont.sans(16, .bold)).frame(minHeight: 44)
+                    if pending == .block {
+                        Button(copy.proposalReport) { act(.blockAndReport) }.frame(minHeight: 44)
+                    }
                     Button(copy.proposalCancel) { self.pending = nil }.frame(minHeight: 44)
                 } else {
                     if row.conversation != nil {

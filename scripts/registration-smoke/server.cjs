@@ -61,7 +61,7 @@ async function start() {
         const handlers = {
           livekitToken: { run: () => ({ room: 'invalid-admission' }) },
           ...Object.fromEntries(['getSupervisedChatMessages', 'sendSupervisedChatMessage', 'manageWali', 'checkInterviewIdentity', 'getReviewableAnswers', 'getMatchOverview', 'getMatchSummary', 'getWaliReviews', 'acceptMatch',
-            'declineMatch', 'unmatch', 'reviewIntroduction'].map(key => ['marriageFunctions-' + key, marriage[key]])),
+            'declineMatch', 'unmatch', 'reviewIntroduction', 'blockMarriageUser', 'blockAndReportMarriageUser'].map(key => ['marriageFunctions-' + key, marriage[key]])),
           'marriageFunctions-startVoiceInterview': marriage.startVoiceInterview,
           'marriageFunctions-updateUserAnswers': marriage.updateUserAnswers,
           [action]: { run: ({ auth }) => provider.start(auth.uid) },

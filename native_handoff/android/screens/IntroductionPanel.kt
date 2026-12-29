@@ -111,6 +111,9 @@ private fun IntroductionDecision(copy: ReviewLanguage, row: Introduction, open: 
                 TextButton(onClick = { act(selected) }) {
                     Text(if (selected == IntentChoice.Block) copy.proposalBlock else end, fontWeight = FontWeight.Bold)
                 }
+                if (selected == IntentChoice.Block) {
+                    TextButton(onClick = { act(IntentChoice.BlockAndReport) }) { Text(copy.proposalReport) }
+                }
                 TextButton(onClick = { pending = null }) { Text(copy.proposalCancel) }
             } else {
                 if (row.conversation != null) {

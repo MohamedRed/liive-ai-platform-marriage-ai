@@ -152,7 +152,9 @@ async function checkDeletion(fixture, browser) {
     }), denied);
     await assert.rejects(users.updateUserSettings.run({ auth: stale, data: {} }), denied);
     await assert.rejects(invoke('registerNotificationDevice', uid, { fcmToken: 'fixture' }), denied);
-    await assert.rejects(invoke('blockMarriageUser', uid, { targetUserId: a.uid }), denied);
+    for (const action of ['blockMarriageUser', 'blockAndReportMarriageUser', 'reportMarriageUser']) {
+      await assert.rejects(invoke(action, uid, { targetUserId: a.uid }), denied);
+    }
     await assert.rejects(provider.start(uid), denied);
     assert.equal((await db.doc('ID_VERIFICATIONS/' + a.uid).get()).get('status'), 'verified');
     probe('revoked');

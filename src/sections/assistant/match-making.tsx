@@ -1,5 +1,5 @@
 import type { DialogProps } from './proposals/dialog';
-import type { Proposal, Review } from './proposals/service';
+import type { Action, Proposal, Review } from './proposals/service';
 import type { Language } from 'src/sections/auth/firebase/registration/copy';
 
 import { useState } from 'react';
@@ -16,7 +16,7 @@ type VideoAction = { initialLanguage?: Language; onVideo?: (request: VideoReques
 function Decision({ uid, row, language, multiple, onVideo }: VideoAction & {
   uid: string; row: Proposal | Review; language: Language; multiple: boolean;
 }) {
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<'end' | 'block' | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   const text = proposalCopy[language];
@@ -26,11 +26,11 @@ function Decision({ uid, row, language, multiple, onVideo }: VideoAction & {
   const negative = recorded ? text.withdraw : text.decline;
   const status = review ? text.approved : row.introduced ? text.introduced : text.accepted;
 
-  async function submit(accept: boolean) {
+  async function submit(action: Action) {
     if (pending) return;
     setPending(true);
     try {
-      await decide(uid, row, accept);
+      await decide(uid, row, action);
     } catch {
       setPending(false);
       setError(true);
@@ -50,15 +50,22 @@ function Decision({ uid, row, language, multiple, onVideo }: VideoAction & {
       {row.introduced && onVideo && !pending && !confirming && !error &&
         <button onClick={() => onVideo({ uid, revision: row.revision, language })}>{text.video}</button>}
       {error && <p role="alert">{text.error}</p>}
-      {confirming && <p>{text.confirm}</p>}
+      {confirming && <p>{confirming === 'block' ? text.blockNote : text.confirm}</p>}
       <footer className={confirming ? 'jm-end' : ''}>
         {!confirming && !recorded &&
-          <button disabled={pending} onClick={() => submit(true)}>{positive}</button>}
-        <button className={recorded && !confirming ? 'jm-withdraw' : undefined}
-          disabled={pending} onClick={() => confirming ? submit(false) : setConfirming(true)}>
-          {negative}
-        </button>
-        {confirming && <button disabled={pending} onClick={() => setConfirming(false)}>{text.cancel}</button>}
+          <button disabled={pending} onClick={() => submit('accept')}>{positive}</button>}
+        {confirming !== 'block' &&
+          <button className={recorded && !confirming ? 'jm-withdraw' : undefined}
+            disabled={pending} onClick={() => confirming ? submit('end') : setConfirming('end')}>
+            {negative}
+          </button>}
+        {!review && confirming !== 'end' &&
+          <button disabled={pending} onClick={() => confirming ? submit('block') : setConfirming('block')}>
+            {text.block}
+          </button>}
+        {confirming === 'block' &&
+          <button disabled={pending} onClick={() => submit('report')}>{text.report}</button>}
+        {confirming && <button disabled={pending} onClick={() => setConfirming(null)}>{text.cancel}</button>}
       </footer>
     </article>
   );

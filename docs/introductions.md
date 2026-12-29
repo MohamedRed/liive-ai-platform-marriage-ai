@@ -10,6 +10,12 @@ Every current decision must identify exactly the same two participants and two w
 
 A refresh can reorder or drop a row without losing a current acceptance. A dropped row has no current score. Changing the evidence requires a fresh proposal and new decisions. A block, withdrawal, expiry or revocation prevents use of a previously accepted introduction. Declining, unmatching or a wali declining permanently excludes the pair in either direction. An exclusion is checked independently of the stamp so it does not affect unrelated introductions.
 
+## Blocking and reporting
+
+Participants on web, Android and iOS can choose **Block this person** and then confirm a block alone or **Block and report**. Cancelling does neither. A block applies to the person even if the proposal has changed. The server records a permanent pair exclusion and refreshes the active participant’s matches without changing other introduction revisions. It honours historical blocks in both directions.
+
+The second choice also opens one pending safety concern for moderators in the same transaction. It identifies both parties without attaching messages or interview answers. Retrying the request cannot create a second report or reopen a reviewed report. Standalone reports can carry a description and a request key. Reusing that key with different content is rejected. Direct database access to reports and blocks is denied. Moderator access, response procedures and retention need review before real use.
+
 ## Native review
 
 Normal Android and iOS launches use the configured sandbox in the Matches and Wali tabs. The visual preview routes retain the sample cards. Users sign in on the relevant tab. Leaving it or backgrounding the app clears the session. Participants see the number of confirmed answers separately from any compatibility estimate. The interface uses a short reference to distinguish introductions and never displays raw account IDs.

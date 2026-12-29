@@ -11,7 +11,8 @@ const denied = action => assert.rejects(action, { code: 'failed-precondition' })
 async function introductions(db, a, b, wa, wb, probe) {
   assert.equal(db.projectId, 'demo-just-married');
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8876');
-  for (const name of ['getMatchOverview', 'getWaliReviews', 'getSupervisedChatMessages', 'reviewIntroduction']) {
+  for (const name of ['getMatchOverview', 'getWaliReviews', 'getSupervisedChatMessages', 'reviewIntroduction',
+    'blockMarriageUser', 'blockAndReportMarriageUser', 'reportMarriageUser']) {
     const auth = { uid: a, token: { firebase: { sign_in_provider: 'anonymous' } } };
     await assert.rejects(api[name].run({ auth, data: {} }), { code: 'unauthenticated' });
   }

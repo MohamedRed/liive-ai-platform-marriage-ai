@@ -1,5 +1,7 @@
 export const proposalCopy = {
   en: {
+    block: 'Block this person', report: 'Block and report',
+    blockNote: 'Blocking prevents further matches and contact with this person. You can also report a safety concern to moderators. No messages will be attached.',
     video: 'Supervised video',
     title: 'Introductions', stats: 'Your progress', answered: 'Confirmed answers', count: 'Current proposals',
     best: 'Highest compatibility estimate', estimate: 'Estimated compatibility',
@@ -11,6 +13,8 @@ export const proposalCopy = {
     close: 'Close', retry: 'Refresh', error: 'We couldn’t verify the latest information. Refresh to try again.',
   },
   sv: {
+    block: 'Blockera personen', report: 'Blockera och anmäl',
+    blockNote: 'Blockering förhindrar nya matchningar och kontakt med personen. Du kan också anmäla en säkerhetsrisk till moderatorerna. Inga meddelanden bifogas.',
     video: 'Övervakat videosamtal',
     title: 'Introduktioner', stats: 'Dina framsteg', answered: 'Bekräftade svar', count: 'Aktuella förslag',
     best: 'Högsta uppskattade kompatibilitet', estimate: 'Uppskattad kompatibilitet',
@@ -23,6 +27,8 @@ export const proposalCopy = {
     close: 'Stäng', retry: 'Uppdatera', error: 'Vi kunde inte verifiera uppgifterna. Uppdatera för att försöka igen.',
   },
   fr: {
+    block: 'Bloquer cette personne', report: 'Bloquer et signaler',
+    blockNote: 'Le blocage empêche toute nouvelle mise en relation ou prise de contact. Vous pouvez aussi signaler un problème de sécurité à la modération. Aucun message ne sera joint.',
     video: 'Appel vidéo supervisé',
     title: 'Présentations', stats: 'Votre progression', answered: 'Réponses confirmées', count: 'Propositions en cours',
     best: 'Meilleure compatibilité estimée', estimate: 'Compatibilité estimée',
@@ -35,6 +41,8 @@ export const proposalCopy = {
     close: 'Fermer', retry: 'Actualiser', error: 'Impossible de vérifier les dernières informations. Actualisez pour réessayer.',
   },
   ar: {
+    block: 'حظر هذا الشخص', report: 'حظر وإبلاغ',
+    blockNote: 'يمنع الحظر التعارف والتواصل مجددًا مع هذا الشخص. يمكنك أيضًا إبلاغ فريق الإشراف بمخاوف تتعلق بالسلامة. لن تُرفق أي رسائل.',
     video: 'مكالمة فيديو بإشراف الوليّين',
     title: 'طلبات التعارف', stats: 'تقدّمك', answered: 'الإجابات المؤكدة', count: 'الاقتراحات الحالية',
     best: 'أعلى تقدير للتوافق', estimate: 'نسبة التوافق التقديرية',

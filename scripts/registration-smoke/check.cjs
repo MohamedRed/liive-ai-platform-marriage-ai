@@ -81,7 +81,8 @@ async function main() {
       assert.equal(own.status, 200);
       const { receiptFor } = require('../../functions-nodejs/lib/domains/users/referrals');
       for (const path of ['REGISTRATION_CAMPAIGNS/' + link.campaignId, receiptFor(db, uid).path,
-        'MATCHES/' + uid, 'MATCH_DECISIONS/' + uid, 'MATCH_EXCLUSIONS/' + uid, 'SUPERVISED_CHATS/' + uid]) {
+        'USER_SAFETY_BLOCKS/' + uid, 'USER_SAFETY_REPORTS/' + uid, 'USER_SAFETY_ESCALATIONS/' + uid,
+        'USER_SAFETY_WARNINGS/' + uid, 'MATCHES/' + uid, 'MATCH_DECISIONS/' + uid, 'MATCH_EXCLUSIONS/' + uid, 'SUPERVISED_CHATS/' + uid]) {
         assert.equal((await fetch(endpoint + path, { headers })).status, 403);
         assert.equal((await fetch(endpoint + path, {
           method: 'PATCH', headers, body: JSON.stringify({ fields: {} }),

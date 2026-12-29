@@ -1,6 +1,6 @@
 package com.justmarriage.app
 
-enum class IntentChoice { Accept, End, Block }
+enum class IntentChoice { Accept, End, Block, BlockAndReport }
 
 class Introduction(
     private val counterpart: String,
@@ -21,9 +21,12 @@ class Introduction(
     val conversation get() = if (introduced && recorded) ConversationAddress(counterpart, revision, participant) else null
 
     fun request(choice: IntentChoice): DecisionRequest? {
-        if (choice == IntentChoice.Block) {
+        if (choice == IntentChoice.Block || choice == IntentChoice.BlockAndReport) {
             if (wali) return null
-            return DecisionRequest("blockMarriageUser", mapOf("targetUserId" to counterpart), "blocked")
+            val target = mapOf("targetUserId" to counterpart)
+            return if (choice == IntentChoice.BlockAndReport)
+                DecisionRequest("blockAndReportMarriageUser", target, "blocked_and_reported")
+            else DecisionRequest("blockMarriageUser", target, "blocked")
         }
         val positive = choice == IntentChoice.Accept
         if (recorded && positive) return null
@@ -41,7 +44,7 @@ class Introduction(
 class DecisionRequest(val method: String, val data: Map<String, Any>, private val expected: String?) {
     fun accepts(status: String?, recorded: Boolean?, other: String?, target: String?) = when (expected) {
         null -> recorded == true
-        "blocked" -> status == expected && target == data["targetUserId"]
+        "blocked", "blocked_and_reported" -> status == expected && target == data["targetUserId"]
         "accepted" -> status == expected
         else -> status == expected && other == data["matchedUserId"]
     }
