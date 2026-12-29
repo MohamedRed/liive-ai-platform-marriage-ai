@@ -26,8 +26,10 @@ struct InterviewClient {
     let voiceHost: String
     private let project: String
     private let webKey: String
+    private let removalProject: String
 
     init(bundle: Bundle = .main) {
+        removalProject = bundle.object(forInfoDictionaryKey: "JMDeletionSandboxProject") as? String ?? ""
         voiceHost = bundle.object(forInfoDictionaryKey: "JMVoiceSandboxHost") as? String ?? ""
         project = bundle.object(forInfoDictionaryKey: "JMSandboxProject") as? String ?? ""
         webKey = bundle.object(forInfoDictionaryKey: "JMSandboxWebKey") as? String ?? ""
@@ -105,6 +107,29 @@ struct InterviewClient {
         guard result.status == .requiresInput else { return nil }
         guard let value = result.url, let url = IdentityStep.verificationLink(value) else { throw URLError(.badURL) }
         return url
+    }
+
+    var removalEnabled: Bool { configured && AccountRemoval.enabled(project: project, configured: removalProject) }
+
+    func removalIntent(account: InterviewAccount, confirmed: Bool) -> AccountRemoval? {
+        guard configured else { return nil }
+        return AccountRemoval(project: project, configured: removalProject, owner: account.localId, confirmed: confirmed)
+    }
+
+    func checkRemoval(account: InterviewAccount) async throws -> String {
+        guard removalEnabled else { throw URLError(.badURL) }
+        let result: AccountRemoval.Readiness = try await call("checkAccountRemoval", [String: String](),
+                                                             token: account.idToken, group: "userFunctions")
+        return result.projectId
+    }
+
+    func remove(account: InterviewAccount, intent: AccountRemoval, projectId: String) async throws {
+        guard removalEnabled, projectId == project, intent.allows(projectId: projectId, currentOwner: account.localId)
+        else { throw URLError(.userAuthenticationRequired) }
+        try Task.checkCancellation()
+        let url = "https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + webKey
+        let receipt: AccountRemoval.Receipt = try await post(url, ["idToken": account.idToken])
+        guard receipt.removed else { throw URLError(.badServerResponse) }
     }
 
     func participation(token: String, change: Participation? = nil) async throws -> Participation {

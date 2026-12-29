@@ -107,7 +107,21 @@ async function checkDeletion(fixture, browser) {
       for (let i = 0; i < 105; i++) batch.set(db.collection('QA_EDIT_LOGS').doc(), { userId: uid });
       await batch.commit();
       await removeInBrowser(browser, fixture.url, auth, uid, email, password);
-    } else await auth.deleteUser(uid);
+    } else {
+      const token = await auth.verifyIdToken(idToken);
+      const preflight = data => users.checkAccountRemoval.run({ auth: { uid, token }, data });
+      await assert.rejects(preflight({ uid: a.uid }), { code: 'failed-precondition' });
+      const { projectId } = await preflight({});
+      assert.equal(projectId, db.projectId);
+      const removed = await fetch('http://127.0.0.1:9198/identitytoolkit.googleapis.com/v1/accounts:delete?key=demo-key', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }), redirect: 'error',
+      });
+      assert.equal(removed.status, 200);
+      assert.equal((await removed.json()).kind, 'identitytoolkit#DeleteAccountResponse');
+      await assert.rejects(auth.getUser(uid), { code: 'auth/user-not-found' });
+      assert.equal((await auth.getUser(a.uid)).uid, a.uid);
+    }
     // Only Auth and Firestore run locally. Dispatch the actual v1 trigger after
     // deleting this fixture, then replay it exactly as a retried delivery.
     const deliver = () => users.deleteRegistrationReceipt.run(account, {});

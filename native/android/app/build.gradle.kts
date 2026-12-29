@@ -15,6 +15,8 @@ android {
         resValue("string", "jm_sandbox_project", providers.environmentVariable("JM_SANDBOX_PROJECT").orElse("").get())
         resValue("string", "jm_sandbox_web_key", providers.environmentVariable("JM_SANDBOX_WEB_KEY").orElse("").get())
         resValue("string", "jm_voice_sandbox_host", providers.environmentVariable("JM_VOICE_SANDBOX_HOST").orElse("").get())
+        resValue("string", "jm_deletion_sandbox_project",
+            providers.environmentVariable("JM_DELETION_SANDBOX_PROJECT").orElse("").get())
         versionCode = 1
         versionName = "0.1.0"
     }

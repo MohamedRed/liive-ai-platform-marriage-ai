@@ -3,6 +3,15 @@ import Foundation
 @main struct ReviewTest {
     static func main() throws {
         try checkWaliExchange()
+        precondition(!AccountRemoval.enabled(project: "", configured: ""))
+        precondition(AccountRemoval(project: "demo", configured: "else", owner: "owner", confirmed: true) == nil)
+        precondition(AccountRemoval(project: "demo", configured: "demo", owner: "owner", confirmed: false) == nil)
+        let intent = AccountRemoval(project: "demo", configured: "demo", owner: "owner", confirmed: true)!
+        precondition(!intent.allows(projectId: "demo", currentOwner: "other"))
+        precondition(!intent.allows(projectId: "else", currentOwner: "owner"))
+        precondition(intent.allows(projectId: "demo", currentOwner: "owner"))
+        precondition(AccountRemoval.Receipt(kind: "identitytoolkit#DeleteAccountResponse").removed)
+        precondition(!AccountRemoval.Receipt(kind: "unexpected").removed)
         let name = AccountName("  First ", "  Last ")!
         let encoded = try JSONEncoder().encode(AccountSetup(name))
         let profile = try JSONSerialization.jsonObject(with: encoded) as! NSDictionary

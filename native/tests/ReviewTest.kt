@@ -2,6 +2,15 @@ package com.justmarriage.app
 
 fun main() {
     checkWaliExchange()
+    check(!AccountRemoval.enabled("", ""))
+    check(AccountRemoval.prepare("demo", "else", "owner", true) == null)
+    check(AccountRemoval.prepare("demo", "demo", "owner", false) == null)
+    val intent = checkNotNull(AccountRemoval.prepare("demo", "demo", "owner", true))
+    check(!intent.allows("demo", "other"))
+    check(!intent.allows("else", "owner"))
+    check(intent.allows("demo", "owner"))
+    check(AccountRemoval.removed("identitytoolkit#DeleteAccountResponse"))
+    check(!AccountRemoval.removed("unexpected"))
     val name = checkNotNull(AccountName.from(" First ", " Last "))
     check(name.displayName == "First Last" && name.firstName == "First" && name.lastName == "Last")
     check(AccountName.from("  ", "Last") == null)

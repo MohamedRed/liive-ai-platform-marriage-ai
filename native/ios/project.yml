@@ -24,6 +24,7 @@ targets:
         CFBundleDisplayName: Just Marriage
         JMVoiceSandboxHost: "$(JM_VOICE_SANDBOX_HOST)"
         NSMicrophoneUsageDescription: "Use your microphone for the voice interview you start."
+        JMDeletionSandboxProject: "$(JM_DELETION_SANDBOX_PROJECT)"
         JMSandboxProject: "$(JM_SANDBOX_PROJECT)"
         JMSandboxWebKey: "$(JM_SANDBOX_WEB_KEY)"
         UIAppFonts:

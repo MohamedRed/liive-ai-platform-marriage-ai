@@ -28,7 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class EntryAction { Enter, Finish, Send, Refresh, Verify }
-private enum class AccountNotice { Failure, Incomplete, Sent, External }
+private enum class AccountNotice { Failure, Incomplete, Sent, External, Removed, RemovalUnknown }
 
 @Composable
 fun AccountScreen(modifier: Modifier, copy: ReviewLanguage, choose: (ReviewLanguage) -> Unit) {
@@ -37,6 +37,8 @@ fun AccountScreen(modifier: Modifier, copy: ReviewLanguage, choose: (ReviewLangu
         InterviewClient(context.getString(R.string.jm_sandbox_project), context.getString(R.string.jm_sandbox_web_key))
     }
     val scope = rememberCoroutineScope()
+    val deletionProject = context.getString(R.string.jm_deletion_sandbox_project)
+    var removing by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var first by remember { mutableStateOf("") }
     var last by remember { mutableStateOf("") }
@@ -52,6 +54,7 @@ fun AccountScreen(modifier: Modifier, copy: ReviewLanguage, choose: (ReviewLangu
         work?.cancel()
         work = null
         creating = false
+        removing = false
         first = ""
         last = ""
         email = ""
@@ -131,7 +134,18 @@ fun AccountScreen(modifier: Modifier, copy: ReviewLanguage, choose: (ReviewLangu
                 Text("Just Married", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 ReviewLanguageMenu(copy, JMColors.ink, choose)
             }
+            val owner = account
+            if (removing && owner != null) {
+                RemovalPanel(copy, client, owner, deletionProject,
+                    isOwner = { removing && account === owner }, onCancel = { removing = false }) { removed ->
+                    close()
+                    notice = if (removed) AccountNotice.Removed else AccountNotice.RemovalUnknown
+                }
+                return@Column
+            }
             when (notice) {
+                AccountNotice.Removed -> Text(copy.removalDone)
+                AccountNotice.RemovalUnknown -> Text(copy.removalFailed)
                 AccountNotice.Failure -> Text(copy.signupError)
                 AccountNotice.Incomplete -> Text(copy.signupPending)
                 AccountNotice.External -> Text(copy.proofFailed)
@@ -188,6 +202,9 @@ fun AccountScreen(modifier: Modifier, copy: ReviewLanguage, choose: (ReviewLangu
                         TextButton(onClick = { request(EntryAction.Refresh) }, enabled = ready) { Text(copy.proofReload) }
                     }
                     TextButton(onClick = ::close) { Text(copy.signOut) }
+                    if (client.removalEnabled(deletionProject)) {
+                        TextButton(onClick = { removing = true }, enabled = ready) { Text(copy.removalOpen) }
+                    }
                 }
             }
             if (!ready) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())

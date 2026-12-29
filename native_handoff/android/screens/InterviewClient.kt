@@ -135,6 +135,22 @@ class InterviewClient(private val project: String, private val webKey: String) {
         return checkNotNull(IdentityStep.verificationLink(data.getString("url")))
     }
 
+    fun removalEnabled(configuredProject: String) =
+        configured && AccountRemoval.enabled(project, configuredProject)
+
+    fun removalIntent(account: InterviewAccount, configuredProject: String, confirmed: Boolean): AccountRemoval? =
+        if (configured) AccountRemoval.prepare(project, configuredProject, account.uid, confirmed) else null
+
+    suspend fun checkRemoval(account: InterviewAccount): String =
+        call(account.token, "checkAccountRemoval", JSONObject(), "userFunctions").get("projectId") as String
+
+    suspend fun remove(account: InterviewAccount, intent: AccountRemoval, projectId: String) {
+        check(project == projectId && intent.allows(projectId, account.uid))
+        val address = "https://identitytoolkit.googleapis.com/v1/accounts:delete?key=$webKey"
+        val receipt = post(address, JSONObject().put("idToken", account.token))
+        check(AccountRemoval.removed(receipt.get("kind") as String))
+    }
+
     suspend fun participation(token: String, change: Participation? = null): Participation {
         val data = JSONObject()
         change?.change()?.forEach { (key, value) -> data.put(key, value ?: JSONObject.NULL) }

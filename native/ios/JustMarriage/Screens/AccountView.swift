@@ -8,6 +8,7 @@ struct AccountView: View {
     private let client = InterviewClient()
     private var copy: ReviewLanguage { app.language }
     @State private var creating = false
+    @State private var removing = false
     @State private var first = ""
     @State private var last = ""
     @State private var email = ""
@@ -18,7 +19,7 @@ struct AccountView: View {
     @State private var message: Notice?
     @State private var work: Task<Void, Never>?
     @State private var expiry: Task<Void, Never>?
-    private enum Notice { case failed, incomplete, sent, external }
+    private enum Notice { case failed, incomplete, sent, external, removed, removalUnknown }
     private enum Action { case enter, finish, refresh, send, verify }
 
     var body: some View {
@@ -33,6 +34,13 @@ struct AccountView: View {
                 }
                 if !client.configured {
                     Text(copy.proofDisabled)
+                } else if removing, let owner = account {
+                    RemovalPanel(copy: copy, client: client, account: owner, isOwner: {
+                        removing && account?.localId == owner.localId
+                    }, onCancel: { removing = false }, onComplete: { removed in
+                        close()
+                        message = removed ? .removed : .removalUnknown
+                    })
                 } else {
                     if let message { notice(message) }
                     if account == nil {
@@ -40,6 +48,9 @@ struct AccountView: View {
                     } else {
                         identity
                         Button(copy.signOut, action: close)
+                        if client.removalEnabled {
+                            Button(copy.removalOpen) { removing = true }.disabled(work != nil)
+                        }
                     }
                     if work != nil { ProgressView() }
                 }
@@ -91,6 +102,8 @@ struct AccountView: View {
         case .incomplete: Text(copy.signupPending)
         case .sent: Text(copy.signupSent)
         case .external: Text(copy.proofFailed)
+        case .removed: Text(copy.removalDone)
+        case .removalUnknown: Text(copy.removalFailed)
         }
     }
 
@@ -184,6 +197,7 @@ struct AccountView: View {
         expiry?.cancel()
         work = nil
         creating = false
+        removing = false
         first = ""
         last = ""
         email = ""

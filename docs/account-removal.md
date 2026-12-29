@@ -8,6 +8,12 @@ The onboarding page shows **Delete my account** only when `VITE_JM_DELETION_SAND
 
 The browser calls `userFunctions-checkAccountRemoval` without arguments. It checks the authenticated project and the server’s `JM_IDENTITY_ENVIRONMENT=sandbox` configuration before using Firebase Auth’s owner-only deletion operation. The user must have signed in recently. No callable can delete a supplied account ID. The configuration check cannot guarantee that an event will reach the cleanup worker.
 
+## Native Profile
+
+The iOS and Android Profile screens offer account removal only when the separate build setting `JM_DELETION_SANDBOX_PROJECT` exactly matches the configured `JM_SANDBOX_PROJECT`. Leave it unset in all other builds. Use a dedicated sandbox with the Auth trigger installed and monitored. Device tests require separate approval.
+
+The owner must open the removal screen, review the consequences and retained records, acknowledge the permanent action and explicitly confirm. Canceling, leaving Profile or backgrounding the app clears the acknowledgment. The same server preflight checks the environment. The app verifies the server project, the signed-in owner and the active screen before submitting only that owner’s ID token to Firebase Auth’s HTTPS `accounts:delete` endpoint. Firebase requires recent authentication. An already submitted deletion may complete after interruption. A missing receipt clears the session and requires a fresh sign-in to check the outcome. The client never automatically retries a deletion.
+
 ## Cleanup and retries
 
 The existing Auth deletion trigger, `userFunctions-deleteRegistrationReceipt`, retains its deployed name. Outside the pilot it handles only the original referral receipt. In the isolated sandbox the first transaction performs the following work.
@@ -22,4 +28,4 @@ Later transactions revoke active links, invalidate matching for affected partici
 
 This is not complete erasure. Separate review is needed for shared chat, mutual decisions, safety reports, blocks, audit history, old scoring and embedding generations, external providers, backups and retention periods. Do not reuse account IDs. Never use sandbox cleanup as assurance that external copies were removed.
 
-The local smoke suite creates fictional pairs with four verified roles and current contact permissions. It exercises browser cancellation, missing server configuration, owner confirmation, participant and wali deletion, removal across page boundaries, stale authorization, repeated delivery and late creation and verification events. It uses loopback Auth and Firestore emulators and invokes the exported trigger with the deleted fixture after local Auth deletion. Deployed trigger delivery, real-provider cleanup and native account removal remain unverified.
+The local smoke suite creates fictional pairs with four verified roles and current contact permissions. It exercises browser cancellation, missing server configuration, owner confirmation, participant and wali deletion, removal across page boundaries, stale authorization, repeated delivery and late creation and verification events. It uses loopback Auth and Firestore emulators and invokes the exported trigger with the deleted fixture after local Auth deletion. The wali fixture uses the native REST request shape and checks the Auth receipt and isolation from the other participant. Swift and Kotlin tests cover the project and owner checks. Deployed delivery, external erasure and end-to-end removal on devices remain unverified.
