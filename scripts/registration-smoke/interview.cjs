@@ -39,7 +39,16 @@ async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   const invoke = (draft, caller) => page.evaluate(([d, c]) =>
     window.invoke('review_interview_answer', d, c), [draft, caller]);
   const show = async draft => {
-    await page.evaluate(d => { window.outcome = window.invoke('review_interview_answer', d); }, draft);
+    await page.evaluate(d => {
+      window.earlyReply = false;
+      window.outcome = window.invoke('review_interview_answer', d).then(result => {
+        window.earlyReply = true;
+        return result;
+      });
+    }, draft);
+    await page.waitForFunction(() => window.earlyReply || document.querySelector('dialog[open]'));
+    assert.deepEqual(calls.splice(0), ['marriageFunctions-getReviewableAnswers']);
+    assert.equal(await page.evaluate(() => window.earlyReply), false, 'Voice review closed before display');
     await page.getByRole('dialog').waitFor();
   };
   const result = () => page.evaluate(() => window.outcome);
@@ -118,13 +127,17 @@ async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   const history = await page.evaluate(() => window.invoke('interview_profile', {}));
   assert.equal(JSON.parse(history)[0].answer, answer);
   assert.equal(await page.evaluate(() => window.invoke('interview_profile', {}, 'stranger')), 'unavailable');
+  assert.deepEqual(calls.splice(0), ['marriageFunctions-getReviewableAnswers']);
   const read = (data = {}, caller = auth) => getReviewableAnswers.run({ auth: caller, data });
   assert.deepEqual(await read(), { answers: [{ questionId: fixture.questionId, question: stored.question,
     answer, revision: stored.revision }] });
   const voiceRead = () => read({ sessionId: payload.sessionId });
   const context = await voiceRead();
   assert.equal(context.answers[0].section, fixture.section);
-  assert.deepEqual(JSON.parse(context.profile), JSON.parse(history));
+  assert.deepEqual(JSON.parse(context.profile), [
+    { id: fixture.questionId, question: stored.question, section: fixture.section, answer },
+  ]);
+  assert.equal(history, context.profile);
   assert.ok(Buffer.byteLength(context.profile) <= 14000);
   await assert.rejects(read({ sessionId }), { code: 'failed-precondition' });
   const originalQuestions = (await profile.get()).get('questions');
@@ -166,6 +179,10 @@ async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   assert.equal((await profile.get()).get('questions')[fixture.questionId].answer, update.answer);
   await session.update({ expiresAt: new Date(0) });
   await assert.rejects(voiceRead(), { code: 'failed-precondition' });
+  assert.equal(await page.evaluate(() => window.invoke('interview_profile', {})), 'unavailable');
+  assert.equal(await invoke({ ...fixture, requestId: randomUUID() }), 'unavailable');
+  assert.deepEqual(calls.splice(0), Array(2).fill('marriageFunctions-getReviewableAnswers'));
+  assert.equal(await page.getByRole('dialog').count(), 0);
   await assert.rejects(save({ ...retry, requestId: randomUUID(), expectedRevision: update.requestId }));
   assert.equal((await logs.get()).size, 2);
   assert.equal((await events.get()).size, 2);

@@ -1,14 +1,14 @@
 import type { Language } from 'src/sections/auth/firebase/registration/copy';
 
-import { doc, getDocFromServer } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 
-import { AUTH, FIRESTORE, firebaseApp } from 'src/lib/firebase';
+import { AUTH, firebaseApp } from 'src/lib/firebase';
 
 export type InterviewSession = { sessionId: string; room: string; url: string; accessToken: string };
 export type Proposal = { questionId: string; requestId: string; question: string; answer: string; section: string };
-export type Answer = {
-  question: string; answer: string; section?: string; revision?: string; confirmedAt?: unknown;
+type VoiceContext = {
+  profile: string;
+  answers: Array<{ questionId: string; question: string; section?: string; revision: string }>;
 };
 
 export async function startInterview(language: Language) {
@@ -27,11 +27,16 @@ export async function startInterview(language: Language) {
   return data;
 }
 
-export async function readAnswers(uid: string): Promise<Record<string, Answer>> {
-  const snapshot = await getDocFromServer(doc(FIRESTORE, 'QAS', uid));
-  if (uid !== AUTH.currentUser?.uid || snapshot.metadata.hasPendingWrites ||
-      !snapshot.exists() || snapshot.get('userId') !== uid) throw Error('Profile unavailable');
-  return snapshot.get('questions');
+export async function readVoiceContext(uid: string, sessionId: string): Promise<VoiceContext> {
+  const owner = AUTH.currentUser;
+  if (!owner || owner.uid !== uid || !sessionId) throw Error('Account changed');
+  const read = httpsCallable<{ sessionId: string }, VoiceContext>(
+    getFunctions(firebaseApp), 'marriageFunctions-getReviewableAnswers'
+  );
+  const { data } = await read({ sessionId });
+  if (owner !== AUTH.currentUser || !Array.isArray(data.answers) || typeof data.profile !== 'string' ||
+      new TextEncoder().encode(data.profile).length > 14000) throw Error('Profile unavailable');
+  return data;
 }
 
 type Confirmation = {

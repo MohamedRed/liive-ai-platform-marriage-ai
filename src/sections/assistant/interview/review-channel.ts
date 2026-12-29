@@ -2,7 +2,7 @@ import type { InterviewSession, Proposal } from './api';
 
 import { AUTH } from 'src/lib/firebase';
 
-import { readAnswers, confirmAnswer } from './api';
+import { confirmAnswer, readVoiceContext } from './api';
 
 type Request = { callerIdentity: string; payload: string };
 export type InterviewRoom = {
@@ -44,16 +44,8 @@ export function registerInterview(
   room.registerRpcMethod('interview_profile', async ({ callerIdentity }) => {
     if (!owner || !allowed(callerIdentity)) return 'unavailable';
     try {
-      const rows = await readAnswers(owner.uid);
-      if (!allowed(callerIdentity)) return 'unavailable';
-      const profile = [];
-      for (const [id, qa] of Object.entries(rows)) {
-        if (!qa.confirmedAt || !qa.revision) continue;
-        const entry = { id, question: qa.question, answer: qa.answer, section: qa.section };
-        if (new TextEncoder().encode(JSON.stringify([...profile, entry])).length > 14000) break;
-        profile.push(entry);
-      }
-      return JSON.stringify(profile);
+      const { profile } = await readVoiceContext(owner.uid, session.sessionId);
+      return allowed(callerIdentity) ? profile : 'unavailable';
     } catch {
       return 'unavailable';
     }
@@ -66,7 +58,8 @@ export function registerInterview(
       const draft = parseProposal(payload);
       if (seen.has(draft.requestId)) return 'unavailable';
       seen.add(draft.requestId);
-      const current = (await readAnswers(owner.uid))[draft.questionId];
+      const { answers } = await readVoiceContext(owner.uid, session.sessionId);
+      const current = answers.find(row => row.questionId === draft.questionId);
       if (!allowed(callerIdentity) || (current &&
           (current.question !== draft.question || current.section !== draft.section))) return 'unavailable';
 
@@ -100,7 +93,7 @@ export function registerInterview(
             try {
               await confirmAnswer(owner.uid, {
                 ...draft, source: 'voice', sessionId: session.sessionId, answer,
-                expectedRevision: current ? current.revision ?? 'legacy' : null,
+                expectedRevision: current ? current.revision : null,
               });
               finish('saved');
             } finally {
