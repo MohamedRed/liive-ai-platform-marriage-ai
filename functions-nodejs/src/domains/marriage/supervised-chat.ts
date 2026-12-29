@@ -1,4 +1,4 @@
-import type { approvedPair } from "./pair-evidence";
+import { type approvedPair, both } from "./pair-evidence";
 import { z } from "zod";
 import { HttpsError } from "firebase-functions/v2/https";
 
@@ -78,11 +78,8 @@ export function parseGetSupervisedChatMessagesPayload(data: unknown) {
 export function authorizeSupervisedChatAccess(pair: ApprovedPair): SupervisedChatAccessResult {
   const { a, b, decision, revision } = pair;
   if (decision?.revision !== revision || decision.closed ||
-      !Array.isArray(decision.acceptedBy) || decision.acceptedBy.length !== 2 ||
-      !Array.isArray(decision.approvedBy) || decision.approvedBy.length !== 2 ||
-      !decision?.acceptedBy?.includes(a.uid) ||
-      !decision?.acceptedBy?.includes(b.uid) || !decision?.approvedBy?.includes(a.wali) ||
-      !decision?.approvedBy?.includes(b.wali) || new Set([a.uid, b.uid, a.wali, b.wali]).size !== 4) {
+      !both(decision.acceptedBy, a.uid, b.uid) || !both(decision.approvedBy, a.wali, b.wali) ||
+      new Set([a.uid, b.uid, a.wali, b.wali]).size !== 4) {
     throw new HttpsError("failed-precondition", "Supervised chat unavailable.");
   }
   return {

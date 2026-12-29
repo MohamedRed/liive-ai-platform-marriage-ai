@@ -1,7 +1,7 @@
 import { Firestore, getFirestore, Transaction } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { LEGACY_COLLECTIONS as collections } from "@livve-1/database-types";
-import { currentPair, decisions, mutual, member, pairRef, pairVersion, validId } from "./pair-evidence";
+import { currentPair, decisions, mutual, member, pairRef, pairVersion, validDecision, validId } from "./pair-evidence";
 import { requireAuthenticatedUid } from "./request-validation";
 
 export function proposalFor(rows: unknown, id: string) {
@@ -27,8 +27,10 @@ export async function overview(db: Firestore, tx: Transaction, uid: string) {
   // current decision independently, without reusing any superseded score.
   const candidates = new Set(scores.keys());
   for (const record of accepted.docs) {
-    const id = record.get("members")?.find((key: string) => key !== uid);
-    if (validId(id)) candidates.add(id);
+    const members = record.get("members");
+    if (!Array.isArray(members) || members.length !== 2 || !members.includes(uid)) continue;
+    const id = members.find(key => key !== uid);
+    if (validId(id) && record.id === pairRef(db, uid, id).id) candidates.add(id);
   }
   const visible = [];
   for (const id of candidates) {
@@ -39,6 +41,7 @@ export async function overview(db: Firestore, tx: Transaction, uid: string) {
     const record = await tx.get(pairRef(db, uid, id));
     if (record.get("closed")) continue;
     const state = record.get("revision") === revision ? record.data() : undefined;
+    if (state && !validDecision(state, owner, other)) continue;
     const hasAccepted = state?.acceptedBy?.includes(uid) === true;
     const score = scores.get(id);
     const compatibility = score?.stamp === other.stamp ? score.score : null;
@@ -77,10 +80,12 @@ export const getWaliReviews = onCall(async request => {
     const records = await tx.get(db.collection(decisions).where("walis", "array-contains", uid));
     const reviews = [];
     for (const record of records.docs) {
-      const [left, right] = record.get("members");
+      const members = record.get("members");
+      if (!Array.isArray(members) || members.length !== 2) continue;
+      const [left, right] = members;
       try {
         const pair = await currentPair(db, tx, left, right);
-        if (!mutual(pair) || ![pair.a.wali, pair.b.wali].includes(uid)) continue;
+        if (pair.ref.id !== record.id || !mutual(pair) || ![pair.a.wali, pair.b.wali].includes(uid)) continue;
         const [own, other] = pair.a.wali === uid ? [left, right] : [right, left];
         reviews.push({ userId: own, matchedUserId: other, revision: pair.revision,
           approved: pair.decision?.approvedBy.includes(uid) === true,

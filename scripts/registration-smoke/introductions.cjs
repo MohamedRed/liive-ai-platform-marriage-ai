@@ -94,6 +94,17 @@ async function introductions(db, a, b, wa, wb, probe) {
   probe('deny', b, row.revision);
   await review(wb, b, a);
   probe('admit', b, row.revision);
+  const decision = (await db.collection('MATCH_DECISIONS').where('revision', '==', row.revision).get()).docs[0];
+  for (const patch of [{ acceptedBy: a + b }, { approvedBy: wa + wb }, { approvedBy: [wa, wa, wb] },
+    { members: a + b }, { walis: [wa, randomUUID()] }]) {
+    await decision.ref.set({ ...decision.data(), ...patch });
+    assert.deepEqual(await overview(a), []);
+    assert.deepEqual(await reviews(wa), []);
+    await denied(send());
+    await denied(review(wb, b, a));
+    await denied(read(a));
+  }
+  await decision.ref.set(decision.data());
   assert.equal((await reviews(wa))[0].introduced, true);
   assert.equal((await reviews(wb))[0].introduced, true);
   assert.equal((await overview(a))[0].introduced, true);

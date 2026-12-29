@@ -165,9 +165,11 @@ class CallableAuthorizationChecks:
         self.assertIn("authorizeSupervisedChatAccess", supervised_source)
         self.assertIn("sanitizeSupervisedChatMessages", supervised_source)
         self.assertEqual(source.count("await approvedPair("), 2)
-        for term in ("acceptedBy?.includes(a.uid)", "acceptedBy?.includes(b.uid)",
-                     "approvedBy?.includes(a.wali)", "approvedBy?.includes(b.wali)"):
-            self.assertIn(term, supervised_source)
+        self.assertIn("both(decision.acceptedBy, a.uid, b.uid)", supervised_source)
+        self.assertIn("both(decision.approvedBy, a.wali, b.wali)", supervised_source)
+        evidence = read("functions-nodejs/src/domains/marriage/pair-evidence.ts")
+        self.assertIn("!validDecision(decision, a, b)", evidence)
+        self.assertIn("new Set(ids).size === ids.length", evidence)
         self.assertIn("supervised_chat_message_sent", supervised_source)
         self.assertIn("SUPERVISED_CHATS_COLLECTION", source)
         self.assertIn("SUPERVISED_CHAT_MESSAGES_SUBCOLLECTION", source)

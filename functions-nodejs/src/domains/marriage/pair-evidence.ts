@@ -31,6 +31,28 @@ function version(doc: DocumentSnapshot) {
 
 export type Member = { uid: string; wali: string; stamp: string; excluded: string[] };
 
+function inactive(doc: DocumentSnapshot) {
+  const statuses = ["status", "accountStatus", "profileStatus", "safety.moderationStatus"];
+  const denied = ["deleted", "hidden", "archived", "suspended", "banned", "disabled"];
+  return statuses.some(key => denied.includes(String(doc.get(key)).trim().toLowerCase())) ||
+    ["isDeleted", "isHidden", "isArchived", "deleted", "hidden", "archived"].some(key =>
+      doc.get(key) === true || doc.get("userMetadata." + key) === true);
+}
+
+function exclusionsFor(profile: DocumentSnapshot, exclusions: DocumentSnapshot) {
+  const stored = exclusions.exists ? exclusions.get("excluded") : [];
+  if (!Array.isArray(stored) || !stored.every(validId)) return null;
+  const excluded = new Set<string>(stored);
+  for (const path of ["blockedUserIds", "blocked_user_ids", "blockedUsers", "privacy.blockedUserIds", "safety.blockedUserIds"]) {
+    const raw = profile.get(path);
+    if (raw === undefined) continue;
+    const ids = typeof raw === "string" ? raw.split(/[,;]/).map(id => id.trim()).filter(Boolean) : raw;
+    if (!Array.isArray(ids) || !ids.every(validId)) return null;
+    ids.forEach(id => excluded.add(id));
+  }
+  return [...excluded];
+}
+
 export async function member(db: Firestore, tx: Transaction, uid: string): Promise<Member | null> {
   if (!validId(uid) || process.env.JM_IDENTITY_ENVIRONMENT !== "sandbox") return null;
   const [qa, profile, identity, exclusions, conflictingRole] = await tx.getAll(
@@ -38,11 +60,11 @@ export async function member(db: Firestore, tx: Transaction, uid: string): Promi
     db.collection(collections.USER_INFO).doc(uid), proofFor(db, uid),
     db.collection("MATCH_EXCLUSIONS").doc(uid), db.collection(collections.WALI_INFO).doc(uid),
   );
-  const excluded = exclusions.exists ? exclusions.get("excluded") : [];
-  if (conflictingRole.exists || !Array.isArray(excluded) || !excluded.every(validId) || qa.get("userId") !== uid ||
+  const excluded = exclusionsFor(profile, exclusions);
+  if (conflictingRole.exists || !excluded || qa.get("userId") !== uid ||
       profile.get("userId") !== uid || profile.get("matching.enabled") !== true ||
       profile.get("matching.consentVersion") !== "unified-network-v1" ||
-      profile.get("matching.paused") === true || profile.get("userMetadata.isDeleted") === true) return null;
+      profile.get("matching.paused") === true || inactive(profile)) return null;
   const relations = await tx.get(db.collection(collections.USER_WALI_RELATION_VERIFICATIONS)
     .where("userId", "==", uid).where("status", "==", "verified").limit(2));
   if (relations.size !== 1) return null;
@@ -53,7 +75,7 @@ export async function member(db: Firestore, tx: Transaction, uid: string): Promi
     proofFor(db, wali), db.collection(collections.WALI_INFO).doc(wali), db.collection(collections.USER_INFO).doc(wali),
   );
   const now = Date.now();
-  if (guardianProfile.get("userMetadata.isDeleted") === true || account.get("waliId") !== wali || account.get("userMetadata.isDeleted") === true ||
+  if (inactive(guardianProfile) || account.get("waliId") !== wali || inactive(account) ||
       !currentAdult(identity, "userId", now) || !currentAdult(guardian, "waliId", now)) return null;
   const firstDay = Math.floor(identity.get("ageProof.checkedAt").toMillis() / 86400000);
   const clock = firstDay === Math.floor(now / 86400000) ? "age-v1:1:0:1" : "age-v1:1:1:1";
@@ -68,6 +90,26 @@ export function pairVersion(a: Member, b: Member) {
   return digest(JSON.stringify([a.stamp, b.stamp].sort()));
 }
 
+function subset(ids: unknown, roles: string[]): ids is string[] {
+  return Array.isArray(ids) && ids.length <= roles.length && new Set(ids).size === ids.length &&
+    ids.every(id => roles.includes(id));
+}
+
+export function both(ids: unknown, left: string, right: string): ids is [string, string] {
+  return left !== right && subset(ids, [left, right]) && ids.length === 2;
+}
+
+export function validDecision(data: Record<string, unknown>, a: Member, b: Member) {
+  const members = [a.uid, b.uid].sort();
+  const walis = [a.wali, b.wali].sort();
+  return new Set([...members, ...walis]).size === 4 && !data.closed &&
+    both(data.members, a.uid, b.uid) && data.members[0] === members[0] &&
+    both(data.walis, a.wali, b.wali) && data.walis[0] === walis[0] &&
+    subset(data.acceptedBy, members) && data.acceptedBy.length > 0 &&
+    subset(data.notify, data.acceptedBy) && subset(data.approvedBy, walis) &&
+    (!data.approvedBy.length || data.acceptedBy.length === 2);
+}
+
 export async function currentPair(db: Firestore, tx: Transaction, uid: string, other: string) {
   const ref = pairRef(db, uid, other);
   const [a, b, snapshot] = await Promise.all([member(db, tx, uid), member(db, tx, other), tx.get(ref)]);
@@ -75,17 +117,16 @@ export async function currentPair(db: Firestore, tx: Transaction, uid: string, o
   const revision = pairVersion(a, b);
   if (!revision) throw unavailable();
   const decision = snapshot.get("revision") === revision ? snapshot.data() : undefined;
+  if (decision && !validDecision(decision, a, b)) throw unavailable();
   return { a, b, revision, decision, ref };
 }
 
 export function mutual(pair: Awaited<ReturnType<typeof currentPair>>) {
-  return pair.decision?.acceptedBy?.includes(pair.a.uid) === true &&
-    pair.decision?.acceptedBy?.includes(pair.b.uid) === true;
+  return both(pair.decision?.acceptedBy, pair.a.uid, pair.b.uid);
 }
 
 export async function approvedPair(db: Firestore, tx: Transaction, uid: string, other: string) {
   const pair = await currentPair(db, tx, uid, other);
-  if (!mutual(pair) || !pair.decision?.approvedBy?.includes(pair.a.wali) ||
-      !pair.decision?.approvedBy?.includes(pair.b.wali)) throw unavailable();
+  if (!mutual(pair) || !both(pair.decision?.approvedBy, pair.a.wali, pair.b.wali)) throw unavailable();
   return pair;
 }

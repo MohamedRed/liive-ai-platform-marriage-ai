@@ -6,6 +6,8 @@ The ranking worker proposes a pair. Only the decision service can record accepta
 
 Each ranked row contains a stamp for each person. Python and Node use the same compact UTF-8 JSON and Firestore microsecond timestamps. The stamp binds the participant ID, Q&A, profile, identity verification, canonical relationship, wali identity, age window and wali account. Both people and their two walis must be distinct. The pair revision combines both stamps in sorted order. This revision identifies the evidence, never authorizes a call by itself.
 
+Every current decision must identify exactly the same two participants and two walis. Each response must be a distinct entry from the correct role. A wali approval is valid only after mutual acceptance. Malformed decisions are excluded from participant and wali views and cannot authorize contact or delivery.
+
 A refresh can reorder or drop a row without losing a current acceptance. A dropped row has no current score. Changing the evidence requires a fresh proposal and new decisions. A block, withdrawal, expiry or revocation prevents use of a previously accepted introduction. Declining, unmatching or a wali declining permanently excludes the pair in either direction. An exclusion is checked independently of the stamp so it does not affect unrelated introductions.
 
 ## Native review

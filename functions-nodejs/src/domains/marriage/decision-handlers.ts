@@ -54,7 +54,7 @@ async function close(db: Firestore, tx: Transaction, uid: string, other: string,
   // The participant may revoke an existing acceptance even after a pause.
   // A delayed request for a different revision must never close a newer pair.
   if (action === "unmatched" && (record.get("revision") !== revision ||
-      !record.get("acceptedBy")?.includes(uid))) throw unavailable();
+      !Array.isArray(record.get("acceptedBy")) || !record.get("acceptedBy").includes(uid))) throw unavailable();
   if (action === "declined") {
     const pair = await currentPair(db, tx, uid, other);
     const snapshot = await tx.get(db.collection(collections.MATCHES).doc(uid));

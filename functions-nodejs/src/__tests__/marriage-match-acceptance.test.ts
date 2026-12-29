@@ -1,3 +1,4 @@
+import { validDecision } from "../domains/marriage/pair-evidence";
 import { HttpsError } from "firebase-functions/v2/https";
 import {
   nextAcceptance, parseAcceptMatchPayload, parseDeclineMatchPayload, parseUnmatchPayload,
@@ -7,6 +8,23 @@ describe("pair decisions", () => {
   const revision = "a".repeat(64);
   const a = { uid: "memberA", stamp: "a", wali: "guardianA", excluded: [] };
   const b = { uid: "memberB", stamp: "b", wali: "guardianB", excluded: [] };
+
+  it("accepts only distinct current roles and decisions in the right order", () => {
+    const first = nextAcceptance({ a, b, revision, decision: undefined }, false);
+    const second = nextAcceptance({ a: b, b: a, revision, decision: first }, true);
+    expect(validDecision(first, b, a)).toBe(true);
+    expect(validDecision(second, b, a)).toBe(true);
+    expect(validDecision({ ...first, notify: [b.uid] }, a, b)).toBe(false);
+    expect(validDecision({ ...first, approvedBy: [a.wali] }, a, b)).toBe(false);
+    const approved = { ...second, approvedBy: [b.wali, a.wali] };
+    expect(validDecision(approved, b, a)).toBe(true);
+    for (const patch of [
+      { members: [a.uid, "stranger"] }, { walis: [b.wali, a.wali] }, { members: a.uid + b.uid },
+      { acceptedBy: [a.uid, b.uid, b.uid] }, { acceptedBy: a.uid + b.uid }, { approvedBy: a.wali + b.wali },
+      { acceptedBy: [b.uid, b.uid] }, { approvedBy: [a.wali, a.uid] }, { approvedBy: [a.wali, a.wali] },
+      { notify: a.uid + b.uid }, { closed: "declined" }, { notify: ["stranger"] },
+    ]) expect(validDecision({ ...approved, ...patch }, a, b)).toBe(false);
+  });
 
   it("requires a specific proposal revision", () => {
     expect(parseAcceptMatchPayload({ matchedUserId: " B ", revision, notifyWali: false }).matchedUserId).toBe("B");
