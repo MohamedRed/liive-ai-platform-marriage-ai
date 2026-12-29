@@ -117,6 +117,20 @@ struct InterviewClient {
         return try await call("getNetworkParticipation", [String: String](), token: token, group: "userFunctions")
     }
 
+    private struct WaliReceipt: Decodable { let code: String? }
+
+    func relationships(token: String) async throws -> WaliExchange {
+        let result: WaliExchange = try await call("manageWali", ["action": "list"], token: token)
+        guard result.valid else { throw URLError(.badServerResponse) }
+        return result
+    }
+
+    func exchange(token: String, request: WaliRequest) async throws -> String? {
+        let receipt: WaliReceipt = try await call("manageWali", request, token: token)
+        guard request.accepts(code: receipt.code) else { throw URLError(.badServerResponse) }
+        return receipt.code
+    }
+
     private struct MatchSummary: Decodable { let answered: Int }
 
     func introductions(account: InterviewAccount, review: Bool) async throws -> Introductions {

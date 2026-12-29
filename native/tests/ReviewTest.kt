@@ -1,6 +1,7 @@
 package com.justmarriage.app
 
 fun main() {
+    checkWaliExchange()
     val name = checkNotNull(AccountName.from(" First ", " Last "))
     check(name.displayName == "First Last" && name.firstName == "First" && name.lastName == "Last")
     check(AccountName.from("  ", "Last") == null)
@@ -63,7 +64,7 @@ fun main() {
     voiceAccess()
     preferences()
     introductionChecks()
-    println("Kotlin account, review, voice, participation, preferences and introductions passed")
+    println("Kotlin account, review, voice, participation, preferences, wali exchange and introductions passed")
 }
 
 private fun voiceAccess() {
@@ -151,4 +152,34 @@ private fun introductionChecks() {
     check(!Introduction("peer", null, revision, 101.0, false, false).valid("owner", false))
     check(!Introductions(2, listOf(first, first)).valid("owner", false))
     check(!Introductions(0, listOf(review)).valid("wali", true))
+}
+
+private fun checkWaliExchange() {
+    val ref = "a".repeat(64)
+    val code = "aB_1-0".repeat(4)
+    val fresh = WaliExchange(false, false, true, emptyList())
+    check(fresh.begin(WaliRelation.uncle, "") == null && fresh.begin(WaliRelation.uncle, code + "x") == null)
+    check(fresh.begin(WaliRelation.uncle, code)?.data == mapOf("action" to "claim", "relationship" to "uncle",
+        "code" to code, "waliOnly" to true))
+    val owner = WaliExchange(false, true, false, emptyList())
+    val invite = checkNotNull(owner.begin(WaliRelation.brother, ""))
+    check(invite.data == mapOf("action" to "invite", "relationship" to "brother"))
+    check(invite.accepts(code) && !invite.accepts(null) && !invite.accepts("wrong"))
+    check(owner.begin(WaliRelation.brother, code) == null)
+    val row = WaliAssignment(ref, WaliRelation.uncle, WaliStage.answered)
+    val pending = WaliExchange(false, true, false, listOf(row))
+    check(pending.act(row) == null && owner.act(row, remove = true) == null)
+    check(pending.act(row, code)?.data == mapOf("action" to "confirm", "reference" to ref, "code" to code,
+        "confirmRelationship" to true))
+    val expired = WaliExchange(true, false, true, listOf(row))
+    check(expired.act(row) == null && !expired.claim && !expired.review)
+    check(expired.act(row, remove = true)?.data == mapOf("action" to "remove", "reference" to ref))
+    val wali = WaliExchange(true, true, true, listOf(row))
+    check(wali.act(row)?.data == mapOf("action" to "attest", "reference" to ref, "confirmRelationship" to true))
+    check(!wali.review && wali.act(row, code) == null)
+    val active = WaliAssignment(ref, WaliRelation.uncle, WaliStage.linked)
+    val linked = WaliExchange(true, true, true, listOf(active))
+    check(linked.review && linked.act(active) == null && linked.act(active, remove = true) != null)
+    check(!WaliExchange(true, true, true, listOf(row, row)).valid)
+    check(!WaliExchange(false, true, true, emptyList()).valid)
 }

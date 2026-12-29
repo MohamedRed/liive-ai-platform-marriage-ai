@@ -37,8 +37,7 @@ export function unexpired(row: DocumentSnapshot) {
 
 // Only project the signed-in person's assignments. A reference identifies one
 // version for one action and cannot confer access to someone else's record.
-export async function assignments(db: Firestore, tx: Transaction, uid: string) {
-  const role = await subject(db, uid, tx);
+export async function assignments(db: Firestore, tx: Transaction, uid: string, role: "userId" | "waliId") {
   const active = await tx.get(links(db).where(role, "==", uid).where("status", "==", "verified"));
   const pending = role === "userId" ? [await tx.get(invitations(db).doc(uid))] :
     (await tx.get(invitations(db).where("waliId", "==", uid))).docs;

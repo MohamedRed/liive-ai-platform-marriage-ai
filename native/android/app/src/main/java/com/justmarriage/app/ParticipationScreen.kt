@@ -103,14 +103,14 @@ fun ParticipationScreen(
                 }
                 val heading = when {
                     settings -> copy.networkHeading
-                    review -> copy.proposalReview
+                    review -> copy.waliTitle
                     else -> copy.proposalTitle
                 }
                 Text(heading, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 if (settings) {
                     Text(copy.networkIntro)
                     Text(copy.networkDetail)
-                } else Text(if (review) copy.proposalReviewNote else copy.proposalNote)
+                } else if (!review) Text(copy.proposalNote)
                 when (failure) {
                     Failure.SignIn -> Text(copy.networkLoginFailure)
                     Failure.Load -> Text(copy.networkUnavailable)
@@ -132,7 +132,10 @@ fun ParticipationScreen(
                     }
                     !settings -> {
                         account?.let { auth ->
-                            key(auth.uid, review) { IntroductionPanel(copy, client, auth, review) }
+                            key(auth.uid, review) {
+                                if (review) WaliExchangePanel(copy, client, auth)
+                                else IntroductionPanel(copy, client, auth, false)
+                            }
                         }
                         TextButton(onClick = ::close) { Text(copy.signOut) }
                     }

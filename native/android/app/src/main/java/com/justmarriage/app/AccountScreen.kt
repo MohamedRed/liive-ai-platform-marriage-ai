@@ -178,6 +178,7 @@ fun AccountScreen(modifier: Modifier, copy: ReviewLanguage, choose: (ReviewLangu
                             if (step == IdentityStep.VerifyContact) {
                                 TextButton(onClick = { request(EntryAction.Send) }, enabled = ready) { Text(copy.proofSend) }
                             } else if (step.canStart) {
+                                if (step == IdentityStep.Start) Text(copy.waliFirst)
                                 Text(copy.proofIntro)
                                 Text(copy.proofPrivacy)
                                 JMButton(if (step == IdentityStep.RequiresInput) copy.proofResume else copy.proofAction,

@@ -104,6 +104,7 @@ struct AccountView: View {
                     if status == .verifyContact {
                         Button(copy.proofSend) { request(.send) }
                     } else if status.canStart {
+                        if status == .start { Text(copy.waliFirst) }
                         Text(copy.proofIntro)
                         Text(copy.proofPrivacy)
                         JMButton(status == .requiresInput ? copy.proofResume : copy.proofAction, fullWidth: true) {

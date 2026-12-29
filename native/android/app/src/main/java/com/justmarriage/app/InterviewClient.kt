@@ -40,6 +40,26 @@ class InterviewClient(private val project: String, private val webKey: String) {
     private suspend fun call(token: String, method: String, data: JSONObject, group: String = "marriageFunctions") =
         invoke(token, method, data, group).getJSONObject("result")
 
+    suspend fun relationships(token: String): WaliExchange {
+        val reply = call(token, "manageWali", JSONObject().put("action", "list"))
+        val rows = reply.getJSONArray("assignments")
+        val assignments = List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            val kind = if (row.get("relationship") == JSONObject.NULL) null
+                else WaliRelation.valueOf(row.get("relationship") as String)
+            WaliAssignment(row.get("reference") as String, kind, WaliStage.valueOf(row.get("stage") as String))
+        }
+        return WaliExchange(reply.get("wali") as Boolean, reply.get("verified") as Boolean,
+            reply.get("canClaim") as Boolean, assignments).also { check(it.valid) }
+    }
+
+    suspend fun exchange(token: String, request: WaliRequest): String? {
+        val reply = call(token, "manageWali", JSONObject(request.data))
+        val code = if (reply.has("code")) reply.get("code") as String else null
+        check(request.accepts(code))
+        return code
+    }
+
     suspend fun introductions(account: InterviewAccount, review: Boolean): Introductions {
         val answered = if (review) null else call(account.token, "getMatchSummary", JSONObject()).getInt("answered")
         val method = if (review) "getWaliReviews" else "getMatchOverview"

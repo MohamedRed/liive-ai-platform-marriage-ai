@@ -25,13 +25,13 @@ struct ParticipationView: View {
                 }
                 .pickerStyle(.menu)
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                let title = settings ? copy.networkHeading : (review ? copy.proposalReview : copy.proposalTitle)
+                let title = settings ? copy.networkHeading : (review ? copy.waliTitle : copy.proposalTitle)
                 Text(title).font(JMFont.sans(26, .bold))
                 if settings {
                     Text(copy.networkIntro)
                     Text(copy.networkDetail)
-                } else {
-                    Text(review ? copy.proposalReviewNote : copy.proposalNote)
+                } else if !review {
+                    Text(copy.proposalNote)
                 }
                 if let error {
                     switch error {
@@ -47,8 +47,11 @@ struct ParticipationView: View {
                 } else if let account {
                     if settings {
                         choices
+                    } else if review {
+                        WaliExchangePanel(copy: copy, client: client, account: account)
+                            .id(account.localId)
                     } else {
-                        IntroductionPanel(copy: copy, client: client, account: account, review: review)
+                        IntroductionPanel(copy: copy, client: client, account: account, review: false)
                             .id(account.localId)
                     }
                     Button(copy.signOut, action: close)

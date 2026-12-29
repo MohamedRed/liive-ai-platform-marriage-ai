@@ -2,6 +2,7 @@ import Foundation
 
 @main struct ReviewTest {
     static func main() throws {
+        try checkWaliExchange()
         let name = AccountName("  First ", "  Last ")!
         let encoded = try JSONEncoder().encode(AccountSetup(name))
         let profile = try JSONSerialization.jsonObject(with: encoded) as! NSDictionary
@@ -77,7 +78,7 @@ import Foundation
         try voiceAccess()
         try preferences()
         try introductionChecks()
-        print("Swift account, review, voice, participation, preferences and introductions passed")
+        print("Swift account, review, voice, participation, preferences, wali exchange and introductions passed")
     }
 }
 
@@ -207,4 +208,41 @@ private func introductionChecks() throws {
     precondition(!premature.valid(owner: "owner", review: false) && !badScore.valid(owner: "owner", review: false))
     precondition(!Introductions(answered: 2, rows: [first, first]).valid(owner: "owner", review: false))
     precondition(!Introductions(answered: 0, rows: [review]).valid(owner: "wali", review: true))
+}
+
+private func checkWaliExchange() throws {
+    let ref = String(repeating: "a", count: 64)
+    let code = String(repeating: "aB_1-0", count: 4)
+    func fields(_ request: WaliRequest) throws -> NSDictionary {
+        try JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as! NSDictionary
+    }
+    let newAccount = WaliExchange(wali: false, verified: false, canClaim: true, assignments: [])
+    precondition(newAccount.begin(.uncle, code: "") == nil)
+    precondition(newAccount.begin(.uncle, code: code + "x") == nil)
+    let claim = try fields(newAccount.begin(.uncle, code: code)!)
+    precondition(claim == ["action": "claim", "relationship": "uncle", "code": code, "waliOnly": true])
+    let owner = WaliExchange(wali: false, verified: true, canClaim: false, assignments: [])
+    let invite = owner.begin(.brother, code: "")!
+    let invitation = try fields(invite)
+    precondition(invitation == ["action": "invite", "relationship": "brother"])
+    precondition(invite.accepts(code: code) && !invite.accepts(code: nil) && !invite.accepts(code: "wrong"))
+    precondition(owner.begin(.brother, code: code) == nil)
+    let row = WaliAssignment(reference: ref, relationship: .uncle, stage: .answered)
+    let pending = WaliExchange(wali: false, verified: true, canClaim: false, assignments: [row])
+    precondition(pending.act(row) == nil && owner.act(row, remove: true) == nil)
+    let confirm = try fields(pending.act(row, code: code)!)
+    precondition(confirm == ["action": "confirm", "reference": ref, "code": code, "confirmRelationship": true])
+    let expired = WaliExchange(wali: true, verified: false, canClaim: true, assignments: [row])
+    precondition(expired.act(row) == nil && !expired.claim && !expired.review)
+    let end = try fields(expired.act(row, remove: true)!)
+    precondition(end == ["action": "remove", "reference": ref])
+    let wali = WaliExchange(wali: true, verified: true, canClaim: true, assignments: [row])
+    let attest = try fields(wali.act(row)!)
+    precondition(attest == ["action": "attest", "reference": ref, "confirmRelationship": true])
+    precondition(!wali.review && wali.act(row, code: code) == nil)
+    let active = WaliAssignment(reference: ref, relationship: .uncle, stage: .linked)
+    let linked = WaliExchange(wali: true, verified: true, canClaim: true, assignments: [active])
+    precondition(linked.review && linked.act(active) == nil && linked.act(active, remove: true) != nil)
+    precondition(!WaliExchange(wali: true, verified: true, canClaim: true, assignments: [row, row]).valid)
+    precondition(!WaliExchange(wali: false, verified: true, canClaim: true, assignments: []).valid)
 }

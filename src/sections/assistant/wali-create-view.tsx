@@ -21,7 +21,7 @@ type Assignment = {
   reference: string;
   stage: 'invited' | 'claimed' | 'answered' | 'linked';
 };
-type Result = { assignments?: Assignment[]; code?: string };
+type Result = { assignments?: Assignment[]; code?: string; canClaim?: boolean };
 
 function WaliForm({ uid, language }: { uid: string; language: Language }) {
   const text = waliCopy[language];
@@ -30,6 +30,7 @@ function WaliForm({ uid, language }: { uid: string; language: Language }) {
   const wali = role === 'waliId';
   const verified = state === 'verified';
   const [rows, setRows] = useState<Assignment[]>();
+  const [canClaim, setCanClaim] = useState(false);
   const [receipt, setReceipt] = useState<{ value: string; invite: boolean }>();
   const [removing, setRemoving] = useState('');
   const [failed, setFailed] = useState(false);
@@ -54,7 +55,10 @@ function WaliForm({ uid, language }: { uid: string; language: Language }) {
         if (data.code && !document.hidden) setReceipt({ value: data.code, invite: action === 'invite' });
       }
       const { data } = await call({ action: 'list' });
-      if (current()) setRows(data.assignments);
+      if (current()) {
+        setRows(data.assignments);
+        setCanClaim(data.canClaim === true);
+      }
     } catch {
       if (current()) { setRows(undefined); setFailed(true); }
     } finally {
@@ -73,7 +77,7 @@ function WaliForm({ uid, language }: { uid: string; language: Language }) {
         pattern="[A-Za-z0-9_\x2D]{24}" maxLength={24} required />
     </label>
   );
-  const joining = wali || (state === 'start' && !role);
+  const joining = canClaim && (wali || (state === 'start' && !role));
   return (
     <div className="jm-wali" aria-busy={busy}>
       {receipt && <div role="status">
@@ -117,7 +121,7 @@ function WaliForm({ uid, language }: { uid: string; language: Language }) {
         </article>
       ))}
       {rows && !rows.length && (joining || verified) && <p>{text.purpose}</p>}
-      {rows && ((joining && rows.every(row => row.stage === 'linked')) || (verified && !rows.length)) &&
+      {rows && ((joining && rows.every(row => row.stage === 'linked')) || (!wali && verified && !rows.length)) &&
         <form onSubmit={event => {
           event.preventDefault();
           const data = new FormData(event.currentTarget);

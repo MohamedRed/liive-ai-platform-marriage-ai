@@ -3,6 +3,8 @@ import { FieldValue, Firestore, getFirestore, Timestamp, Transaction } from "fir
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { LEGACY_COLLECTIONS as tables, RelationshipType } from "@livve-1/database-types";
 import { z } from "zod";
+import { verifiedContact } from "../users/contact";
+import { currentAdult } from "../identity-verification/freshness";
 import { proofFor, subject } from "../identity-verification/store";
 import { requestRefresh } from "../users/refresh";
 import { requireAuthenticatedUid } from "./request-validation";
@@ -37,6 +39,13 @@ async function invite(db: Firestore, tx: Transaction, uid: string, relation: Rel
   return { code: value };
 }
 
+async function unusedParticipant(db: Firestore, tx: Transaction, uid: string) {
+  const [profile, qa] = await tx.getAll(db.collection(tables.USER_INFO).doc(uid),
+    db.collection(tables.QUESTIONS_ANSWERS).doc(uid));
+  return !profile.get("matching.enabled") && !profile.get("preferences") &&
+    !Object.keys(qa.get("questions") ?? {}).length;
+}
+
 async function claim(db: Firestore, tx: Transaction, uid: string, data: Extract<Command, { action: "claim" }>) {
   const pending = await tx.get(invitations(db).where("inviteHash", "==", digest(data.code)).limit(2));
   ensure(pending.size === 1);
@@ -46,11 +55,8 @@ async function claim(db: Firestore, tx: Transaction, uid: string, data: Extract<
   await single(db, tx, row.id);
   const role = await subject(db, uid, tx);
   if (role === "userId") {
-    const [profile, identity, qa] = await tx.getAll(db.collection(tables.USER_INFO).doc(uid),
-      proofFor(db, uid), db.collection(tables.QUESTIONS_ANSWERS).doc(uid));
     await single(db, tx, uid);
-    ensure(!identity.exists && !profile.get("matching.enabled") && !profile.get("preferences") &&
-      !Object.keys(qa.get("questions") ?? {}).length);
+    ensure(!(await tx.get(proofFor(db, uid))).exists && await unusedParticipant(db, tx, uid));
     tx.create(db.collection(tables.WALI_INFO).doc(uid), { waliId: uid, createdAt: Timestamp.now() });
     tx.set(db.collection("IDENTITY_STATUS").doc(uid), { role: "waliId", status: "start" });
   }
@@ -82,12 +88,22 @@ async function confirm(db: Firestore, tx: Transaction, uid: string, data: Extrac
   return {};
 }
 
-async function manage(db: Firestore, tx: Transaction, uid: string, data: Command) {
+async function manage(db: Firestore, tx: Transaction, uid: string, data: Command, contact: boolean) {
   if (data.action === "invite") return invite(db, tx, uid, data.relationship);
-  if (data.action === "claim") return claim(db, tx, uid, data);
+  if (data.action === "claim") {
+    ensure(contact);
+    return claim(db, tx, uid, data);
+  }
   if (data.action === "confirm") return confirm(db, tx, uid, data);
-  const rows = await assignments(db, tx, uid);
-  if (data.action === "list") return { assignments: rows.map(item => item.view) };
+  const role = await subject(db, uid, tx);
+  const rows = await assignments(db, tx, uid, role);
+  if (data.action === "list") {
+    const wali = role === "waliId";
+    const proof = await tx.get(proofFor(db, uid));
+    const verified = currentAdult(proof, role);
+    const canClaim = contact && (wali || (!rows.length && !proof.exists && await unusedParticipant(db, tx, uid)));
+    return { wali, verified, canClaim, assignments: rows.map(item => item.view) };
+  }
   const chosen = rows.find(item => item.view.reference === data.reference);
   ensure(chosen);
   const { row, view } = chosen;
@@ -115,5 +131,6 @@ export const manageWali = onCall(async request => {
   if (!input.success) throw new HttpsError("invalid-argument", "Invalid wali request.");
   ensure(validId(uid) && process.env.JM_IDENTITY_ENVIRONMENT === "sandbox");
   const db = getFirestore();
-  return db.runTransaction(tx => manage(db, tx, uid, input.data));
+  const contact = verifiedContact(request.auth?.token);
+  return db.runTransaction(tx => manage(db, tx, uid, input.data, contact));
 });

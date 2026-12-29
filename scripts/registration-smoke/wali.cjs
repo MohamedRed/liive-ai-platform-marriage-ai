@@ -2,9 +2,10 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { initializeRegistration } = require('../../functions-nodejs/lib/domains/users/registration');
 const { getNetworkParticipation, getPartnerPreferences, setNetworkParticipation } = require('../../functions-nodejs/lib/domains/users');
-const { invoke } = require('./introductions.cjs');
+const { manageWali } = require('../../functions-nodejs/lib/domains/marriage');
 
-const run = (uid, action, fields) => invoke('manageWali', uid, { action, ...fields });
+const run = (uid, action, fields, token = { email_verified: true }) =>
+  manageWali.run({ auth: { uid, token }, data: { action, ...fields } });
 const list = async uid => (await run(uid, 'list')).assignments;
 const denied = action => assert.rejects(action, { code: 'failed-precondition' });
 const optIn = uid => setNetworkParticipation.run({
@@ -36,8 +37,13 @@ async function checkWali(fixture) {
   const privateRow = db.doc('WALI_INVITATIONS/' + uid);
   const link = db.doc('USER_WALI_RELATION_VERIFICATIONS/' + uid + '_' + wali);
   await denied(invite());
+  const fresh = { wali: false, verified: false, canClaim: true, assignments: [] };
+  assert.deepEqual(await run(wali, 'list'), fresh);
+  assert.deepEqual(await run(wali, 'list', {}, {}), { ...fresh, canClaim: false });
   await provider.start(uid);
+  assert.deepEqual(await run(uid, 'list'), { ...fresh, canClaim: false });
   await provider.finish(uid, 28);
+  assert.deepEqual(await run(uid, 'list'), { ...fresh, verified: true, canClaim: false });
   await optIn(uid);
   const queue = db.doc('MATCHING_REFRESH_QUEUE/' + uid);
   const original = (await queue.get()).get('requestId');
@@ -53,6 +59,7 @@ async function checkWali(fixture) {
   await denied(claim(wali, invitation.code, 'father'));
   const [old] = await list(uid);
   await assert.rejects(run(wali, 'claim', { code: invitation.code, relationship: 'brother' }), { code: 'invalid-argument' });
+  await denied(run(wali, 'claim', { code: invitation.code, relationship: 'brother', waliOnly: true }, {}));
   await claim(wali, invitation.code);
   await denied(claim(other, invitation.code));
   await denied(remove(uid, old.reference));
@@ -63,11 +70,13 @@ async function checkWali(fixture) {
     await denied(handler.run({ auth: { uid: wali, token: {} }, data: {} }));
   }
   const [claimed] = await list(wali);
+  assert.deepEqual(await run(wali, 'list'), { ...fresh, wali: true, assignments: [claimed] });
   assert.equal(claimed.stage, 'claimed');
   assert.deepEqual(Object.keys(claimed).sort(), ['reference', 'relationship', 'stage']);
   await denied(attest(wali, claimed.reference));
   await provider.start(wali);
   await provider.finish(wali, 46);
+  assert.deepEqual(await run(wali, 'list'), { ...fresh, wali: true, verified: true, assignments: [claimed] });
   await denied(attest(uid, claimed.reference));
   await denied(attest(other, claimed.reference));
   await denied(remove(other, claimed.reference));
@@ -103,6 +112,7 @@ async function checkWali(fixture) {
   const session = await provider.sessionOf(wali);
   session.redaction = { status: 'redacted' };
   await provider.deliver(session, 'redacted');
+  assert.equal((await run(wali, 'list')).verified, false);
   await denied(confirm(uid, latest, answer.code));
   await remove(uid, latest);
   assert.deepEqual(await list(wali), []);
