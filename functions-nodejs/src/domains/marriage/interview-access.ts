@@ -22,6 +22,17 @@ export async function verifiedParticipant(tx: Transaction, db: Firestore, uid: s
   return record.get("sessionId") as string;
 }
 
+export async function requireInterview(
+  tx: Transaction, db: Firestore, uid: string, identitySession: string, sessionId: string,
+) {
+  const session = await tx.get(sessionFor(db, uid));
+  const expiry = session.get("expiresAt");
+  if (session.get("sessionId") !== sessionId || session.get("identitySession") !== identitySession ||
+      !(expiry instanceof Timestamp) || expiry.toMillis() <= Date.now()) {
+    throw new HttpsError("failed-precondition", "Interview expired.");
+  }
+}
+
 export async function createInterview(db: Firestore, uid: string, config: {
   apiKey: string; apiSecret: string; url: string; language: z.infer<typeof launch>["language"];
 }) {

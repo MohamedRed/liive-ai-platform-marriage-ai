@@ -5,7 +5,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { LEGACY_COLLECTIONS as collections, QuestionLayer } from "@livve-1/database-types";
 import { z } from "zod";
 import { requireAuthenticatedUid, isQuestionLayer } from "./request-validation";
-import { sessionFor, verifiedParticipant } from "./interview-access";
+import { requireInterview, verifiedParticipant } from "./interview-access";
 import {
   buildMatchingEventPayload, createMatchingEventRef, markMatchingEventPublished,
   markMatchingEventPublishFailed, publishMatchingEvent, queueMatchingEvent,
@@ -50,12 +50,7 @@ export async function saveConfirmedAnswer(db: Firestore, uid: string, data: unkn
       throw new HttpsError("failed-precondition", "Profile unavailable.");
     }
     if (input.source === "voice") {
-      const session = await transaction.get(sessionFor(db, uid));
-      const expiry = session.get("expiresAt");
-      if (session.get("sessionId") !== input.sessionId || session.get("identitySession") !== identitySession ||
-          !(expiry instanceof Timestamp) || expiry.toMillis() <= Date.now()) {
-        throw new HttpsError("failed-precondition", "Interview expired.");
-      }
+      await requireInterview(transaction, db, uid, identitySession, input.sessionId);
     }
     const rows = snapshot.get("questions");
     const current = rows?.[id];

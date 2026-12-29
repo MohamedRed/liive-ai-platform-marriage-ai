@@ -121,6 +121,27 @@ async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   const read = (data = {}, caller = auth) => getReviewableAnswers.run({ auth: caller, data });
   assert.deepEqual(await read(), { answers: [{ questionId: fixture.questionId, question: stored.question,
     answer, revision: stored.revision }] });
+  const voiceRead = () => read({ sessionId: payload.sessionId });
+  const context = await voiceRead();
+  assert.equal(context.answers[0].section, fixture.section);
+  assert.deepEqual(JSON.parse(context.profile), JSON.parse(history));
+  assert.ok(Buffer.byteLength(context.profile) <= 14000);
+  await assert.rejects(read({ sessionId }), { code: 'failed-precondition' });
+  const originalQuestions = (await profile.get()).get('questions');
+  const extras = { legacy: { question: 'Old?', answer: 'Excluded', section: 'family', layer: 3 },
+    missingConfirmation: { question: 'Other?', answer: 'Excluded', section: 'family', layer: 3, revision: randomUUID() } };
+  for (let i = 0; i < 6; i++) {
+    extras['z' + i] = { ...stored, revision: randomUUID(), answer: 'ب'.repeat(2000) };
+  }
+  try {
+    await profile.update({ questions: { ...originalQuestions, ...extras } });
+    const bounded = (await voiceRead()).profile;
+    assert.ok(Buffer.byteLength(bounded) <= 14000);
+    assert.ok(!bounded.includes('Excluded'));
+    assert.equal(JSON.parse(bounded).filter(item => item.id.startsWith('z')).length, 3);
+  } finally {
+    await profile.update({ questions: originalQuestions });
+  }
   await assert.rejects(read({ uid }), { code: 'invalid-argument' });
   await assert.rejects(read({}, { uid, token: {} }), { code: 'permission-denied' });
   await assert.rejects(read({}, { uid, token: { email_verified: true, firebase: { sign_in_provider: 'anonymous' } } }),
@@ -144,6 +165,7 @@ async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   await assert.rejects(save({ ...retry, requestId: randomUUID(), expectedRevision: stored.revision }));
   assert.equal((await profile.get()).get('questions')[fixture.questionId].answer, update.answer);
   await session.update({ expiresAt: new Date(0) });
+  await assert.rejects(voiceRead(), { code: 'failed-precondition' });
   await assert.rejects(save({ ...retry, requestId: randomUUID(), expectedRevision: update.requestId }));
   assert.equal((await logs.get()).size, 2);
   assert.equal((await events.get()).size, 2);

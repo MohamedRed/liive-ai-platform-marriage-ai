@@ -57,6 +57,48 @@ enum class ReviewLanguage(val label: String) {
     val unavailable get() = listOf(
         "Answer review is unavailable in this build.", "Granskning är inte tillgänglig i den här versionen.", "La relecture est indisponible dans cette version.", "مراجعة الإجابات غير متاحة في هذا الإصدار."
     )[ordinal]
+    val languageCode get() = listOf(
+        "en",
+        "sv",
+        "fr",
+        "ar"
+    )[ordinal]
+    val startVoice get() = listOf(
+        "Start voice interview",
+        "Starta röstintervju",
+        "Commencer l’entretien vocal",
+        "ابدأ المقابلة الصوتية"
+    )[ordinal]
+    val endVoice get() = listOf(
+        "End interview",
+        "Avsluta intervjun",
+        "Terminer l’entretien",
+        "إنهاء المقابلة"
+    )[ordinal]
+    val voiceNotice get() = listOf(
+        "The AI interviewer can hear you and read your confirmed answers. End the interview to turn off the microphone.",
+        "AI-intervjuaren kan höra dig och läsa dina bekräftade svar. Avsluta intervjun för att stänga av mikrofonen.",
+        "L’IA peut vous entendre et lire vos réponses confirmées. Terminez l’entretien pour couper le micro.",
+        "يمكن لمحاور الذكاء الاصطناعي سماعك وقراءة إجاباتك المؤكدة. أنهِ المقابلة لإيقاف الميكروفون."
+    )[ordinal]
+    val voiceConnecting get() = listOf(
+        "Connecting to the interviewer…",
+        "Ansluter till intervjuaren…",
+        "Connexion en cours…",
+        "جارٍ الاتصال بالمحاور…"
+    )[ordinal]
+    val micOn get() = listOf(
+        "Microphone on",
+        "Mikrofonen är på",
+        "Micro activé",
+        "الميكروفون مُشغّل"
+    )[ordinal]
+    val voiceEnded get() = listOf(
+        "Interview stopped. Check your microphone permission and connection.",
+        "Intervjun avbröts. Kontrollera mikrofonbehörigheten och anslutningen.",
+        "Entretien interrompu. Vérifiez l’accès au micro et votre connexion.",
+        "توقفت المقابلة. تحقق من إذن الميكروفون والاتصال."
+    )[ordinal]
     val voiceUnavailable get() = listOf(
         "Voice interviews are unavailable in this build.", "Röstintervjuer är inte tillgängliga i den här versionen.", "L’entretien vocal est indisponible dans cette version.", "المقابلة الصوتية غير متاحة في هذا الإصدار."
     )[ordinal]

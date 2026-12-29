@@ -37,6 +37,60 @@ import Foundation
                              "requestId": "request", "sessionId": "session", "answer": "إجابة"])
         last.discard()
         precondition(!last.finish(success: true, receipt: input.requestId))
-        print("Swift answer review passed")
+        try voiceAccess()
+        print("Swift review and voice access passed")
     }
+}
+
+private func voiceAccess() throws {
+    let request = "48eb7b9c-0488-4daf-b4a4-ab51c9ca5e1d"
+    let room = "jm-interview-" + request
+    let host = "voice.example.org"
+    func ticket(_ url: String) -> InterviewTicket {
+        InterviewTicket(url: url, accessToken: "synthetic", room: room, sessionId: request)
+    }
+    precondition(ticket("wss://" + host + "/").valid(host))
+    for url in ["ws://" + host, "wss://" + host + "/path", "wss://" + host + "@other.example", "wss://" + host + ".example"] {
+        precondition(!ticket(url).valid(host))
+    }
+    precondition(!ticket("wss://").valid(""))
+    let gate = VoiceAccess(owner: "owner", room: room)
+    let fields = ["requestId": request, "section": "family", "questionId": "Q1",
+                  "question": "Fictional question", "answer": "إجابة"]
+    func encode(_ fields: [String: String]) throws -> String {
+        String(decoding: try JSONEncoder().encode(fields), as: UTF8.self)
+    }
+    let payload = try encode(fields)
+    precondition(gate.take(payload) == nil)
+    func allowed(_ caller: String = "agent", local: String = "owner", name: String = room,
+                 sid: String = "A", kind: Bool = true) -> Bool {
+        gate.allows(caller, room: name, local: local, peer: "agent", connection: sid, isAgent: kind)
+    }
+    precondition(!allowed("stranger") && !allowed(local: "other") && !allowed(name: "other"))
+    precondition(!allowed(kind: false) && !allowed(sid: "") && !gate.bound)
+    precondition(allowed() && !allowed(sid: "B") && !allowed(kind: false))
+    precondition(!gate.allows("other", room: room, local: "owner", peer: "other", connection: "A", isAgent: true))
+    for (key, value) in [("answer", " "), ("answer", String(repeating: "😀", count: 1001)),
+                         ("question", String(repeating: "a", count: 501)), ("section", String(repeating: "a", count: 81)),
+                         ("questionId", "__proto__"), ("requestId", "invalid"), ("sessionId", "injected")] {
+        var invalid = fields
+        invalid[key] = value
+        let text = try encode(invalid)
+        precondition(gate.take(text) == nil)
+    }
+    precondition(gate.take("{\"question\":3}") == nil)
+    let draft = gate.take(payload)!
+    precondition(gate.take(payload) == nil)
+    func row(_ section: String = "family", _ question: String = "Fictional question") -> InterviewAnswer {
+        InterviewAnswer(questionId: "Q1", question: question, answer: "Old", revision: "legacy", section: section)
+    }
+    precondition(draft.open([], session: request, now: 0) == nil)
+    precondition(draft.open([row("other")], session: request, now: 0) == nil)
+    precondition(draft.open([row("family", "changed")], session: request, now: 0) == nil)
+    var review = draft.open([row()], session: "session", now: 42)!
+    let confirmed = review.confirm("Edited", now: 44)!
+    precondition(confirmed.requestId == request && confirmed.expectedRevision == "legacy")
+    precondition(confirmed.sessionId == "session" && confirmed.answer == "Edited")
+    gate.close()
+    precondition(!allowed() && gate.take(payload.replacingOccurrences(of: request, with: UUID().uuidString.lowercased())) == nil)
 }

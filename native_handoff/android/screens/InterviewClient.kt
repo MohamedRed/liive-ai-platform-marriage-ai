@@ -36,18 +36,29 @@ class InterviewClient(private val project: String, private val webKey: String) {
         post("https://us-central1-$project.cloudfunctions.net/marriageFunctions-$method",
             JSONObject().put("data", data), token).getJSONObject("result")
 
-    suspend fun signIn(email: String, password: String): String {
+    suspend fun signIn(email: String, password: String): InterviewAccount {
         val input = JSONObject().put("email", email.trim()).put("password", password).put("returnSecureToken", true)
         val response = post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$webKey", input)
-        return response.getString("idToken").also { check(it.isNotBlank()) }
+        return InterviewAccount(response.getString("idToken"), response.getString("localId")).also {
+            check(it.token.isNotBlank() && it.uid.isNotBlank())
+        }
     }
 
-    suspend fun answers(token: String): List<InterviewAnswer> {
-        val rows = call(token, "getReviewableAnswers", JSONObject()).getJSONArray("answers")
+    suspend fun start(token: String, language: String): InterviewTicket {
+        val reply = call(token, "startVoiceInterview", JSONObject().put("language", language))
+        return InterviewTicket(reply.getString("url"), reply.getString("accessToken"),
+            reply.getString("room"), reply.getString("sessionId"))
+    }
+
+    suspend fun history(token: String, sessionId: String): String =
+        call(token, "getReviewableAnswers", JSONObject().put("sessionId", sessionId)).getString("profile")
+
+    suspend fun answers(token: String, sessionId: String? = null): List<InterviewAnswer> {
+        val rows = call(token, "getReviewableAnswers", JSONObject().put("sessionId", sessionId)).getJSONArray("answers")
         return List(rows.length()) { index ->
             val row = rows.getJSONObject(index)
             InterviewAnswer(row.getString("questionId"), row.getString("question"),
-                row.getString("answer"), row.getString("revision"))
+                row.getString("answer"), row.getString("revision"), row.opt("section") as? String)
         }
     }
 

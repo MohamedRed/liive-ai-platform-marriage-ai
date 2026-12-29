@@ -32,5 +32,43 @@ fun main() {
         "section" to "family", "requestId" to "request", "sessionId" to "session", "answer" to "إجابة"))
     last.discard()
     check(!last.finish(true, input.requestId))
-    println("Kotlin answer review passed")
+    voiceAccess()
+    println("Kotlin review and voice access passed")
+}
+
+private fun voiceAccess() {
+    val request = "48eb7b9c-0488-4daf-b4a4-ab51c9ca5e1d"
+    val room = "jm-interview-$request"
+    val host = "voice.example.org"
+    fun ticket(url: String) = InterviewTicket(url, "synthetic", room, request)
+    check(ticket("wss://$host/").valid(host))
+    for (url in listOf("ws://$host", "wss://$host/path", "wss://$host@other.example", "wss://$host.example"))
+        check(!ticket(url).valid(host))
+    check(!ticket("wss://").valid(""))
+    val gate = VoiceAccess("owner", room)
+    val fields = mapOf("requestId" to request, "section" to "family", "questionId" to "Q1",
+        "question" to "Fictional question", "answer" to "إجابة")
+    check(gate.take(fields) == null)
+    fun allowed(caller: String = "agent", local: String = "owner", name: String = room,
+                sid: String = "A", kind: Boolean = true) =
+        gate.allows(caller, name, local, "agent", sid, kind)
+    check(!allowed(caller = "stranger") && !allowed(local = "other") && !allowed(name = "other"))
+    check(!allowed(kind = false) && !allowed(sid = "") && !gate.bound)
+    check(allowed() && !allowed(sid = "B") && !allowed(kind = false))
+    check(!gate.allows("other", room, "owner", "other", "A", true))
+    for (invalid in listOf("answer" to " ", "answer" to "😀".repeat(1001), "question" to "a".repeat(501),
+        "section" to "a".repeat(81), "questionId" to "__proto__", "requestId" to "invalid", "sessionId" to "injected"))
+        check(gate.take(fields + invalid) == null)
+    val draft = checkNotNull(gate.take(fields))
+    check(gate.take(fields) == null)
+    val row = InterviewAnswer("Q1", "Fictional question", "Old", "legacy", "family")
+    check(draft.open(emptyList(), request, 0) == null)
+    check(draft.open(listOf(row.copy(section = "other")), request, 0) == null)
+    check(draft.open(listOf(row.copy(question = "changed")), request, 0) == null)
+    val review = checkNotNull(draft.open(listOf(row), "session", 42))
+    val confirmed = checkNotNull(review.confirm("Edited", 44))
+    check(confirmed.requestId == request && confirmed.fields["expectedRevision"] == "legacy")
+    check(confirmed.fields["sessionId"] == "session" && confirmed.fields["answer"] == "Edited")
+    gate.close()
+    check(!allowed() && gate.take(fields + ("requestId" to java.util.UUID.randomUUID().toString())) == null)
 }

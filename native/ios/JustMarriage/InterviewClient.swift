@@ -17,16 +17,18 @@ struct InterviewClient {
         let password: String
         let returnSecureToken = true
     }
-    private struct Auth: Decodable { let idToken: String }
     private struct Input<T: Encodable>: Encodable { let data: T }
     private struct Response<T: Decodable>: Decodable { let result: T }
     private struct ListResult: Decodable { let answers: [InterviewAnswer] }
+    private struct History: Decodable { let profile: String }
     private struct Receipt: Decodable { let success: Bool; let revision: String }
 
+    let voiceHost: String
     private let project: String
     private let webKey: String
 
     init(bundle: Bundle = .main) {
+        voiceHost = bundle.object(forInfoDictionaryKey: "JMVoiceSandboxHost") as? String ?? ""
         project = bundle.object(forInfoDictionaryKey: "JMSandboxProject") as? String ?? ""
         webKey = bundle.object(forInfoDictionaryKey: "JMSandboxWebKey") as? String ?? ""
     }
@@ -56,15 +58,25 @@ struct InterviewClient {
         return response.result
     }
 
-    func signIn(email: String, password: String) async throws -> String {
+    func signIn(email: String, password: String) async throws -> InterviewAccount {
         let input = SignIn(email: email.trimmingCharacters(in: .whitespacesAndNewlines), password: password)
-        let auth: Auth = try await post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + webKey, input)
-        guard !auth.idToken.isEmpty else { throw URLError(.userAuthenticationRequired) }
-        return auth.idToken
+        let auth: InterviewAccount = try await post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + webKey, input)
+        guard !auth.idToken.isEmpty, !auth.localId.isEmpty else { throw URLError(.userAuthenticationRequired) }
+        return auth
     }
 
-    func answers(token: String) async throws -> [InterviewAnswer] {
-        let list: ListResult = try await call("getReviewableAnswers", [String: String](), token: token)
+    func start(token: String, language: String) async throws -> InterviewTicket {
+        try await call("startVoiceInterview", ["language": language], token: token)
+    }
+
+    func history(token: String, sessionId: String) async throws -> String {
+        let history: History = try await call("getReviewableAnswers", ["sessionId": sessionId], token: token)
+        return history.profile
+    }
+
+    func answers(token: String, sessionId: String? = nil) async throws -> [InterviewAnswer] {
+        let data = sessionId.map { ["sessionId": $0] } ?? [:]
+        let list: ListResult = try await call("getReviewableAnswers", data, token: token)
         return list.answers
     }
 

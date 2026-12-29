@@ -86,11 +86,7 @@ fun CounselorHomeScreen(
             VoiceBody(connected, onToggleConnect = { connected = !connected }, onTab = onTab)
         } else {
             ReviewLanguageMenu(language) { language = it }
-            if (mode == CounselorMode.Voice) {
-                Text(language.voiceUnavailable, color = JMPalette.White)
-            } else {
-                AnswerReviewPanel(Modifier.weight(1f), language)
-            }
+            AnswerReviewPanel(Modifier.weight(1f), language, mode == CounselorMode.Voice)
         }
     }
 }

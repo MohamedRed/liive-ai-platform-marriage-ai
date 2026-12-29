@@ -1,6 +1,9 @@
 package com.justmarriage.app
 
+import android.Manifest
 import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -40,7 +43,7 @@ fun ReviewLanguageMenu(copy: ReviewLanguage, choose: (ReviewLanguage) -> Unit) {
 }
 
 @Composable
-fun AnswerReviewPanel(modifier: Modifier, copy: ReviewLanguage) {
+fun AnswerReviewPanel(modifier: Modifier, copy: ReviewLanguage, voiceMode: Boolean) {
     val context = LocalContext.current
     val client = remember {
         InterviewClient(context.getString(R.string.jm_sandbox_project), context.getString(R.string.jm_sandbox_web_key))
@@ -49,7 +52,11 @@ fun AnswerReviewPanel(modifier: Modifier, copy: ReviewLanguage) {
     var job by remember { mutableStateOf<Job?>(null) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var token by remember { mutableStateOf("") }
+    var account by remember { mutableStateOf<InterviewAccount?>(null) }
+    val host = context.getString(R.string.jm_voice_sandbox_host)
+    var voice by remember { mutableStateOf<VoiceRoom?>(null) }
+    var requesting by remember { mutableStateOf(false) }
+    var listening by remember { mutableStateOf(false) }
     var rows by remember { mutableStateOf(listOf<InterviewAnswer>()) }
     var review by remember { mutableStateOf<AnswerReview?>(null) }
     var draft by remember { mutableStateOf("") }
@@ -58,7 +65,8 @@ fun AnswerReviewPanel(modifier: Modifier, copy: ReviewLanguage) {
     var deadlinePassed by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
 
-    fun clearReview() {
+    fun clearReview(result: String = "discarded") {
+        voice?.finish(result)
         review?.discard()
         review = null
         draft = ""
@@ -67,14 +75,22 @@ fun AnswerReviewPanel(modifier: Modifier, copy: ReviewLanguage) {
         notice = ""
     }
 
-    fun close() {
+    fun endVoice() {
+        requesting = false
+        listening = false
+        voice?.close()
+        voice = null
         job?.cancel()
         pending = false
+        clearReview()
+    }
+
+    fun close() {
+        endVoice()
         email = ""
         password = ""
-        token = ""
+        account = null
         rows = emptyList()
-        clearReview()
     }
 
     val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
@@ -84,17 +100,36 @@ fun AnswerReviewPanel(modifier: Modifier, copy: ReviewLanguage) {
         onDispose { lifecycle?.removeObserver(observer); close() }
     }
 
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val auth = account
+        if (requesting && voiceMode && auth != null && voice == null) {
+            requesting = false
+            if (granted && lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true) {
+                val channel = VoiceRoom(client, auth, { listening = true }, { active, text ->
+                    notice = ""
+                    draft = text
+                    review = active
+                }, {
+                    endVoice()
+                    notice = copy.voiceEnded
+                })
+                voice = channel
+                channel.start(context, scope, copy.languageCode, host)
+            } else notice = copy.voiceEnded
+        }
+    }
+
     fun load() {
         if (pending) return
-        clearReview()
+        endVoice()
         pending = true
         val secret = password
         password = ""
         job = scope.launch {
             try {
-                val auth = token.ifEmpty { client.signIn(email, secret) }
-                rows = client.answers(auth)
-                token = auth
+                val auth = account ?: client.signIn(email, secret)
+                rows = client.answers(auth.token)
+                account = auth
                 email = ""
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -107,25 +142,35 @@ fun AnswerReviewPanel(modifier: Modifier, copy: ReviewLanguage) {
         }
     }
 
+    DisposableEffect(voiceMode, copy) {
+        onDispose { endVoice() }
+    }
+
     fun save() {
+        val auth = account ?: return
         val active = review ?: return
+        if (voiceMode && voice?.canSubmit() != true) {
+            endVoice()
+            notice = copy.voiceEnded
+            return
+        }
         val payload = active.confirm(draft, SystemClock.elapsedRealtime()) ?: return
         pending = true
         job = scope.launch {
             try {
-                val receipt = client.save(token, payload)
+                val receipt = client.save(auth.token, payload)
                 if (!active.finish(true, receipt)) error("Missing receipt")
-                rows = rows.map { row ->
-                    if (row.questionId == payload.fields["questionId"]) row.copy(answer = draft.trim(), revision = receipt)
-                    else row
-                }
-                clearReview()
+                val id = payload.fields.getValue("questionId") as String
+                val row = InterviewAnswer(id, active.question, draft.trim(), receipt)
+                rows = if (rows.none { it.questionId == id }) rows + row
+                    else rows.map { if (it.questionId == id) row else it }
+                clearReview("saved")
                 notice = copy.saved
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
                 active.finish(false, null)
-                if (deadlinePassed) clearReview() else uncertain = true
+                if (deadlinePassed) clearReview("expired") else uncertain = true
                 notice = copy.uncertain
             } finally {
                 pending = false
@@ -138,7 +183,7 @@ fun AnswerReviewPanel(modifier: Modifier, copy: ReviewLanguage) {
         delay(120_000)
         if (review === open && pending) deadlinePassed = true
         if (review === open && !pending) {
-            clearReview()
+            clearReview("expired")
             notice = copy.expired
         }
     }
@@ -147,12 +192,17 @@ fun AnswerReviewPanel(modifier: Modifier, copy: ReviewLanguage) {
     CompositionLocalProvider(LocalLayoutDirection provides direction, LocalContentColor provides JMPalette.White) {
         Column(modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(JMSpace.x3)) {
-            Text(copy.title, fontFamily = JMFontFamily.Sans, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(if (voiceMode) copy.talk else copy.title, fontFamily = JMFontFamily.Sans, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             if (notice.isNotEmpty()) Text(notice, modifier = Modifier.fillMaxWidth())
             val active = review
+            if (voice != null) {
+                Text(if (listening) copy.micOn else copy.voiceConnecting)
+                TextButton(onClick = ::endVoice) { Text(copy.endVoice, color = JMPalette.White) }
+            }
             when {
+                voiceMode && !InterviewTicket.configured(host) -> Text(copy.voiceUnavailable)
                 !client.configured -> Text(copy.unavailable)
-                token.isEmpty() -> {
+                account == null -> {
                     TextField(email, { email = it }, label = { Text(copy.email) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         enabled = !pending, modifier = Modifier.fillMaxWidth())
@@ -162,6 +212,17 @@ fun AnswerReviewPanel(modifier: Modifier, copy: ReviewLanguage) {
                         modifier = Modifier.fillMaxWidth())
                     JMButton(copy.signIn, ::load, fullWidth = true,
                         enabled = !pending && email.isNotBlank() && password.isNotEmpty())
+                }
+                active == null && voiceMode -> {
+                    if (voice == null) {
+                        Text(copy.voiceNotice)
+                        JMButton(copy.startVoice, {
+                            notice = ""
+                            requesting = true
+                            permission.launch(Manifest.permission.RECORD_AUDIO)
+                        }, enabled = !pending && !requesting, fullWidth = true)
+                    }
+                    TextButton(onClick = ::close) { Text(copy.signOut, color = JMPalette.White) }
                 }
                 active == null -> {
                     if (rows.isEmpty() && !pending) Text(copy.empty)
@@ -185,7 +246,7 @@ fun AnswerReviewPanel(modifier: Modifier, copy: ReviewLanguage) {
                     if (uncertain) TextButton(onClick = ::load, enabled = !pending) {
                         Text(copy.reload, color = JMPalette.White)
                     }
-                    TextButton(onClick = ::clearReview, enabled = !pending) { Text(copy.discard, color = JMPalette.White) }
+                    TextButton(onClick = { clearReview() }, enabled = !pending) { Text(copy.discard, color = JMPalette.White) }
                 }
             }
         }

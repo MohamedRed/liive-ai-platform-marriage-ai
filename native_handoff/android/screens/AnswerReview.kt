@@ -2,7 +2,7 @@ package com.justmarriage.app
 
 import java.util.UUID
 
-data class InterviewAnswer(val questionId: String, val question: String, val answer: String, val revision: String)
+data class InterviewAnswer(val questionId: String, val question: String, val answer: String, val revision: String, val section: String? = null)
 data class VoiceProposal(val sessionId: String, val requestId: String, val section: String)
 data class Confirmation(val requestId: String, val fields: Map<String, Any?>)
 

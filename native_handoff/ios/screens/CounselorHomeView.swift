@@ -35,12 +35,7 @@ struct CounselorHomeView: View {
                         ForEach(ReviewLanguage.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                     .tint(JMColor.white)
-                    if mode == .voice {
-                        Text(language.voiceUnavailable).foregroundColor(JMColor.white)
-                        Spacer()
-                    } else {
-                        AnswerReviewPanel(copy: language)
-                    }
+                    AnswerReviewPanel(copy: language, voiceMode: mode == .voice)
                 }
             }
             .padding(JMSpace.x5)

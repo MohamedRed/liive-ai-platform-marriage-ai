@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>JMVoiceSandboxHost</key>
+    <string>$(JM_VOICE_SANDBOX_HOST)</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Use your microphone for the voice interview you start.</string>
     <key>JMSandboxProject</key>
     <string>$(JM_SANDBOX_PROJECT)</string>
     <key>JMSandboxWebKey</key>

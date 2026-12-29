@@ -1,6 +1,6 @@
 # Native answer review
 
-The Android and iOS counselor screens open Review for normal launches. The app offers English, Swedish, French and Arabic with right-to-left layout. The visual preview route can still show the voice design. A normal launch does not claim that the microphone or counselor is connected.
+The Android and iOS counselor screens open Review for normal launches. The app offers English, Swedish, French and Arabic with right-to-left layout. The Talk tab offers a separate voice interview on configured builds. The visual preview route has no voice transport.
 
 ## Sandbox configuration
 
@@ -14,4 +14,12 @@ The server checks verified email, an active adult identity and the owner of the 
 
 Choosing a question opens a two-minute editable draft. Only **Confirm and save** prepares a call to `marriageFunctions-updateUserAnswers` with the source, expected revision, question ID, new text, request ID and explicit confirmation. The app requires a successful receipt with the same request ID. After an uncertain response it can repeat only the same submission or reload from the server. An intervening edit requires fresh review. Dismissing an unsent draft never writes. An already submitted call may complete even if the client disconnects.
 
-Both state machines also encode a voice confirmation with a session ID, original question, section and proposal request ID. LiveKit agent authentication, incoming draft routing, room lifecycle and microphone access remain unwired on native. The state tests cover the payload, discard, expiry, duplicate taps, retries and late receipts. The local emulator exercises the actual server handlers. Neither test exercises a physical device or a live provider.
+## Voice sessions
+
+Configure the additional public build setting `JM_VOICE_SANDBOX_HOST` with the exact lowercase sandbox LiveKit DNS name, without a scheme, port or path. An empty or invalid setting disables Talk. The apps pin the Swift and Android LiveKit SDK releases in their build definitions. Only the Android AudioSwitch dependency is resolved from JitPack.
+
+The participant chooses a language and presses **Start voice interview** to request microphone permission. The client calls `marriageFunctions-startVoiceInterview` and accepts only a secure WebSocket URL on the configured host. Before publishing audio it checks the assigned room, the signed-in local identity and exactly one remote participant with LiveKit’s agent kind. It binds that agent’s identity and connection ID for the interview. Ending the call, leaving Talk, changing languages, backgrounding the app, losing the agent or reconnecting ends the session and clears unsubmitted text. The microphone stays on during review until the interview ends.
+
+The two supported agent calls are `interview_profile` and `review_interview_answer`. Both read the current owner’s answers with the private session ID. The server verifies the identity proof, interview and expiry, and supplies a separate confirmed profile capped at 14,000 UTF-8 bytes. Only this profile string is returned for history requests. Each new proposal has a unique request ID and must agree with existing wording and section. One editable draft can be open at a time. An authenticated server receipt is required before the client tells the agent an answer was saved.
+
+The Kotlin and Swift suites cover room and caller checks, malformed drafts, replay, discard, expiry, duplicate taps, retries and late receipts. The Firebase emulator exercises the actual server handlers. Device permissions, audio routing, provider behavior and interruption timing still require a separately approved staging run.

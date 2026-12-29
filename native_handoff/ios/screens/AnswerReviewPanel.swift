@@ -1,10 +1,14 @@
 import SwiftUI
 
+@MainActor
 struct AnswerReviewPanel: View {
     let copy: ReviewLanguage
+    let voiceMode: Bool
     private let client = InterviewClient()
     @Environment(\.scenePhase) private var phase
-    @State private var token = ""
+    @State private var account: InterviewAccount?
+    @State private var voice: VoiceRoom?
+    @State private var listening = false
     @State private var email = ""
     @State private var password = ""
     @State private var rows: [InterviewAnswer] = []
@@ -21,14 +25,26 @@ struct AnswerReviewPanel: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: JMSpace.x4) {
-                Text(copy.title).font(JMFont.sans(22, .bold))
+                Text(voiceMode ? copy.talk : copy.title).font(JMFont.sans(22, .bold))
                 if !notice.isEmpty { Text(notice) }
-                if !client.configured {
+                if voice != nil {
+                    Text(listening ? copy.micOn : copy.voiceConnecting)
+                    Button(copy.endVoice, action: endVoice)
+                }
+                if voiceMode && !InterviewTicket.configured(client.voiceHost) {
+                    Text(copy.voiceUnavailable)
+                } else if !client.configured {
                     Text(copy.unavailable)
-                } else if token.isEmpty {
+                } else if account == nil {
                     login
                 } else if let active = review {
                     editor(active)
+                } else if voiceMode {
+                    if voice == nil {
+                        Text(copy.voiceNotice)
+                        JMButton(copy.startVoice, fullWidth: true, action: startVoice).disabled(pending)
+                    }
+                    Button(copy.signOut, action: close)
                 } else {
                     answers
                 }
@@ -40,6 +56,8 @@ struct AnswerReviewPanel: View {
         .environment(\.colorScheme, .light)
         .environment(\.layoutDirection, copy == .arabic ? .rightToLeft : .leftToRight)
         .onDisappear(perform: close)
+        .onChange(of: voiceMode) { _ in endVoice() }
+        .onChange(of: copy) { _ in endVoice() }
         .onChange(of: phase) { value in
             if value == .background { close() }
         }
@@ -90,15 +108,28 @@ struct AnswerReviewPanel: View {
             JMButton(copy.confirm, fullWidth: true, action: save)
                 .disabled(!(1...2000).contains(draft.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count))
             if uncertain { Button(copy.reload, action: load) }
-            Button(copy.discard, action: clearReview)
+            Button(copy.discard) { clearReview() }
         }
         .disabled(pending)
     }
 
     private func edit(_ row: InterviewAnswer) {
+        begin(AnswerReview(edit: row, now: now), row.answer)
+    }
+
+    private func startVoice() {
+        guard let account, voice == nil, voiceMode, !pending, phase == .active else { return }
         notice = ""
-        draft = row.answer
-        review = AnswerReview(edit: row, now: now)
+        let channel = VoiceRoom(client: client, account: account, onListening: { listening = true },
+                                onReview: begin, onEnded: { endVoice(); notice = copy.voiceEnded })
+        voice = channel
+        channel.start(copy.languageCode)
+    }
+
+    private func begin(_ active: AnswerReview, _ text: String) {
+        notice = ""
+        draft = text
+        review = active
         deadline = Task { @MainActor in
             do { try await Task.sleep(nanoseconds: 120_000_000_000) } catch { return }
             guard !Task.isCancelled else { return }
@@ -106,26 +137,27 @@ struct AnswerReviewPanel: View {
                 deadlinePassed = true
                 return
             }
-            clearReview()
+            clearReview("expired")
             notice = copy.expired
         }
     }
 
     private func load() {
         guard !pending else { return }
-        clearReview()
+        endVoice()
         let secret = password
         password = ""
         work = Task { @MainActor in
             do {
-                var auth = token
-                if auth.isEmpty { auth = try await client.signIn(email: email, password: secret) }
+                let auth: InterviewAccount
+                if let account { auth = account }
+                else { auth = try await client.signIn(email: email, password: secret) }
                 try Task.checkCancellation()
-                let answers = try await client.answers(token: auth)
+                let answers = try await client.answers(token: auth.idToken)
                 guard !Task.isCancelled else { return }
                 email = ""
                 rows = answers
-                token = auth
+                account = auth
                 work = nil
             } catch {
                 guard !Task.isCancelled else { return }
@@ -136,32 +168,40 @@ struct AnswerReviewPanel: View {
     }
 
     private func save() {
-        guard !pending, let payload = review?.confirm(draft, now: now) else { return }
+        if voiceMode && voice?.canSubmit != true {
+            endVoice()
+            notice = copy.voiceEnded
+            return
+        }
+        guard let account, !pending, let payload = review?.confirm(draft, now: now) else { return }
         work = Task { @MainActor in
             do {
-                let receipt = try await client.save(token: token, confirmation: payload)
+                let receipt = try await client.save(token: account.idToken, confirmation: payload)
                 guard !Task.isCancelled else { return }
                 guard review?.finish(success: true, receipt: receipt) == true else {
                     throw URLError(.badServerResponse)
                 }
-                rows = rows.map { row in
-                    guard row.questionId == payload.questionId else { return row }
-                    return InterviewAnswer(questionId: row.questionId, question: row.question,
-                                           answer: payload.answer, revision: receipt)
+                if let question = review?.question {
+                    let updated = InterviewAnswer(questionId: payload.questionId, question: question,
+                                                 answer: payload.answer, revision: receipt)
+                    if let index = rows.firstIndex(where: { $0.questionId == payload.questionId }) {
+                        rows[index] = updated
+                    } else { rows.append(updated) }
                 }
-                clearReview()
+                clearReview("saved")
                 notice = copy.saved
             } catch {
                 guard !Task.isCancelled else { return }
                 _ = review?.finish(success: false, receipt: nil)
-                if deadlinePassed { clearReview() } else { uncertain = true }
+                if deadlinePassed { clearReview("expired") } else { uncertain = true }
                 notice = copy.uncertain
             }
             work = nil
         }
     }
 
-    private func clearReview() {
+    private func clearReview(_ result: String = "discarded") {
+        voice?.finish(result)
         deadline?.cancel()
         deadline = nil
         review?.discard()
@@ -172,13 +212,20 @@ struct AnswerReviewPanel: View {
         notice = ""
     }
 
-    private func close() {
+    private func endVoice() {
+        voice?.close()
+        voice = nil
+        listening = false
         work?.cancel()
         work = nil
-        token = ""
+        clearReview()
+    }
+
+    private func close() {
+        endVoice()
+        account = nil
         email = ""
         password = ""
         rows = []
-        clearReview()
     }
 }

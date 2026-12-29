@@ -6,16 +6,24 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
+packages:
+  LiveKit:
+    url: https://github.com/livekit/client-sdk-swift.git
+    exactVersion: 2.21.0
 targets:
   JustMarriage:
     type: application
     platform: iOS
+    dependencies:
+      - package: LiveKit
     sources:
       - JustMarriage
     info:
       path: JustMarriage/Info.plist
       properties:
         CFBundleDisplayName: Just Marriage
+        JMVoiceSandboxHost: "$(JM_VOICE_SANDBOX_HOST)"
+        NSMicrophoneUsageDescription: "Use your microphone for the voice interview you start."
         JMSandboxProject: "$(JM_SANDBOX_PROJECT)"
         JMSandboxWebKey: "$(JM_SANDBOX_WEB_KEY)"
         UIAppFonts:

@@ -56,6 +56,48 @@ enum ReviewLanguage: Int, CaseIterable {
     var unavailable: String {
         ["Answer review is unavailable in this build.", "Granskning är inte tillgänglig i den här versionen.", "La relecture est indisponible dans cette version.", "مراجعة الإجابات غير متاحة في هذا الإصدار."][rawValue]
     }
+    var languageCode: String {
+        ["en",
+         "sv",
+         "fr",
+         "ar"][rawValue]
+    }
+    var startVoice: String {
+        ["Start voice interview",
+         "Starta röstintervju",
+         "Commencer l’entretien vocal",
+         "ابدأ المقابلة الصوتية"][rawValue]
+    }
+    var endVoice: String {
+        ["End interview",
+         "Avsluta intervjun",
+         "Terminer l’entretien",
+         "إنهاء المقابلة"][rawValue]
+    }
+    var voiceNotice: String {
+        ["The AI interviewer can hear you and read your confirmed answers. End the interview to turn off the microphone.",
+         "AI-intervjuaren kan höra dig och läsa dina bekräftade svar. Avsluta intervjun för att stänga av mikrofonen.",
+         "L’IA peut vous entendre et lire vos réponses confirmées. Terminez l’entretien pour couper le micro.",
+         "يمكن لمحاور الذكاء الاصطناعي سماعك وقراءة إجاباتك المؤكدة. أنهِ المقابلة لإيقاف الميكروفون."][rawValue]
+    }
+    var voiceConnecting: String {
+        ["Connecting to the interviewer…",
+         "Ansluter till intervjuaren…",
+         "Connexion en cours…",
+         "جارٍ الاتصال بالمحاور…"][rawValue]
+    }
+    var micOn: String {
+        ["Microphone on",
+         "Mikrofonen är på",
+         "Micro activé",
+         "الميكروفون مُشغّل"][rawValue]
+    }
+    var voiceEnded: String {
+        ["Interview stopped. Check your microphone permission and connection.",
+         "Intervjun avbröts. Kontrollera mikrofonbehörigheten och anslutningen.",
+         "Entretien interrompu. Vérifiez l’accès au micro et votre connexion.",
+         "توقفت المقابلة. تحقق من إذن الميكروفون والاتصال."][rawValue]
+    }
     var voiceUnavailable: String {
         ["Voice interviews are unavailable in this build.", "Röstintervjuer är inte tillgängliga i den här versionen.", "L’entretien vocal est indisponible dans cette version.", "المقابلة الصوتية غير متاحة في هذا الإصدار."][rawValue]
     }

@@ -5,6 +5,7 @@ struct InterviewAnswer: Decodable, Identifiable {
     let question: String
     let answer: String
     let revision: String
+    var section: String? = nil
     var id: String { questionId }
 }
 
