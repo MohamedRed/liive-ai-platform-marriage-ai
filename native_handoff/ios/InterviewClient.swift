@@ -65,6 +65,19 @@ struct InterviewClient {
         return response.result
     }
 
+    private struct AlertReceipt: Decodable { let enabled: Bool }
+
+    func reviewAlerts(token: String, disable: ReviewAlerts? = nil) async throws -> ReviewAlerts {
+        if let disable {
+            guard let request = disable.optOut else { throw URLError(.badServerResponse) }
+            let receipt: AlertReceipt = try await call("setReviewAlerts", request, token: token)
+            guard !receipt.enabled else { throw URLError(.badServerResponse) }
+        }
+        let state: ReviewAlerts = try await call("getReviewAlerts", [String: String](), token: token)
+        guard state.valid else { throw URLError(.badServerResponse) }
+        return state
+    }
+
     func video(token: String, revision: String) async throws -> VideoAdmission {
         let url = "https://us-central1-\(project).cloudfunctions.net/livekitToken"
         let response: Response<VideoAdmission> = try await post(url, Input(data: ["revision": revision]), token: token)

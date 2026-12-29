@@ -23,3 +23,16 @@ struct Participation: Decodable {
         }
     }
 }
+
+struct ReviewAlerts: Decodable {
+    let enabled: Bool
+    let revision: String
+
+    struct Disable: Encodable {
+        let enabled = false
+        let revision: String
+    }
+
+    var valid: Bool { revision.wholeMatch(of: #/[a-f0-9]{64}/#) != nil }
+    var optOut: Disable? { enabled && valid ? Disable(revision: revision) : nil }
+}

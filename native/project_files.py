@@ -6,13 +6,13 @@ WORKSPACE_ROOT = ROOT.parent
 HANDOFF_ROOT = WORKSPACE_ROOT / "native_handoff"
 ANDROID_DESIGN_FILES = ["Color.kt", "Components.kt", "Dimens.kt", "Shape.kt", "Theme.kt", "Type.kt"]
 SHARED_MODULES = [
-    "AccountCopy", "AccountRemoval", "AccountSetup", "Conversation", "ConversationCopy",
+    "AlertCopy", "AccountCopy", "AccountRemoval", "AccountSetup", "Conversation", "ConversationCopy",
     "Introduction", "IntroductionCopy", "Participation", "ParticipationCopy", "PartnerPreferences",
     "PhoneAuth", "PhoneCopy", "PhonePolicy",
     "PreferenceCopy", "RemovalCopy", "SignupReferral", "VideoAccess", "VideoCopy", "SupervisedRoom",
     "VoiceAccess", "VoiceRoom", "WaliCopy", "WaliExchange",
 ]
-SHARED_PANELS = ["PhonePanel", "VideoPanel", "ConversationPanel", "IntroductionPanel", "PreferencePanel", "RemovalPanel", "WaliExchangePanel"]
+SHARED_PANELS = ["AlertPanel", "PhonePanel", "VideoPanel", "ConversationPanel", "IntroductionPanel", "PreferencePanel", "RemovalPanel", "WaliExchangePanel"]
 ANDROID_SCREEN_FILES = [
     *[name + ".kt" for name in SHARED_MODULES + SHARED_PANELS],
     "AccountScreen.kt",

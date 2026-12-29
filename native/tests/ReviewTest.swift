@@ -2,6 +2,12 @@ import Foundation
 
 @main struct ReviewTest {
     static func main() throws {
+        let alertRevision = String(repeating: "a", count: 64)
+        let alerts = ReviewAlerts(enabled: true, revision: alertRevision)
+        let alertBody = try JSONSerialization.jsonObject(with: JSONEncoder().encode(alerts.optOut)) as! NSDictionary
+        precondition(alertBody == ["enabled": false, "revision": alertRevision] as NSDictionary)
+        precondition(ReviewAlerts(enabled: false, revision: alertRevision).optOut == nil)
+        precondition(ReviewAlerts(enabled: true, revision: "bad").optOut == nil)
         checkPhone()
         checkVideo()
         try checkSignupReferral()

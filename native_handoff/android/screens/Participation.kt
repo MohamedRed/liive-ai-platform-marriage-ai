@@ -13,3 +13,12 @@ class Participation(val enabled: Boolean, val revision: String?) {
     fun accepts(receipt: Participation): Boolean =
         receipt.enabled != enabled && receipt.revision != null && receipt.revision != revision
 }
+
+class ReviewAlerts(val enabled: Boolean, private val revision: String) {
+    init { require(revision.matches(Regex("[a-f0-9]{64}"))) }
+
+    fun optOut(): Map<String, Any> {
+        require(enabled)
+        return mapOf("revision" to revision, "enabled" to false)
+    }
+}

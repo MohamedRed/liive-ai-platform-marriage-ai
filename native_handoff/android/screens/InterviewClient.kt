@@ -40,6 +40,15 @@ class InterviewClient(private val project: String, private val webKey: String) {
     private suspend fun call(token: String, method: String, data: JSONObject, group: String = "marriageFunctions") =
         invoke(token, method, data, group).getJSONObject("result")
 
+    suspend fun reviewAlerts(token: String, disable: ReviewAlerts? = null): ReviewAlerts {
+        if (disable != null) {
+            val result = call(token, "setReviewAlerts", JSONObject(disable.optOut()))
+            require(result.get("enabled") == false)
+        }
+        val current = call(token, "getReviewAlerts", JSONObject())
+        return ReviewAlerts(current.get("enabled") as Boolean, current.get("revision") as String)
+    }
+
     suspend fun video(token: String, revision: String): VideoAdmission {
         val payload = JSONObject().put("data", JSONObject().put("revision", revision))
         val data = post("https://us-central1-$project.cloudfunctions.net/livekitToken", payload, token)

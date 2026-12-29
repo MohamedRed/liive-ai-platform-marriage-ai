@@ -1,6 +1,10 @@
 package com.justmarriage.app
 
 fun main() {
+    val alertRevision = "a".repeat(64)
+    check(ReviewAlerts(true, alertRevision).optOut() == mapOf("enabled" to false, "revision" to alertRevision))
+    check(runCatching { ReviewAlerts(false, alertRevision).optOut() }.isFailure)
+    check(runCatching { ReviewAlerts(true, "stale") }.isFailure)
     checkPhone()
     checkVideo()
     checkSignupReferral()

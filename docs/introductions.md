@@ -45,6 +45,8 @@ The web Settings dialog and the verified wali onboarding page expose review aler
 
 The owner reads status through `marriageFunctions-getReviewAlerts` and changes it through `marriageFunctions-setReviewAlerts`. Each change checks the current settings revision. The server keeps one delivery device per account, rejects tokens already associated with another owner, and removes the token and schedule on opt-out. The returned projection omits the token. A notification already handed to the provider cannot be recalled. Browser permission is separate and may remain granted after opt-out.
 
+Android and iOS Settings can read review alert status and disable alerts for the whole account. The action checks the revision and rereads the setting after the server acknowledges it. No device identifier or token is returned. Native push enrollment and delivery still need platform configuration and separate device verification.
+
 Delivery windows use Stockholm time, including daylight saving transitions. The start hour is inclusive and the end hour exclusive. A window spanning midnight belongs to the weekday it starts on. With no windows selected, all times are allowed. A delivery attempt outside the selected hours is skipped. This setting does not affect in-app review.
 
 The signed-in owner can change `notification.preferences.enabled` and `notification.preferences.matchAccepted` through `userFunctions-updateUserSettings`. The endpoint accepts only notification preferences. Device registration requires a verified sign-in method and matching account and settings ownership. Registering a device preserves an existing opt-out. Binding a device token to its actual installation still requires provider evidence in staging.

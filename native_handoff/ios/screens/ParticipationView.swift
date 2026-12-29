@@ -64,6 +64,8 @@ struct ParticipationView: View {
                     if settings {
                         PreferencePanel(copy: copy, client: client, account: account)
                             .id(account.localId)
+                        AlertPanel(copy: copy, client: client, account: account)
+                            .id(account.localId)
                     }
                 }
                 if work != nil { ProgressView() }
