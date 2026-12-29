@@ -124,16 +124,12 @@ def profile_country(profile: Mapping[str, Any] | None) -> str | None:
 def is_profile_active(profile: Mapping[str, Any] | None) -> bool:
     if not isinstance(profile, Mapping):
         return False
-    metadata_raw = profile.get("userMetadata")
-    metadata: Mapping[str, Any] = metadata_raw if isinstance(metadata_raw, Mapping) else {}
-    for flag in ("isDeleted", "isHidden", "isArchived", "deleted", "hidden", "archived"):
-        value = profile.get(flag, metadata.get(flag))
-        if _normalize_bool(value, default=False):
-            return False
-    status = _normalize_string(_first_value(profile, ("status", "accountStatus", "profileStatus")))
-    if status in {"deleted", "hidden", "archived", "suspended", "banned", "disabled"}:
+    flags = ("isDeleted", "isHidden", "isArchived", "deleted", "hidden", "archived")
+    if _any_explicit_true(profile, (prefix + flag for prefix in ("", "userMetadata.") for flag in flags)):
         return False
-    return True
+    denied = {"deleted", "hidden", "archived", "suspended", "banned", "disabled"}
+    statuses = ("status", "accountStatus", "profileStatus", "safety.moderationStatus")
+    return not any(_normalize_string(_get_path(profile, key)) in denied for key in statuses)
 
 
 def _any_explicit_false(profile: Mapping[str, Any] | None, paths: Iterable[str]) -> bool:
@@ -175,18 +171,10 @@ def is_profile_matchable(profile: Mapping[str, Any] | None) -> bool:
     )):
         return False
 
-    visibility = _normalize_string(_first_value(profile, (
-        "profileVisibility",
-        "visibility",
-        "privacy.profileVisibility",
-        "privacy.visibility",
-        "disclosure.profileVisibility",
-        "marriageProfile.visibility",
-    )))
-    if visibility in {"private", "hidden", "paused", "disabled", "unlisted", "invite_only", "wali_only"}:
-        return False
-
-    return True
+    visibility = ("profileVisibility", "visibility", "privacy.profileVisibility", "privacy.visibility",
+                  "disclosure.profileVisibility", "marriageProfile.visibility")
+    denied = {"private", "hidden", "paused", "disabled", "unlisted", "invite_only", "wali_only"}
+    return not any(_normalize_string(_get_path(profile, key)) in denied for key in visibility)
 
 
 def verification_is_verified(document_data: Mapping[str, Any] | None) -> bool:
@@ -196,16 +184,23 @@ def verification_is_verified(document_data: Mapping[str, Any] | None) -> bool:
     return status == "verified"
 
 
-def _blocked_ids(profile: Mapping[str, Any] | None) -> set[str]:
+def _blocked_ids(profile: Mapping[str, Any]) -> set[str] | None:
     # Firebase UIDs are case sensitive. Check all historical block locations.
     blocked = set()
     for path in ("pairExclusions", "blockedUserIds", "blocked_user_ids", "blockedUsers",
                  "privacy.blockedUserIds", "safety.blockedUserIds"):
-        values = _get_path(profile, path)
+        parent, _, field = path.rpartition(".")
+        container = _get_path(profile, parent) if parent else profile
+        if not isinstance(container, Mapping) or field not in container:
+            continue
+        values = container[field]
         if isinstance(values, str):
-            values = values.replace(";", ",").split(",")
-        if isinstance(values, list):
-            blocked.update(uid.strip() for uid in values if isinstance(uid, str))
+            values = [uid.strip() for uid in values.replace(";", ",").split(",") if uid.strip()]
+        if not isinstance(values, list) or any(not isinstance(uid, str) or not 0 < len(uid) <= 128
+                                               or uid.strip() != uid or "/" in uid or uid in (".", "..")
+                                               for uid in values):
+            return None
+        blocked.update(values)
     return blocked
 
 
@@ -241,7 +236,8 @@ def is_candidate_hard_eligible(
     candidate_id = profile_id(candidate_profile)
     if not triggering_id or not candidate_id or triggering_id == candidate_id:
         return False
-    if candidate_id in _blocked_ids(triggering_profile) or triggering_id in _blocked_ids(candidate_profile):
+    own, other = _blocked_ids(triggering_profile), _blocked_ids(candidate_profile)
+    if own is None or other is None or candidate_id in own or triggering_id in other:
         return False
     return (_gender_allowed(triggering_profile, candidate_profile)
             and mutual_preferences(triggering_profile, candidate_profile))

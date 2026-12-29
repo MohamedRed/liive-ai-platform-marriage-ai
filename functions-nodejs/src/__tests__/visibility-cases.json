@@ -1,0 +1,18 @@
+[
+  [{}, true],
+  [{"status":"active","profileStatus":"suspended"}, false],
+  [{"status":"active","accountStatus":"disabled"}, false],
+  [{"status":"active","safety":{"moderationStatus":" BANNED "}}, false],
+  [{"isDeleted":false,"userMetadata":{"isDeleted":true}}, false],
+  [{"userMetadata":{"hidden":"yes"}}, false],
+  [{"matching":{"enabled":true,"paused":true}}, false],
+  [{"matching":{"enabled":true,"isEnabled":false}}, false],
+  [{"matching":{"paused":false},"matchPaused":"1"}, false],
+  [{"matching":{"paused":false},"privacy":{"discoveryPaused":true}}, false],
+  [{"profileVisibility":"public","privacy":{"visibility":"private"}}, false],
+  [{"visibility":"visible","marriageProfile":{"visibility":"wali_only"}}, false],
+  [{"visibility":"public","disclosure":{"profileVisibility":"unlisted"}}, false],
+  [{"showInMatches":true,"privacy":{"showInMatches":false}}, false],
+  [{"isDiscoverable":true,"marriageProfile":{"discoverable":false}}, false],
+  [{"matching":{"enabled":true,"paused":false},"userMetadata":{"archived":false}}, true]
+]

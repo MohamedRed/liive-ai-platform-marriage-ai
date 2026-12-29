@@ -1,3 +1,4 @@
+import { inactive, unavailableForMatching } from "./profile-visibility";
 import { createHash } from "node:crypto";
 import { DocumentSnapshot, Firestore, Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
@@ -31,14 +32,6 @@ function version(doc: DocumentSnapshot) {
 
 export type Member = { uid: string; wali: string; stamp: string; excluded: string[] };
 
-function inactive(doc: DocumentSnapshot) {
-  const statuses = ["status", "accountStatus", "profileStatus", "safety.moderationStatus"];
-  const denied = ["deleted", "hidden", "archived", "suspended", "banned", "disabled"];
-  return statuses.some(key => denied.includes(String(doc.get(key)).trim().toLowerCase())) ||
-    ["isDeleted", "isHidden", "isArchived", "deleted", "hidden", "archived"].some(key =>
-      doc.get(key) === true || doc.get("userMetadata." + key) === true);
-}
-
 function exclusionsFor(profile: DocumentSnapshot, exclusions: DocumentSnapshot) {
   const stored = exclusions.exists ? exclusions.get("excluded") : [];
   if (!Array.isArray(stored) || !stored.every(validId)) return null;
@@ -64,7 +57,7 @@ export async function member(db: Firestore, tx: Transaction, uid: string): Promi
   if (conflictingRole.exists || !excluded || qa.get("userId") !== uid ||
       profile.get("userId") !== uid || profile.get("matching.enabled") !== true ||
       profile.get("matching.consentVersion") !== "unified-network-v1" ||
-      profile.get("matching.paused") === true || inactive(profile)) return null;
+      unavailableForMatching(profile)) return null;
   const relations = await tx.get(db.collection(collections.USER_WALI_RELATION_VERIFICATIONS)
     .where("userId", "==", uid).where("status", "==", "verified").limit(2));
   if (relations.size !== 1) return null;
