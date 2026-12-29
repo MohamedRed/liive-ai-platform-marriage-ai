@@ -228,7 +228,6 @@ export interface QuestionsAnswers {
             section?: string;
             createdAt: FirestoreTimestamp;
             updatedAt?: FirestoreTimestamp;
-            aiLyingScore?: number;
         };
     };
 }

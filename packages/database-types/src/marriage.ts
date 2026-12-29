@@ -42,7 +42,6 @@ export interface QuestionsAnswers {
       section?: string;       // Inherited from template or assigned for generated
       createdAt: FirestoreTimestamp;
       updatedAt?: FirestoreTimestamp;
-      aiLyingScore?: number;
       // Optional: Store if the question was generated dynamically
       isGenerated?: boolean;
     }

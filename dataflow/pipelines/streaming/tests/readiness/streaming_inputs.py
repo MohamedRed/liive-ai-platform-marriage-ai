@@ -1,12 +1,27 @@
 from __future__ import annotations
 
 import ast
+import re
 
 from .support import REPO_ROOT, read, read_graph
 
 
 class StreamingInputsChecks:
-    def test_streaming_uses_ptransform_wrappers_and_no_deception_penalties(self):
+    def test_no_deception_scores_in_matching_or_shared_answer_types(self):
+        prohibited = re.compile(r"(?:lying|truthfulness|deception)[_ ]?score", re.I)
+        for directory, pattern in (
+            ("dataflow/pipelines/streaming", "*.py"),
+            ("packages/database-types/src", "*.ts"),
+            ("functions-nodejs/src/domains/marriage", "*.ts"),
+        ):
+            root = REPO_ROOT / directory
+            for path in root.rglob(pattern):
+                if "tests" in path.parts or path.name.endswith(".test.ts"):
+                    continue
+                with self.subTest(source=path.relative_to(REPO_ROOT)):
+                    self.assertIsNone(prohibited.search(path.read_text()))
+
+    def test_streaming_uses_ptransform_wrappers(self):
         source = read_graph()
         tree = ast.parse(source)
         imported_names = {
@@ -16,12 +31,6 @@ class StreamingInputsChecks:
             for alias in node.names
         }
 
-        self.assertNotIn("UpdateLyingScoreDoFn", imported_names)
-        self.assertNotIn("LyingScore", source)
-        for file in ("reranking", "compatibility_request", "cross_encoding"):
-            text = read(f"dataflow/pipelines/streaming/transforms/{file}.py")
-            self.assertNotIn("LyingScore", text)
-            self.assertNotIn("Truthfulness Score", text)
         self.assertIn("ParseAnswerIntoStatements", imported_names)
         self.assertIn(">> ParseAnswerIntoStatements(", source)
         self.assertNotIn(">> ParseAnswerStatementsDoFn(", source)
