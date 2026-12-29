@@ -32,6 +32,8 @@ class Bridge:
         self.tasks = set()
         self.started = set()
         self.audio = set()
+        self.delivered = set()
+        self.required = {(slot, kind) for slot in range(4) for kind in (CAMERA, MIC)}
 
     def stop(self, *_):
         self.gate.stop()
@@ -47,7 +49,13 @@ class Bridge:
                 if participant.identity != f"seat-{slot}":
                     self.stop()
                     return False
-                if participant.state == ACTIVE:
+                publications = list(participant.track_publications.values())
+                sources = {pub.source for pub in publications}
+                if len(publications) != len(sources) or not sources <= {CAMERA, MIC}:
+                    self.stop()
+                    return False
+                if (participant.state == ACTIVE and sources == {CAMERA, MIC}
+                        and all(pub.track is not None and not pub.muted for pub in publications)):
                     active.append(slot)
         return self.gate.allow(active)
 
@@ -70,6 +78,9 @@ class Bridge:
         room.on("reconnecting", self.stop)
         room.on("participant_disconnected", self.stop)
         room.on("track_subscription_failed", self.stop)
+        room.on("track_muted", self.stop)
+        room.on("track_unpublished", self.stop)
+        room.on("track_unsubscribed", self.stop)
         room.on("track_subscribed", subscribed)
         for peer in room.remote_participants.values():
             for publication in peer.track_publications.values():
@@ -78,20 +89,26 @@ class Bridge:
 
     def completed(self, task):
         self.tasks.discard(task)
-        if not task.cancelled() and task.exception() is not None:
-            self.stop()
+        if not task.cancelled():
+            task.exception()
+        self.stop()
 
     async def publish(self, slot, kind, source):
         factory = (rtc.LocalAudioTrack.create_audio_track if kind == MIC
                    else rtc.LocalVideoTrack.create_video_track)
         options = rtc.TrackPublishOptions(source=kind, simulcast=False)
         outputs = []
+        publications = []
         for target, room in enumerate(self.rooms):
             if slot == target:
                 continue
             track = factory(f"seat-{slot}-{'mic' if kind == MIC else 'camera'}", source)
             publication = await room.local_participant.publish_track(track, options)
             outputs.append((room.local_participant, publication.sid, track))
+            publications.append(publication)
+        # Each isolated destination has one subscriber. Publish concurrently
+        # across sources, then wait for listeners before sending any frames.
+        await asyncio.gather(*(item.wait_for_subscription() for item in publications))
         return outputs
 
     async def forward(self, slot, track, publication):
@@ -113,15 +130,17 @@ class Bridge:
                     else:
                         source = rtc.VideoSource(frame.width, frame.height)
                     outputs = await self.publish(slot, publication.source, source)
+                    self.delivered.add((slot, publication.source))
                     # Drop the frame captured before publication completed.
                     continue
-                if not self.permitted():
+                if self.delivered != self.required or not self.permitted():
                     continue
                 if audio:
                     await source.capture_frame(frame)
                 else:
                     source.capture_frame(frame, rotation=event.rotation)
         finally:
+            self.stop()
             await stream.aclose()
             if source:
                 self.audio.discard(source)

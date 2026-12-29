@@ -40,6 +40,14 @@ class InterviewClient(private val project: String, private val webKey: String) {
     private suspend fun call(token: String, method: String, data: JSONObject, group: String = "marriageFunctions") =
         invoke(token, method, data, group).getJSONObject("result")
 
+    suspend fun video(token: String, revision: String): VideoAdmission {
+        val payload = JSONObject().put("data", JSONObject().put("revision", revision))
+        val data = post("https://us-central1-$project.cloudfunctions.net/livekitToken", payload, token)
+            .getJSONObject("result")
+        return VideoAdmission(data.get("url") as String, data.get("accessToken") as String,
+            data.get("room") as String, data.get("seat") as String, data.get("revision") as String)
+    }
+
     suspend fun relationships(token: String): WaliExchange {
         val reply = call(token, "manageWali", JSONObject().put("action", "list"))
         val rows = reply.getJSONArray("assignments")

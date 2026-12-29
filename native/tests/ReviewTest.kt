@@ -1,6 +1,7 @@
 package com.justmarriage.app
 
 fun main() {
+    checkVideo()
     checkSignupReferral()
     checkWaliExchange()
     check(!AccountRemoval.enabled("", ""))

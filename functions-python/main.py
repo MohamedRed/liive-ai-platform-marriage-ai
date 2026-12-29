@@ -8,7 +8,7 @@ from firebase_functions import https_fn
 from video_authorization import (
     MatchVideoAuthorizationError, authorize_supervised_video_room, parse_supervised_video_request, require,
 )
-from video_token import sign_admission
+from video_token import admission
 
 app = initialize_app()
 
@@ -30,6 +30,6 @@ def livekitToken(req: https_fn.CallableRequest):
         key = os.environ.get("LIVEKIT_API_KEY")
         secret = os.environ.get("LIVEKIT_API_SECRET")
         require(key and secret)
-        return {"accessToken": sign_admission(authorization, key, secret), "url": url, "room": authorization.room}
+        return admission(authorization, key, secret, url)
     except MatchVideoAuthorizationError as exc:
         raise https_fn.HttpsError(code=https_fn.FunctionsErrorCode.FAILED_PRECONDITION, message=str(exc)) from exc

@@ -23,6 +23,7 @@ struct InterviewClient {
     private struct History: Decodable { let profile: String }
     private struct Receipt: Decodable { let success: Bool; let revision: String }
 
+    let videoHost: String
     let voiceHost: String
     private let project: String
     private let webKey: String
@@ -30,6 +31,7 @@ struct InterviewClient {
 
     init(bundle: Bundle = .main) {
         removalProject = bundle.object(forInfoDictionaryKey: "JMDeletionSandboxProject") as? String ?? ""
+        videoHost = bundle.object(forInfoDictionaryKey: "JMVideoSandboxHost") as? String ?? ""
         voiceHost = bundle.object(forInfoDictionaryKey: "JMVoiceSandboxHost") as? String ?? ""
         project = bundle.object(forInfoDictionaryKey: "JMSandboxProject") as? String ?? ""
         webKey = bundle.object(forInfoDictionaryKey: "JMSandboxWebKey") as? String ?? ""
@@ -60,6 +62,12 @@ struct InterviewClient {
                                                   group: String = "marriageFunctions") async throws -> R {
         let url = "https://us-central1-\(project).cloudfunctions.net/\(group)-\(name)"
         let response: Response<R> = try await post(url, Input(data: data), token: token)
+        return response.result
+    }
+
+    func video(token: String, revision: String) async throws -> VideoAdmission {
+        let url = "https://us-central1-\(project).cloudfunctions.net/livekitToken"
+        let response: Response<VideoAdmission> = try await post(url, Input(data: ["revision": revision]), token: token)
         return response.result
     }
 

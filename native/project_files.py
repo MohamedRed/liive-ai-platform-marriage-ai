@@ -8,9 +8,10 @@ ANDROID_DESIGN_FILES = ["Color.kt", "Components.kt", "Dimens.kt", "Shape.kt", "T
 SHARED_MODULES = [
     "AccountCopy", "AccountRemoval", "AccountSetup", "Conversation", "ConversationCopy",
     "Introduction", "IntroductionCopy", "Participation", "ParticipationCopy", "PartnerPreferences",
-    "PreferenceCopy", "RemovalCopy", "SignupReferral", "VoiceAccess", "VoiceRoom", "WaliCopy", "WaliExchange",
+    "PreferenceCopy", "RemovalCopy", "SignupReferral", "VideoAccess", "VideoCopy", "SupervisedRoom",
+    "VoiceAccess", "VoiceRoom", "WaliCopy", "WaliExchange",
 ]
-SHARED_PANELS = ["ConversationPanel", "IntroductionPanel", "PreferencePanel", "RemovalPanel", "WaliExchangePanel"]
+SHARED_PANELS = ["VideoPanel", "ConversationPanel", "IntroductionPanel", "PreferencePanel", "RemovalPanel", "WaliExchangePanel"]
 ANDROID_SCREEN_FILES = [
     *[name + ".kt" for name in SHARED_MODULES + SHARED_PANELS],
     "AccountScreen.kt",
@@ -60,6 +61,8 @@ IOS_REVIEW_FILES = [name + ".swift" for name in SHARED_MODULES] + ["AnswerReview
 REQUIRED = [
     ROOT / "android/app/src/ReferralManifest.xml",
     ROOT / "ios/Referral.entitlements",
+    ROOT / "tests/VideoTest.swift",
+    ROOT / "tests/VideoTest.kt",
     ROOT / "tests/ReferralTest.swift",
     ROOT / "tests/ReferralTest.kt",
     *[ROOT / "ios/JustMarriage" / name for name in IOS_REVIEW_FILES],

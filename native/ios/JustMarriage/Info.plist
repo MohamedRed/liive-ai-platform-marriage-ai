@@ -4,8 +4,12 @@
 <dict>
     <key>JMVoiceSandboxHost</key>
     <string>$(JM_VOICE_SANDBOX_HOST)</string>
+    <key>JMVideoSandboxHost</key>
+    <string>$(JM_VIDEO_SANDBOX_HOST)</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Use your camera when you join a supervised video call.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Use your microphone for the voice interview you start.</string>
+    <string>Use your microphone for a voice interview or supervised call you start.</string>
     <key>JMReferralHost</key>
     <string>$(JM_REFERRAL_HOST)</string>
     <key>JMDeletionSandboxProject</key>

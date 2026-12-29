@@ -9,6 +9,14 @@ from video_authorization import require
 BRIDGE = "jm-supervised-bridge"
 
 
+def admission(authorization, key, secret, url):
+    return {
+        "accessToken": sign_admission(authorization, key, secret),
+        "url": url, "room": authorization.room, "seat": f"seat-{authorization.slot}",
+        "revision": authorization.revision,
+    }
+
+
 def sign_admission(authorization, key, secret):
     slot = authorization.slot
     require(slot in range(4))

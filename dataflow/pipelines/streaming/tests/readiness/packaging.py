@@ -92,7 +92,8 @@ class PackagingChecks:
         self.assertIn("FunctionsErrorCode.UNAUTHENTICATED", source)
         self.assertIn("parse_supervised_video_request(req.data)", source)
         self.assertLess(source.index("authorization = authorize_supervised_video_room"),
-                        source.index("sign_admission(authorization"))
+                        source.index("return admission(authorization"))
+        self.assertIn('"accessToken": sign_admission(authorization', token)
         for term in ("MATCH_DECISIONS", "acceptedBy", "approvedBy", "member_stamp", "MATCH_EXCLUSIONS"):
             self.assertIn(term, guard)
         self.assertNotIn("MATCHES", guard + source)

@@ -5,10 +5,11 @@ plugins {
 }
 
 val signupHost = providers.environmentVariable("JM_REFERRAL_HOST").orElse("").get()
-if (signupHost.isNotEmpty()) {
-    require(signupHost.length <= 253 &&
-        signupHost.matches(Regex("([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}"))) {
-        "JM_REFERRAL_HOST must be a lowercase DNS host."
+val videoHost = providers.environmentVariable("JM_VIDEO_SANDBOX_HOST").orElse("").get()
+for (host in listOf(signupHost, videoHost).filter { it.isNotEmpty() }) {
+    require(host.length <= 253 &&
+        host.matches(Regex("([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}"))) {
+        "Referral and video hosts must be lowercase DNS names."
     }
 }
 
@@ -26,9 +27,30 @@ android {
         resValue("string", "jm_deletion_sandbox_project",
             providers.environmentVariable("JM_DELETION_SANDBOX_PROJECT").orElse("").get())
         resValue("string", "jm_referral_host", signupHost)
+        resValue("string", "jm_video_sandbox_host", videoHost)
         if (signupHost.isNotEmpty()) manifestPlaceholders["jmReferralHost"] = signupHost
         versionCode = 1
         versionName = "0.1.0"
+    }
+
+    if (videoHost.isNotEmpty()) {
+        val template = layout.projectDirectory.file("src/main/AndroidManifest.xml")
+        val manifest = layout.buildDirectory.file("generated/video/AndroidManifest.xml")
+        val enableVideo = tasks.register("enableSandboxCamera") {
+            inputs.file(template)
+            outputs.file(manifest)
+            doLast {
+                val marker = """android.permission.CAMERA" tools:node="remove""""
+                val xml = template.asFile.readText()
+                require(marker in xml)
+                manifest.get().asFile.apply {
+                    parentFile.mkdirs()
+                    writeText(xml.replace(marker, "android.permission.CAMERA\""))
+                }
+            }
+        }
+        tasks.named("preBuild").configure { dependsOn(enableVideo) }
+        sourceSets.getByName("main").manifest.srcFile(manifest)
     }
 
     if (signupHost.isNotEmpty()) {
