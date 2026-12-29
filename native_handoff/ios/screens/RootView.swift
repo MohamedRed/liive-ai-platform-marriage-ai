@@ -44,12 +44,18 @@ struct RootView: View {
                     )
                     .tag(AppTab.talk)
                     .tabItem { Label("Talk", systemImage: "mic.fill") }
-                    MatchmakingView(initialShowDetail: visualScreen == .matchDetail)
-                        .tag(AppTab.matches)
+                    Group {
+                        if visualScreen == nil { ParticipationView(tab: .matches) }
+                        else { MatchmakingView(initialShowDetail: visualScreen == .matchDetail) }
+                    }
+                    .tag(AppTab.matches)
                         .tabItem { Label("Matches", systemImage: "heart.fill") }
                     ProfileQuestionnaireView().tag(AppTab.profile)
                         .tabItem { Label("Profile", systemImage: "person.fill") }
-                    WaliView().tag(AppTab.wali)
+                    Group {
+                        if visualScreen == nil { ParticipationView(tab: .wali) } else { WaliView() }
+                    }
+                    .tag(AppTab.wali)
                         .tabItem { Label("Wali", systemImage: "shield.lefthalf.filled") }
                     Group {
                         if visualScreen == nil { ParticipationView() } else { SettingsView() }

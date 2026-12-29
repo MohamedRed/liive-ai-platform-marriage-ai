@@ -44,7 +44,8 @@ fun main() {
     check(participating.accepts(withdrawn) && withdrawn.change()["expectedRevision"] == withdrawn.revision)
     voiceAccess()
     preferences()
-    println("Kotlin review, voice, participation and preferences passed")
+    introductionChecks()
+    println("Kotlin review, voice, participation, preferences and introductions passed")
 }
 
 private fun voiceAccess() {
@@ -104,4 +105,32 @@ private fun preferences() {
     check(current.copy(youngest = "17").prepare() == null)
     check(current.copy(oldest = "120").prepare() == null)
     check(current.copy(youngest = "29", oldest = "28").prepare() == null)
+}
+
+private fun introductionChecks() {
+    val revision = "a".repeat(64)
+    val first = Introduction("peer", null, revision, 89.5, false, false)
+    check(first.valid("owner", false) && !first.valid("owner", true) && !first.valid("peer", false))
+    val yes = checkNotNull(first.request(IntentChoice.Accept))
+    check(yes.method == "acceptMatch" && yes.data == mapOf("matchedUserId" to "peer", "revision" to revision))
+    check(yes.accepts("accepted", null, null, null) && !yes.accepts("declined", null, null, null))
+    val no = checkNotNull(first.request(IntentChoice.End))
+    check(no.method == "declineMatch" && no.accepts("declined", null, "peer", null))
+    check(!no.accepts("declined", null, "different", null))
+    val block = checkNotNull(first.request(IntentChoice.Block))
+    check(block.data == mapOf("targetUserId" to "peer") && block.accepts("blocked", null, null, "peer"))
+    val accepted = Introduction("peer", null, revision, null, true, false)
+    check(accepted.valid("owner", false) && accepted.request(IntentChoice.Accept) == null)
+    check(accepted.request(IntentChoice.End)?.method == "unmatch")
+    val review = Introduction("peer", "owner", revision, null, false, false)
+    check(review.valid("wali", true) && !review.valid("owner", true) && !review.valid("wali", false))
+    check(review.request(IntentChoice.Block) == null)
+    val approval = checkNotNull(review.request(IntentChoice.Accept))
+    check(approval.method == "reviewIntroduction" && approval.accepts(null, true, null, null))
+    check(approval.data == yes.data + mapOf("userId" to "owner", "approve" to true))
+    check(review.request(IntentChoice.End)?.data?.get("approve") == false)
+    check(!Introduction("peer", null, revision, 80.0, false, true).valid("owner", false))
+    check(!Introduction("peer", null, revision, 101.0, false, false).valid("owner", false))
+    check(!Introductions(2, listOf(first, first)).valid("owner", false))
+    check(!Introductions(0, listOf(review)).valid("wali", true))
 }

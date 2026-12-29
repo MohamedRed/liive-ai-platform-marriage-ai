@@ -30,7 +30,9 @@ import kotlinx.coroutines.launch
 private enum class Failure { SignIn, Load, Change }
 
 @Composable
-fun ParticipationScreen(modifier: Modifier) {
+fun ParticipationScreen(modifier: Modifier, tab: AppTab = AppTab.Settings) {
+    val settings = tab == AppTab.Settings
+    val review = tab == AppTab.Wali
     val context = LocalContext.current
     val client = remember {
         InterviewClient(context.getString(R.string.jm_sandbox_project), context.getString(R.string.jm_sandbox_web_key))
@@ -72,7 +74,7 @@ fun ParticipationScreen(modifier: Modifier) {
                 val auth = account ?: client.signIn(email, secret)
                 account = auth
                 email = ""
-                choice = client.participation(auth.token, change)
+                if (settings) choice = client.participation(auth.token, change)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
@@ -95,9 +97,16 @@ fun ParticipationScreen(modifier: Modifier) {
                 Box(Modifier.align(Alignment.End)) {
                     ReviewLanguageMenu(copy, JMColors.ink) { copy = it }
                 }
-                Text(copy.networkHeading, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Text(copy.networkIntro)
-                Text(copy.networkDetail)
+                val heading = when {
+                    settings -> copy.networkHeading
+                    review -> copy.proposalReview
+                    else -> copy.proposalTitle
+                }
+                Text(heading, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                if (settings) {
+                    Text(copy.networkIntro)
+                    Text(copy.networkDetail)
+                } else Text(if (review) copy.proposalReviewNote else copy.proposalNote)
                 when (failure) {
                     Failure.SignIn -> Text(copy.networkLoginFailure)
                     Failure.Load -> Text(copy.networkUnavailable)
@@ -105,7 +114,7 @@ fun ParticipationScreen(modifier: Modifier) {
                     null -> Unit
                 }
                 when {
-                    !client.configured -> Text(copy.networkBuild)
+                    !client.configured -> Text(if (settings) copy.networkBuild else copy.proposalBuild)
                     account == null -> {
                         TextField(email, { email = it }, label = { Text(copy.email) }, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
@@ -116,6 +125,12 @@ fun ParticipationScreen(modifier: Modifier) {
                             modifier = Modifier.fillMaxWidth())
                         JMButton(copy.signIn, { request() }, fullWidth = true,
                             enabled = available && email.isNotBlank() && password.isNotEmpty())
+                    }
+                    !settings -> {
+                        account?.let { auth ->
+                            key(auth.uid, review) { IntroductionPanel(copy, client, auth, review) }
+                        }
+                        TextButton(onClick = ::close) { Text(copy.signOut) }
                     }
                     else -> {
                         choice?.let { current ->

@@ -61,9 +61,10 @@ fun RootScreen(visualScreenKey: String? = null) {
                     initialMode = if (visualScreen == null || visualScreen == VisualParityScreen.TalkType) CounselorMode.Text else CounselorMode.Voice,
                     initialConnected = visualScreen != VisualParityScreen.TalkIdle,
                 ) { tab = it }
-                AppTab.Matches -> MatchmakingScreen(mod, initialDetail = visualScreen == VisualParityScreen.MatchDetail)
+                AppTab.Matches -> if (visualScreen == null) ParticipationScreen(mod, AppTab.Matches)
+                    else MatchmakingScreen(mod, initialDetail = visualScreen == VisualParityScreen.MatchDetail)
                 AppTab.Profile -> ProfileQuestionnaireScreen(mod)
-                AppTab.Wali -> WaliScreen(mod)
+                AppTab.Wali -> if (visualScreen == null) ParticipationScreen(mod, AppTab.Wali) else WaliScreen(mod)
                 AppTab.Settings -> if (visualScreen == null) ParticipationScreen(mod) else SettingsScreen(mod)
             }
         }

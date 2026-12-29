@@ -56,7 +56,8 @@ import Foundation
         precondition(rejoin["expectedRevision"] as? String == withdrawn.revision?.uuidString.lowercased())
         try voiceAccess()
         try preferences()
-        print("Swift review, voice, participation and preferences passed")
+        try introductionChecks()
+        print("Swift review, voice, participation, preferences and introductions passed")
     }
 }
 
@@ -148,4 +149,42 @@ private func preferences() throws {
         draft.oldest = high
         precondition(draft.prepare() == nil)
     }
+}
+
+private func introductionChecks() throws {
+    let revision = String(repeating: "a", count: 64)
+    func row(_ fields: [String: Any]) throws -> Introduction {
+        let input = ["revision": revision, "introduced": false] as [String: Any]
+        let data = try JSONSerialization.data(withJSONObject: input.merging(fields) { _, value in value })
+        return try JSONDecoder().decode(Introduction.self, from: data)
+    }
+    func encoded(_ change: DecisionRequest) throws -> NSDictionary {
+        try JSONSerialization.jsonObject(with: JSONEncoder().encode(change)) as! NSDictionary
+    }
+    let first = try row(["id": "peer", "compatibility": 89.5, "accepted": false])
+    precondition(first.valid(owner: "owner", review: false) && !first.valid(owner: "owner", review: true))
+    precondition(!first.valid(owner: "peer", review: false))
+    let yes = first.request(.accept)!
+    let accept = try encoded(yes)
+    precondition(yes.method == "acceptMatch" && accept == ["matchedUserId": "peer", "revision": revision])
+    precondition(yes.accepts(.init(status: "accepted", recorded: nil, matchedUserId: nil, targetUserId: nil)))
+    let no = first.request(.end)!
+    precondition(no.method == "declineMatch")
+    precondition(!no.accepts(.init(status: "declined", recorded: nil, matchedUserId: "other", targetUserId: nil)))
+    let block = try encoded(first.request(.block)!)
+    precondition(block == ["targetUserId": "peer"])
+    let accepted = try row(["id": "peer", "accepted": true])
+    precondition(accepted.valid(owner: "owner", review: false) && accepted.request(.accept) == nil)
+    precondition(accepted.request(.end)?.method == "unmatch")
+    let review = try row(["userId": "owner", "matchedUserId": "peer", "approved": false])
+    precondition(review.valid(owner: "wali", review: true) && !review.valid(owner: "owner", review: true))
+    precondition(!review.valid(owner: "wali", review: false) && review.request(.block) == nil)
+    let approve = try encoded(review.request(.accept)!)
+    precondition(approve == ["userId": "owner", "matchedUserId": "peer", "revision": revision, "approve": true])
+    precondition(review.request(.end)?.approve == false)
+    let premature = try row(["id": "peer", "compatibility": 81, "accepted": false, "introduced": true])
+    let badScore = try row(["id": "peer", "compatibility": 101, "accepted": false])
+    precondition(!premature.valid(owner: "owner", review: false) && !badScore.valid(owner: "owner", review: false))
+    precondition(!Introductions(answered: 2, rows: [first, first]).valid(owner: "owner", review: false))
+    precondition(!Introductions(answered: 0, rows: [review]).valid(owner: "wali", review: true))
 }

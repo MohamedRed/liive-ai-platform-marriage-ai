@@ -32,9 +32,35 @@ class InterviewClient(private val project: String, private val webKey: String) {
         }
     }
 
-    private suspend fun call(token: String, method: String, data: JSONObject, group: String = "marriageFunctions") =
+    private suspend fun invoke(token: String, method: String, data: JSONObject, group: String) =
         post("https://us-central1-$project.cloudfunctions.net/$group-$method",
-            JSONObject().put("data", data), token).getJSONObject("result")
+            JSONObject().put("data", data), token)
+
+    private suspend fun call(token: String, method: String, data: JSONObject, group: String = "marriageFunctions") =
+        invoke(token, method, data, group).getJSONObject("result")
+
+    suspend fun introductions(account: InterviewAccount, review: Boolean): Introductions {
+        val answered = if (review) null else call(account.token, "getMatchSummary", JSONObject()).getInt("answered")
+        val method = if (review) "getWaliReviews" else "getMatchOverview"
+        val rows = invoke(account.token, method, JSONObject(), "marriageFunctions").getJSONArray("result")
+        val result = Introductions(answered, List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            check(review == row.has("userId") && review != row.has("id") &&
+                review == row.has("approved") && review != row.has("accepted") && review == row.has("matchedUserId"))
+            Introduction(row.get(if (review) "matchedUserId" else "id") as String,
+                if (review) row.get("userId") as String else null, row.get("revision") as String,
+                if (row.isNull("compatibility")) null else (row.get("compatibility") as Number).toDouble(),
+                row.get(if (review) "approved" else "accepted") as Boolean, row.get("introduced") as Boolean)
+        })
+        check(result.valid(account.uid, review))
+        return result
+    }
+
+    suspend fun decide(account: InterviewAccount, request: DecisionRequest) {
+        val reply = call(account.token, request.method, JSONObject(request.data))
+        check(request.accepts(reply.opt("status") as? String, reply.opt("recorded") as? Boolean,
+            reply.opt("matchedUserId") as? String, reply.opt("targetUserId") as? String))
+    }
 
     suspend fun signIn(email: String, password: String): InterviewAccount {
         val input = JSONObject().put("email", email.trim()).put("password", password).put("returnSecureToken", true)

@@ -8,6 +8,12 @@ Each ranked row contains a stamp for each person. Python and Node use the same c
 
 A refresh can reorder or drop a row without losing a current acceptance. A dropped row has no current score. Changing the evidence requires a fresh proposal and new decisions. A block, withdrawal, expiry or revocation prevents use of a previously accepted introduction. Declining, unmatching or a wali declining permanently excludes the pair in either direction. An exclusion is checked independently of the stamp so it does not affect unrelated introductions.
 
+## Native review
+
+Normal Android and iOS launches use the configured sandbox in the Matches and Wali tabs. The visual preview routes retain the sample cards. Users sign in on the relevant tab. Leaving it or backgrounding the app clears the session. Participants see the number of confirmed answers separately from any compatibility estimate. The interface uses a short reference to distinguish introductions and never displays raw account IDs.
+
+Matches lets the participant accept, decline, withdraw or block. Wali shows only mutual cases the server authorizes for the signed-in reviewer. A wali can approve, decline or withdraw their approval. Ending a proposal or blocking someone requires a second tap after reviewing the consequences. The server rechecks the full revision when recording decisions. Blocking targets a person independently of the ranking revision. Each successful action reloads current state. After a minute the screen clears the results and requires a refresh. Errors hide the previous results. Native supervised chat and video remain separate work.
+
 ## Signed-in calls
 
 Use the Firebase callable prefix `marriageFunctions-`. The service derives the caller from authentication.

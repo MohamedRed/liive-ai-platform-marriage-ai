@@ -2,6 +2,9 @@ import SwiftUI
 
 @MainActor
 struct ParticipationView: View {
+    var tab: AppTab = .settings
+    private var settings: Bool { tab == .settings }
+    private var review: Bool { tab == .wali }
     @Environment(\.scenePhase) private var phase
     @State private var copy: ReviewLanguage = .english
     @State private var email = ""
@@ -21,9 +24,14 @@ struct ParticipationView: View {
                 }
                 .pickerStyle(.menu)
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                Text(copy.networkHeading).font(JMFont.sans(26, .bold))
-                Text(copy.networkIntro)
-                Text(copy.networkDetail)
+                let title = settings ? copy.networkHeading : (review ? copy.proposalReview : copy.proposalTitle)
+                Text(title).font(JMFont.sans(26, .bold))
+                if settings {
+                    Text(copy.networkIntro)
+                    Text(copy.networkDetail)
+                } else {
+                    Text(review ? copy.proposalReviewNote : copy.proposalNote)
+                }
                 if let error {
                     switch error {
                     case .signIn: Text(copy.networkLoginFailure)
@@ -32,14 +40,21 @@ struct ParticipationView: View {
                     }
                 }
                 if !client.configured {
-                    Text(copy.networkBuild)
+                    Text(settings ? copy.networkBuild : copy.proposalBuild)
                 } else if account == nil {
                     login
                 } else if let account {
-                    choices
+                    if settings {
+                        choices
+                    } else {
+                        IntroductionPanel(copy: copy, client: client, account: account, review: review)
+                            .id(account.localId)
+                    }
                     Button(copy.signOut, action: close)
-                    PreferencePanel(copy: copy, client: client, account: account)
-                        .id(account.localId)
+                    if settings {
+                        PreferencePanel(copy: copy, client: client, account: account)
+                            .id(account.localId)
+                    }
                 }
                 if work != nil { ProgressView() }
             }
@@ -106,9 +121,11 @@ struct ParticipationView: View {
                 try Task.checkCancellation()
                 account = auth
                 email = ""
-                let latest = try await client.participation(token: auth.idToken, change: change)
-                try Task.checkCancellation()
-                choice = latest
+                if settings {
+                    let latest = try await client.participation(token: auth.idToken, change: change)
+                    try Task.checkCancellation()
+                    choice = latest
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 self.error = account == nil ? .signIn : (change == nil ? .load : .change)

@@ -76,6 +76,26 @@ struct InterviewClient {
         return try await call("getNetworkParticipation", [String: String](), token: token, group: "userFunctions")
     }
 
+    private struct MatchSummary: Decodable { let answered: Int }
+
+    func introductions(account: InterviewAccount, review: Bool) async throws -> Introductions {
+        var answered: Int?
+        if !review {
+            let summary: MatchSummary = try await call("getMatchSummary", [String: String](), token: account.idToken)
+            answered = summary.answered
+        }
+        let method = review ? "getWaliReviews" : "getMatchOverview"
+        let rows: [Introduction] = try await call(method, [String: String](), token: account.idToken)
+        let result = Introductions(answered: answered, rows: rows)
+        guard result.valid(owner: account.localId, review: review) else { throw URLError(.badServerResponse) }
+        return result
+    }
+
+    func decide(account: InterviewAccount, request: DecisionRequest) async throws {
+        let receipt: DecisionRequest.Receipt = try await call(request.method, request, token: account.idToken)
+        guard request.accepts(receipt) else { throw URLError(.badServerResponse) }
+    }
+
     private struct PreferenceResult: Decodable { let preferences: PartnerPreferences? }
     private struct PreferenceReceipt: Decodable { let revision: String }
 
