@@ -23,6 +23,10 @@ export const blockMarriageUser = onCall(async (request) => {
       const blockRef = db.collection(USER_SAFETY_BLOCKS_COLLECTION).doc(blockWrite.blockId);
       const auditRef = db.collection(LEGACY_COLLECTIONS.AUDIT_LOGS).doc();
 
+      const account = await transaction.get(userRef);
+      if (account.get("userMetadata.isDeleted") === true) {
+        throw new HttpsError("failed-precondition", "Account unavailable.");
+      }
       transaction.set(userRef, {
         blockedUserIds: firestore.FieldValue.arrayUnion(payload.targetUserId),
         safety: {

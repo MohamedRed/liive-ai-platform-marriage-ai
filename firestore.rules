@@ -7,7 +7,9 @@ service cloud.firestore {
     }
 
     function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+      let profile = /databases/$(database)/documents/USER_INFO/$(userId);
+      return isSignedIn() && request.auth.uid == userId &&
+        (!exists(profile) || get(profile).data.get('userMetadata', {}).get('isDeleted', false) != true);
     }
 
     // Default deny. Firebase Admin SDK/Cloud Functions bypass rules; clients do not.

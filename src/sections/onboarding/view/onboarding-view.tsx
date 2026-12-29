@@ -13,6 +13,7 @@ import { MatchMaking, type VideoRequest } from 'src/sections/assistant/match-mak
 import { ChatVideo } from 'src/sections/assistant/chat-video';
 import { proposalCopy } from 'src/sections/assistant/proposals/copy';
 
+import { AccountRemoval } from '../account-removal';
 import { identityCopy } from '../identity-copy';
 import { openVerification, useIdentityStatus } from '../identity-status';
 
@@ -88,6 +89,7 @@ export function OnboardingView() {
               <a href={CONFIG.site.basePath + '/auth/firebase/participation'}>{text.settings}</a>
             </div>
           )}
+          {uid && !pending && <AccountRemoval key={uid} uid={uid} language={language} />}
         </section>
       </div>
     </main>

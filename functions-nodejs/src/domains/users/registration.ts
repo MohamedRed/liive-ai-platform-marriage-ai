@@ -32,6 +32,10 @@ export async function initializeRegistration(
   const now = Timestamp.now();
   await db.runTransaction(async (tx) => {
     const [current, preferences, answers] = await tx.getAll(profile, settings, questions);
+    if (current.get("userMetadata.isDeleted") === true) {
+      if (changes) throw new HttpsError("failed-precondition", "Account unavailable.");
+      return;
+    }
     if (!current.exists) {
       tx.create(profile, {
         userId, email: user.email ?? null, displayName: user.displayName ?? null,

@@ -53,7 +53,8 @@ export async function countSignup(
     const now = Date.now();
     const age = now - createdAtMs;
     if (!Number.isFinite(age) || age < 0 || age > SIGNUP_WINDOW_MS) return;
-    const [previous, record] = await tx.getAll(receipt, campaign);
+    const [previous, record, account] = await tx.getAll(receipt, campaign, db.collection("USER_INFO").doc(uid));
+    if (account.get("userMetadata.isDeleted") === true) return;
     const current = record.data();
     if (previous.exists || current?.enabled !== true ||
         !(current.expiresAt instanceof Timestamp) || current.expiresAt.toMillis() <= now ||

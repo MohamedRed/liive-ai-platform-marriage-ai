@@ -41,6 +41,7 @@ async function introductions(db, a, b, wa, wb, probe) {
   const pending = await notifications.get();
   assert.equal(pending.size, 2);
   const [delivery, staleDelivery] = pending.docs;
+  await db.doc('USER_SETTINGS/' + staleDelivery.get('waliId')).set({ notification: { fcmToken: 'fixture' } });
   await db.doc('USER_SETTINGS/' + delivery.get('waliId')).set({ notification: { fcmToken: 'fixture' } });
   const sends = [];
   const deliver = () => deliverMatchAcceptanceNotification(db, {
@@ -89,7 +90,6 @@ async function introductions(db, a, b, wa, wb, probe) {
     await denied(invoke('declineMatch', a, { matchedUserId: b, revision: row.revision }));
     await denied(review(wb, b, a));
     const doc = staleDelivery;
-    await db.doc('USER_SETTINGS/' + doc.get('waliId')).set({ notification: { fcmToken: 'fixture' } });
     let sent = false;
     const result = await deliverMatchAcceptanceNotification(db, { send: async () => { sent = true; } }, doc);
     assert.equal(sent, false);

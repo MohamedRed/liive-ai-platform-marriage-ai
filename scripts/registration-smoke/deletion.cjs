@@ -1,0 +1,149 @@
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { seedParticipant, networkProbe } = require('./network.cjs');
+const { connectWali } = require('./wali.cjs');
+const { invoke, introductions } = require('./introductions.cjs');
+const users = require('../../functions-nodejs/lib/domains/users');
+const { receiptFor, countSignup } = require('../../functions-nodejs/lib/domains/users/referrals');
+
+async function verifiedPair(fixture) {
+  const { db, auth, provider } = fixture;
+  const a = await seedParticipant(db, auth, provider, 'male', 'female');
+  const b = await seedParticipant(db, auth, provider, 'female', 'male');
+  for (const { uid, wali } of [a, b]) {
+    await provider.finish(uid, 28);
+    await connectWali(provider, uid, wali);
+    await users.setNetworkParticipation.run({
+      auth: { uid, token: {} }, data: { enabled: true, consentVersion: 'unified-network-v1' },
+    });
+  }
+  const probe = networkProbe(a.uid, b.uid);
+  probe('enrolled');
+  const approved = await introductions(db, a.uid, b.uid, a.wali, b.wali, probe);
+  return { a, b, probe, approved };
+}
+
+async function removeInBrowser(browser, url, auth, uid, email, password) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(12000);
+  await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1'
+    ? route.continue() : route.abort());
+  try {
+    await page.goto(new URL('/dashboard/onboarding', url).href);
+    await page.evaluate(([address, value]) => window.signInFixture(address, value), [email, password]);
+    const open = page.getByRole('button', { name: 'Delete my account' });
+    const dialog = page.getByRole('dialog');
+    const confirm = dialog.getByRole('button', { name: 'Permanently delete my account' });
+    for (const [width, lang] of [[1440, 'en'], [360, 'ar'], [320, 'fr'], [390, 'sv']]) {
+      await page.setViewportSize({ width, height: 850 });
+      await page.locator('main select').selectOption(lang);
+      await page.locator('.jm-delete-entry button').click();
+      assert.equal(await dialog.getAttribute('dir'), lang === 'ar' ? 'rtl' : 'ltr');
+      assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+      assert.ok(await dialog.locator('footer button').last().isDisabled());
+      if (process.env.CAPTURE_DIR) {
+        await dialog.screenshot({ path: process.env.CAPTURE_DIR + '/removal-' + lang + '.png' });
+      }
+      await dialog.getByRole('checkbox').check();
+      await dialog.locator('footer button').first().click();
+    }
+    assert.equal((await auth.getUser(uid)).uid, uid);
+    await page.locator('main select').selectOption('en');
+    await open.click();
+    assert.ok(await confirm.isDisabled());
+    await dialog.getByRole('checkbox').check();
+    delete process.env.JM_IDENTITY_ENVIRONMENT;
+    try {
+      await confirm.click();
+      await dialog.getByRole('alert').waitFor();
+      assert.ok(await confirm.isDisabled());
+      assert.equal((await auth.getUser(uid)).uid, uid);
+    } finally {
+      process.env.JM_IDENTITY_ENVIRONMENT = 'sandbox';
+    }
+    await dialog.getByRole('checkbox').check();
+    await confirm.click();
+    await dialog.waitFor({ state: 'hidden' });
+    await assert.rejects(auth.getUser(uid), { code: 'auth/user-not-found' });
+  } finally {
+    await page.close();
+  }
+}
+
+async function checkDeletion(fixture, browser) {
+  const { db, auth, provider, link } = fixture;
+  assert.equal(db.projectId, 'demo-just-married');
+  assert.equal(auth.app.options.projectId, db.projectId);
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8876');
+  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9198');
+  process.env.JM_IDENTITY_ENVIRONMENT = 'sandbox';
+
+  for (const role of ['uid', 'wali']) {
+    const { a, b, probe, approved } = await verifiedPair(fixture);
+    const uid = b[role];
+    const oldSession = await provider.sessionOf(uid);
+    const email = randomUUID() + '@example.invalid';
+    const password = randomUUID();
+    const account = await auth.updateUser(uid, { email, password, emailVerified: true });
+    const session = await fetch('http://127.0.0.1:9198/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, returnSecureToken: true }),
+    });
+    assert.ok(session.ok);
+    const { idToken } = await session.json();
+    const read = path => fetch('http://127.0.0.1:8876/v1/projects/demo-just-married/databases/(default)/documents/' + path,
+      { headers: { authorization: 'Bearer ' + idToken } });
+    const profile = db.doc('USER_INFO/' + uid);
+    assert.equal((await read(profile.path)).status, 200);
+    const relation = db.doc('USER_WALI_RELATION_VERIFICATIONS/' + b.uid + '_' + b.wali);
+    const queue = db.doc('MATCHING_REFRESH_QUEUE/' + b.uid);
+    const previous = (await queue.get()).get('requestId');
+    const answer = db.collection('QA_EDIT_LOGS').doc();
+    const outbox = db.collection('MATCHING_EVENT_OUTBOX').doc();
+    const receipt = receiptFor(db, uid);
+    await Promise.all([outbox.set({ userId: uid }), answer.set({ userId: uid }), receipt.set({ counted: true })]);
+    if (role === 'uid') {
+      const batch = db.batch();
+      for (let i = 0; i < 105; i++) batch.set(db.collection('QA_EDIT_LOGS').doc(), { userId: uid });
+      await batch.commit();
+      await removeInBrowser(browser, fixture.url, auth, uid, email, password);
+    } else await auth.deleteUser(uid);
+    // Only Auth and Firestore run locally. Dispatch the actual v1 trigger after
+    // deleting this fixture, then replay it exactly as a retried delivery.
+    const deliver = () => users.deleteRegistrationReceipt.run(account, {});
+    await deliver();
+    const changed = (await queue.get()).get('requestId');
+    assert.notEqual(changed, previous);
+    await deliver();
+    assert.equal((await queue.get()).get('requestId'), changed);
+    await users.createUserDocuments.run(account, {});
+    await provider.deliver(oldSession);
+    await countSignup(db, uid, Date.now(), { code: link.code, consent: true });
+    assert.ok((await db.collection('QA_EDIT_LOGS').where('userId', '==', uid).get()).empty);
+    assert.equal((await relation.get()).get('status'), 'revoked');
+    const tombstone = (await profile.get()).data();
+    assert.deepEqual(Object.keys(tombstone).sort(), ['revokedAt', 'userMetadata']);
+    assert.equal(tombstone.userMetadata.isDeleted, true);
+    for (const path of [receipt.path, answer.path, outbox.path, 'ID_SESSION_OWNERS/' + oldSession.id,
+      ...['QAS', 'ID_VERIFICATIONS', 'USER_SETTINGS', 'IDENTITY_STATUS', 'WALI_INFO', 'MATCHES'].map(name => name + '/' + uid)]) {
+      assert.equal((await db.doc(path).get()).exists, false);
+    }
+    for (const name of ['USER_INFO', 'QAS', 'USER_SETTINGS', 'IDENTITY_STATUS', 'NEXT_QUESTION_SUGGESTIONS']) {
+      assert.equal((await read(name + '/' + uid)).status, 403);
+    }
+    const stale = { uid, token: {} };
+    const denied = { code: 'failed-precondition' };
+    await assert.rejects(users.setNetworkParticipation.run({
+      auth: stale, data: { enabled: true, consentVersion: 'unified-network-v1' },
+    }), denied);
+    await assert.rejects(users.updateUserSettings.run({ auth: stale, data: {} }), denied);
+    await assert.rejects(invoke('registerNotificationDevice', uid, { fcmToken: 'fixture' }), denied);
+    await assert.rejects(invoke('blockMarriageUser', uid, { targetUserId: a.uid }), denied);
+    await assert.rejects(provider.start(uid), denied);
+    assert.equal((await db.doc('ID_VERIFICATIONS/' + a.uid).get()).get('status'), 'verified');
+    probe('revoked');
+    await approved.assertStale();
+    console.log('Auth deletion, stale session, revoked contact, cleanup and replay passed for ' + role + '.');
+  }
+}
+module.exports = { checkDeletion };

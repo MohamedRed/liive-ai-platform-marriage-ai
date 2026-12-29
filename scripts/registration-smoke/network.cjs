@@ -34,6 +34,12 @@ async function seedParticipant(db, auth, provider, gender, lookingFor) {
   return { uid, wali };
 }
 
+function networkProbe(direct, invited) {
+  return (state, other = invited, revision = '') => execFileSync('python3', [join(__dirname, 'network.py'), state, direct, other, revision], {
+    stdio: 'inherit', env: { ...process.env, JM_IDENTITY_ENVIRONMENT: 'sandbox', PYTHONPATH: process.cwd() },
+  });
+}
+
 async function checkNetwork({ db, auth, link, provider, browser, url }) {
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8876');
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9198');
@@ -45,9 +51,7 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
   await recordReferral.run({ auth: caller(invited), data: { code: link.code, consent: true } });
   assert.equal((await campaign.get()).get('signups'), before + 1);
 
-  const probe = (state, other = invited, revision = '') => execFileSync('python3', [join(__dirname, 'network.py'), state, direct, other, revision], {
-    stdio: 'inherit', env: { ...process.env, JM_IDENTITY_ENVIRONMENT: 'sandbox', PYTHONPATH: process.cwd() },
-  });
+  const probe = networkProbe(direct, invited);
   probe('registered');
   for (const uid of [direct, invited]) {
     await setNetworkParticipation.run({
@@ -145,4 +149,4 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
   await checkProposals({ db, auth, browser, url, direct, other: next.uid });
 }
 
-module.exports = { checkNetwork };
+module.exports = { checkNetwork, networkProbe, seedParticipant };

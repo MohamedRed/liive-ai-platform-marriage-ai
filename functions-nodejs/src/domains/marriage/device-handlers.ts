@@ -15,7 +15,12 @@ export const registerNotificationDevice = onCall(async (request) => {
   try {
     await db.runTransaction(async (transaction) => {
       const settingsRef = db.collection(LEGACY_COLLECTIONS.USER_SETTINGS).doc(userID);
-      const settingsDoc = await transaction.get(settingsRef);
+      const [settingsDoc, profile] = await transaction.getAll(
+        settingsRef, db.collection(LEGACY_COLLECTIONS.USER_INFO).doc(userID),
+      );
+      if (profile.get("userMetadata.isDeleted") === true) {
+        throw new HttpsError("failed-precondition", "Account unavailable.");
+      }
       const notificationWrite = buildNotificationDeviceRegistrationWrite({
         userId: userID,
         payload,

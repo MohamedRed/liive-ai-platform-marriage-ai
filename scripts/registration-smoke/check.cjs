@@ -7,6 +7,7 @@ const { checkPreferences } = require('./preferences.cjs');
 const { checkWali } = require('./wali.cjs');
 const { checkPhone } = require('./phone.cjs');
 const { checkWaliScreens } = require('./wali-browser.cjs');
+const { checkDeletion } = require('./deletion.cjs');
 const { checkNetwork } = require('./network.cjs');
 
 async function main() {
@@ -123,6 +124,7 @@ async function main() {
     await checkWali(fixture);
     await checkWaliScreens(fixture, browser);
     await checkNetwork({ ...fixture, browser });
+    await checkDeletion(fixture, browser);
     console.log('Four layouts, signup, private attribution, identity, adult access, matching and withdrawal passed.');
   } finally {
     await browser.close();

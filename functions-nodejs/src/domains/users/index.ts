@@ -5,7 +5,7 @@ import * as admin from 'firebase-admin';
 import { firestore } from "firebase-admin";
 import { UserRecord } from "firebase-admin/auth";
 import { initializeRegistration, profileChanges } from "./registration";
-import { receiptFor } from "./referrals";
+import { closeDeletedAccount } from "./deletion";
 
 export { initializePhoneAccount } from "./contact";
 export { recordReferral } from "./referrals";
@@ -92,17 +92,18 @@ export const updateUserSettings = onCall(async (request) => {
     // Using legacy collections until migration to separate databases is complete
     const db = admin.firestore();
     
-    // Validate settings here...
-    
-    await db
-      .collection(LEGACY_COLLECTIONS.USER_SETTINGS)
-      .doc(userID)
-      .set({
-        ...settings,
-        updatedAt: timestamp
+    await db.runTransaction(async tx => {
+      const profile = await tx.get(db.collection(LEGACY_COLLECTIONS.USER_INFO).doc(userID));
+      if (profile.get("userMetadata.isDeleted") === true) {
+        throw new HttpsError("failed-precondition", "Account unavailable.");
+      }
+      tx.set(db.collection(LEGACY_COLLECTIONS.USER_SETTINGS).doc(userID), {
+        ...settings, updatedAt: timestamp,
       }, { merge: true });
+    });
     return { success: true };
-  } catch {
+  } catch (error) {
+    if (error instanceof HttpsError) throw error;
     logger.error("Could not update account settings");
     throw new Error("Failed to update user settings");
   }
@@ -116,9 +117,23 @@ export const createUserDocuments = functions.auth.user().onCreate(async (user: U
   await initializeRegistration(admin.firestore(), user);
 });
 
-export const deleteRegistrationReceipt = functions.auth.user().onDelete(async (user: UserRecord) => {
-  await receiptFor(admin.firestore(), user.uid).delete();
+// Firebase Auth handles recent sign-in and the user's explicit delete action.
+// Check the server environment before the web client requests deletion.
+export const checkAccountRemoval = onCall(async ({ auth, data }) => {
+  if (!auth?.uid || auth.token.firebase?.sign_in_provider === "anonymous") {
+    throw new HttpsError("unauthenticated", "Sign in to continue.");
+  }
+  if (process.env.JM_IDENTITY_ENVIRONMENT !== "sandbox" || !auth.token.aud ||
+      !data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).length) {
+    throw new HttpsError("failed-precondition", "Account removal unavailable.");
+  }
+  return { projectId: auth.token.aud };
 });
+
+export const deleteRegistrationReceipt = functions.runWith({ failurePolicy: true }).auth.user()
+  .onDelete(async (user: UserRecord) => {
+    await closeDeletedAccount(admin.firestore(), user.uid);
+  });
 
 /**
  * Log an audit event
