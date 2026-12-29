@@ -5,6 +5,7 @@ on:
     branches:
       - before-release
       - "codex/**"
+      - "!codex/jm-01-streaming-wiring"
     paths:
       - ".github/workflows/native-visual-capture.yml"
       - "native/android/**"
