@@ -29,8 +29,8 @@ export async function savePreferences(db: Firestore, uid: string, input: unknown
   const { requestId, expectedRevision, ageRange, geography } = parsePreferences(input);
   const profile = db.collection(LEGACY_COLLECTIONS.USER_INFO).doc(uid);
   await db.runTransaction(async tx => {
-    const current = await tx.get(profile);
-    if (current.get("userId") !== uid || current.get("userMetadata.isDeleted") === true) {
+    const [current, wali] = await tx.getAll(profile, db.collection(LEGACY_COLLECTIONS.WALI_INFO).doc(uid));
+    if (wali.exists || current.get("userId") !== uid || current.get("userMetadata.isDeleted") === true) {
       throw new HttpsError("failed-precondition", "Profile unavailable.");
     }
     const previous = current.get("preferences");

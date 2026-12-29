@@ -4,8 +4,8 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 
 import { AUTH, FIRESTORE, firebaseApp } from 'src/lib/firebase';
 
-const states = ['requires_input', 'processing', 'underage', 'incomplete', 'redacted', 'canceled', 'verified'] as const;
-type State = typeof states[number] | 'expired' | 'start' | 'loading' | 'error';
+const states = ['start', 'requires_input', 'processing', 'underage', 'incomplete', 'redacted', 'canceled', 'verified'] as const;
+type State = typeof states[number] | 'expired' | 'loading' | 'error';
 type Identity = { uid: string; state: State; role?: 'userId' | 'waliId' };
 
 export function useIdentityStatus(uid: string | undefined) {

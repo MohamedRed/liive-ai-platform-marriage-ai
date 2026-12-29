@@ -82,8 +82,7 @@ Contains functions related to user profiles and settings:
 Contains functions related to marriage counseling:
 - `getUserQA`
 - `updateUserAnswers`
-- `getWaliInfo`
-- `updateWaliVerificationStatus`
+- `manageWali`
 
 ### Identity Verification (`domains/identity-verification/index.ts`)
 

@@ -16,8 +16,8 @@ export async function saveParticipation(db: Firestore, uid: string, data: unknow
   const { enabled } = result.data;
   const profile = db.collection(LEGACY_COLLECTIONS.USER_INFO).doc(uid);
   await db.runTransaction(async (tx) => {
-    const current = await tx.get(profile);
-    if (!current.exists) throw new HttpsError("failed-precondition", "Profile unavailable.");
+    const [current, wali] = await tx.getAll(profile, db.collection(LEGACY_COLLECTIONS.WALI_INFO).doc(uid));
+    if (current.get("userId") !== uid || current.get("userMetadata.isDeleted") === true || (enabled && wali.exists)) throw new HttpsError("failed-precondition", "Profile unavailable.");
     const matching = current.get("matching");
     if (matching?.enabled === enabled && matching.consentVersion === version) return;
     const now = Timestamp.now();

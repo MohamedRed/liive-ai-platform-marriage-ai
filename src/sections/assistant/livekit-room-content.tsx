@@ -12,6 +12,8 @@ import { languages, copy, type Language } from 'src/sections/auth/firebase/regis
 
 import { registerVoiceIdentity } from '../onboarding/voice-identity';
 import { VoiceReview } from './interview/answer-review';
+import { waliCopy } from './wali/copy';
+import { proposalCopy } from './proposals/copy';
 import { reviewCopy } from './interview/copy';
 
 type Props = {
@@ -91,8 +93,8 @@ export function LivekitRoomContent({
       </Box>
       <Box sx={{ p: 3, display: 'flex', flexWrap: 'wrap', gap: 2, justifyContent: 'center', maxWidth: 600, mx: 'auto' }}>
         <Button color="inherit" variant="outlined" onClick={() => onOpenMyProfile()}>My profile</Button>
-        <Button color="inherit" variant="outlined" onClick={onOpenMatchMaking}>Match making</Button>
-        <Button color="inherit" variant="outlined" onClick={onOpenWaliCreateView}>Create Wali</Button>
+        <Button color="inherit" variant="outlined" onClick={onOpenMatchMaking}>{proposalCopy[language].title}</Button>
+        <Button color="inherit" variant="outlined" onClick={onOpenWaliCreateView}>{waliCopy[language].title}</Button>
         <Button color="inherit" variant="outlined" onClick={onOpenUserStatistics}>Statistics</Button>
         <Button color="inherit" variant="outlined" onClick={onOpenUserSettings}>Settings</Button>
       </Box>

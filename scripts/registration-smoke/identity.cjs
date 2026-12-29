@@ -40,7 +40,8 @@ async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   const status = db.doc('IDENTITY_STATUS/' + uid);
   assert.equal(page.url(), session.url);
   assert.deepEqual((await status.get()).data(), { role: 'userId', status: 'requires_input' });
-  for (const path of ['ID_VERIFICATIONS/' + uid, 'ID_SESSION_OWNERS/' + session.id,
+  for (const path of ['WALI_INVITATIONS/' + uid, 'WALI_INFO/' + uid,
+    'USER_WALI_RELATION_VERIFICATIONS/' + uid + '_' + randomUUID(), 'ID_VERIFICATIONS/' + uid, 'ID_SESSION_OWNERS/' + session.id,
     'IDENTITY_STATUS/' + randomUUID(), 'IDENTITY_STATUS/' + uid]) {
     assert.equal((await fetch(endpoint + path, { headers })).status, path === status.path ? 200 : 403);
     assert.equal((await fetch(endpoint + path, {

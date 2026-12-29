@@ -7,6 +7,12 @@ import { CONFIG } from 'src/config-global';
 import { copy } from 'src/sections/auth/firebase/registration/copy';
 import { RegistrationHeader } from 'src/sections/auth/firebase/registration/header';
 
+import { WaliCreateView } from 'src/sections/assistant/wali-create-view';
+import { waliCopy } from 'src/sections/assistant/wali/copy';
+import { MatchMaking, type VideoRequest } from 'src/sections/assistant/match-making';
+import { ChatVideo } from 'src/sections/assistant/chat-video';
+import { proposalCopy } from 'src/sections/assistant/proposals/copy';
+
 import { identityCopy } from '../identity-copy';
 import { openVerification, useIdentityStatus } from '../identity-status';
 
@@ -18,6 +24,11 @@ export function OnboardingView() {
   const [language, setLanguage] = useState<Language>('en');
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [showWali, setShowWali] = useState(false);
+  const [reviews, setReviews] = useState(false);
+  const [video, setVideo] = useState<VideoRequest>();
+  const isWali = role === 'waliId';
+  const canReview = isWali && state === 'verified';
   const text = identityCopy[language];
   const actionable = ['expired', 'start', 'requires_input', 'canceled', 'redacted', 'incomplete', 'underage'].includes(state);
 
@@ -35,6 +46,7 @@ export function OnboardingView() {
   }
 
   return (
+    <>
     <main className="jm-join" lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'}>
       <RegistrationHeader language={language} onChange={setLanguage} />
       <div className="jm-grid">
@@ -59,7 +71,19 @@ export function OnboardingView() {
               {text.next}
             </a>
           )}
-          {role !== 'waliId' && (
+          {canReview && (
+            <button className="jm-action jm-participate" onClick={() => setReviews(true)}>
+              {proposalCopy[language].title}
+            </button>
+          )}
+          {state !== 'loading' && state !== 'error' && (
+            <div className="jm-sign-in">
+              <button type="button" disabled={pending} onClick={() => setShowWali(true)}>
+                {state === 'start' && !isWali ? waliCopy[language].join : waliCopy[language].title}
+              </button>
+            </div>
+          )}
+          {!isWali && (
             <div className="jm-sign-in">
               <a href={CONFIG.site.basePath + '/auth/firebase/participation'}>{text.settings}</a>
             </div>
@@ -67,5 +91,13 @@ export function OnboardingView() {
         </section>
       </div>
     </main>
+    <WaliCreateView isOpen={showWali} onClose={() => setShowWali(false)} language={language} />
+    {canReview && <MatchMaking isOpen={reviews} initialLanguage={language} onClose={() => setReviews(false)}
+      onVideo={import.meta.env.VITE_JM_SUPERVISED_VIDEO !== 'sandbox' ? undefined : request => {
+        setReviews(false);
+        setVideo(request);
+      }} />}
+    {canReview && video && <ChatVideo request={video} onClose={() => setVideo(undefined)} />}
+    </>
   );
 }

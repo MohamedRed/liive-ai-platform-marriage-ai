@@ -10,7 +10,7 @@ import { ProposalDialog } from './proposals/dialog';
 import { decide, percentage, useProposals } from './proposals/service';
 
 export type VideoRequest = { uid: string; revision: string; language: Language };
-type VideoAction = { onVideo?: (request: VideoRequest) => void };
+type VideoAction = { initialLanguage?: Language; onVideo?: (request: VideoRequest) => void };
 
 function Decision({ uid, row, language, multiple, onVideo }: VideoAction & {
   uid: string; row: Proposal | Review; language: Language; multiple: boolean;
@@ -82,10 +82,10 @@ function Proposals({ language, onVideo }: VideoAction & { language: Language }) 
   );
 }
 
-export function MatchMaking({ isOpen, onClose, onVideo }: DialogProps & VideoAction) {
+export function MatchMaking({ isOpen, onClose, onVideo, initialLanguage }: DialogProps & VideoAction) {
   if (!isOpen) return null;
   return (
-    <ProposalDialog title="title" onClose={onClose}>
+    <ProposalDialog initialLanguage={initialLanguage} title="title" onClose={onClose}>
       {language => <Proposals language={language} onVideo={onVideo} />}
     </ProposalDialog>
   );

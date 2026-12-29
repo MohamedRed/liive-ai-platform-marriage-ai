@@ -1,0 +1,17 @@
+.jm-wali form { display: grid; gap: 16px; margin-block: 18px; }
+.jm-wali form p { margin-block: 0; }
+.jm-wali label { display: grid; gap: 6px; }
+.jm-review .jm-wali :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #94a399;
+  border-radius: 8px;
+  padding: 12px;
+  font: 400 1rem/1.5 system-ui, sans-serif;
+  color: inherit;
+  background: white;
+}
+.jm-wali code { display: block; font: 600 clamp(14px, 3vw, 20px)/1.6 monospace; user-select: all; }
+.jm-wali form button, .jm-wali article > button:first-of-type:not(:last-child) { background: #214c39; color: white; }
+.jm-wali article > button { display: block; }

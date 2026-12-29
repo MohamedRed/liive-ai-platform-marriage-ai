@@ -71,17 +71,15 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Wali relationship records: readable by the user or wali named on the doc.
-    match /WALI_INFO/{waliInfoId} {
-      allow read: if isSignedIn()
-        && (resource.data.userId == request.auth.uid || resource.data.waliId == request.auth.uid);
-      allow write: if false;
+    // Only the server can resolve invitations and project the caller's assignments.
+    match /WALI_INVITATIONS/{document=**} {
+      allow read, write: if false;
     }
-
-    match /USER_WALI_RELATION_VERIFICATIONS/{verificationId} {
-      allow read: if isSignedIn()
-        && (resource.data.userId == request.auth.uid || resource.data.waliId == request.auth.uid);
-      allow write: if false;
+    match /WALI_INFO/{document=**} {
+      allow read, write: if false;
+    }
+    match /USER_WALI_RELATION_VERIFICATIONS/{document=**} {
+      allow read, write: if false;
     }
 
     // Provider identifiers and verified ages are never client-readable.

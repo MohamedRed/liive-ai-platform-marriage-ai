@@ -5,8 +5,7 @@ const { execFileSync } = require('node:child_process');
 const { createRequire } = require('node:module');
 const { join } = require('node:path');
 const backend = createRequire(join(__dirname, '../../functions-nodejs/package.json'));
-const { RelationshipType } = backend('@livve-1/database-types');
-const { buildVerifiedWaliRelationPayload } = backend('./lib/domains/marriage/wali-verification');
+const { connectWali } = require('./wali.cjs');
 const { initializeRegistration } = backend('./lib/domains/users/registration');
 const { recordReferral, setPartnerPreferences, setNetworkParticipation } = backend('./lib/domains/users');
 
@@ -21,12 +20,8 @@ async function seedParticipant(db, auth, provider, gender, lookingFor) {
 
   // Reported age deliberately disagrees with both external outcomes.
   const wali = randomUUID();
-  const proof = buildVerifiedWaliRelationPayload(uid, wali, Object.values(RelationshipType)[0], new Date());
-  const batch = db.batch();
-  batch.update(db.doc('USER_INFO/' + uid), { age: 26, gender, lookingFor: [lookingFor] });
-  batch.create(db.doc('WALI_INFO/' + wali), { userId: uid, waliId: wali });
-  batch.create(db.doc('USER_WALI_RELATION_VERIFICATIONS/' + uid + '_' + wali), proof);
-  await batch.commit();
+  await initializeRegistration(db, await auth.createUser({ uid: wali }));
+  await db.doc('USER_INFO/' + uid).update({ age: 26, gender, lookingFor: [lookingFor] });
   const preferences = {
     requestId: randomUUID(), expectedRevision: null, ageRange: { min: 27, max: 29 },
     geography: { home: gender === 'male' ? 'stockholm' : 'uppsala', maxDistanceKm: 64,
@@ -36,8 +31,6 @@ async function seedParticipant(db, auth, provider, gender, lookingFor) {
   const [first, second] = await Promise.all([provider.start(uid), provider.start(uid)]);
   assert.equal(first.url, second.url);
   assert.equal((await provider.start(uid)).url, first.url);
-  await provider.start(wali);
-  await provider.finish(wali, 46);
   return { uid, wali };
 }
 
@@ -62,6 +55,7 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
     });
   }
   await provider.finish(direct, 28);
+  await connectWali(provider, direct, wa);
   const queue = db.doc('MATCHING_REFRESH_QUEUE/' + invited);
   const previous = (await queue.get()).get('requestId');
   const unverified = await provider.sessionOf(invited);
@@ -79,6 +73,7 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
   probe('underage');
   await provider.start(invited);
   const adult = await provider.finish(invited, 28);
+  await connectWali(provider, invited, wali);
   assert.notEqual(minor.id, adult.id);
   const proof = db.doc('ID_VERIFICATIONS/' + invited);
   const verified = (await proof.get()).data();
@@ -144,6 +139,7 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
     auth: caller(next.uid), data: { enabled: true, consentVersion: 'unified-network-v1' },
   });
   await provider.finish(next.uid, 28);
+  await connectWali(provider, next.uid, next.wali);
   probe('refresh', next.uid);
   const { checkProposals } = require('./proposals.cjs');
   await checkProposals({ db, auth, browser, url, direct, other: next.uid });

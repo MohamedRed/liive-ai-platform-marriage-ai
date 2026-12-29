@@ -1,12 +1,11 @@
 import {lazy, Suspense} from 'react';
-import {Outlet} from 'react-router-dom';
+import {Navigate, Outlet} from 'react-router-dom';
 
 import {MainLayout} from 'src/layouts/main';
 import {SimpleLayout} from 'src/layouts/simple';
 
 import {SplashScreen} from 'src/components/loading-screen';
 
-import {WaliOnboarding} from "../../sections/assistant/wali-onboarding";
 
 // ----------------------------------------------------------------------
 
@@ -86,7 +85,7 @@ export const mainRoutes = [
       {
         path: 'wali/onboarding',
         children: [
-          { path: ':id', element: <WaliOnboarding/> }
+          { path: ':id', element: <Navigate replace to="/dashboard/onboarding" /> }
         ]
       },
       {
