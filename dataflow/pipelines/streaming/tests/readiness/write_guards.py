@@ -133,13 +133,13 @@ class WriteGuardsChecks:
         )
         namespace = {
             "beam": types.SimpleNamespace(ParDo=lambda sink: ("ParDo", sink)),
-            "WriteToDLQFn": lambda path: ("DLQ", path),
+            "WriteToDLQFn": lambda path, stage: ("DLQ", path, stage),
             "known_args": types.SimpleNamespace(dlq_gcs_path="gs://synthetic-test/dlq"),
         }
         exec(compile(ast.Module(body=[factory], type_ignores=[]), "<dlq-factory>", "exec"), namespace)
         self.assertEqual(
             namespace["dlq_sink"]("SyntheticErrors"),
-            ("ParDo", ("DLQ", "gs://synthetic-test/dlq")),
+            ("ParDo", ("DLQ", "gs://synthetic-test/dlq", "SyntheticErrors")),
         )
 
     def test_final_selection_joins_keyed_reranking_results_only(self):

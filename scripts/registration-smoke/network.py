@@ -4,6 +4,7 @@ import sys
 
 from google.cloud import firestore
 
+from dataflow.pipelines.streaming.transforms.network_source import current_member, eligible_pair
 from dataflow.pipelines.streaming.transforms.eligibility import is_candidate_hard_eligible
 from dataflow.pipelines.streaming.transforms.live_refresh_store import RefreshStore
 from dataflow.pipelines.streaming.transforms.live_refresh_records import SupersededRefresh
@@ -15,6 +16,10 @@ state, direct, invited = sys.argv[1:]
 db = firestore.Client(project="demo-just-married")
 store = RefreshStore(db)
 left, right = store.source(direct), store.source(invited)
+
+legacy_a, legacy_b = current_member(db, direct), current_member(db, invited)
+assert legacy_a["versions"] == left["versions"] and legacy_b["versions"] == right["versions"]
+assert eligible_pair(legacy_a, legacy_b) == (state == "enrolled")
 
 if state == "registered":
     assert not left["eligible"] and not right["eligible"]

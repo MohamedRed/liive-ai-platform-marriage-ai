@@ -16,8 +16,8 @@ class ProfileHistoryChecks:
         streaming_source = read_graph()
 
         self.assertIn("class ParseFirestoreTriggerEventDoFn", common_source)
-        self.assertIn("def _raw_data_for_dlq", common_source)
-        self.assertIn("raw_data = self._raw_data_for_dlq(element)", common_source)
+        self.assertNotIn("_raw_data_for_dlq", common_source)
+        self.assertIn("route_message(element)", common_source)
         self.assertIn("yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG", common_source)
         self.assertIn("parsing_errors | \"DLQ_ParsingErrors\" >> dlq_sink(\"ParsingErrors\")", streaming_source)
         self.assertNotIn("element.data[:200]", common_source)
@@ -40,7 +40,7 @@ class ProfileHistoryChecks:
 
     def test_fetch_full_qas_setup_failures_are_tagged_not_raised(self):
         streaming_source = read_graph()
-        common_source = read("dataflow/pipelines/streaming/transforms/common.py")
+        common_source = read("dataflow/pipelines/streaming/transforms/full_answers.py")
 
         self.assertIn("FetchFullQAsDoFn.OUTPUT_ERROR_TAG", common_source)
         self.assertIn("setup_error_message", common_source)
@@ -55,7 +55,7 @@ class ProfileHistoryChecks:
 
     def test_fetch_full_qas_input_keying_errors_are_tagged_not_inline_lambda_failures(self):
         streaming_source = read_graph()
-        common_source = read("dataflow/pipelines/streaming/transforms/common.py")
+        common_source = read("dataflow/pipelines/streaming/transforms/full_answers.py")
 
         self.assertIn("class KeyProfileForQAFetchDoFn", common_source)
         self.assertIn("OUTPUT_ERROR_TAG = 'error'", common_source)
@@ -208,7 +208,7 @@ class ProfileHistoryChecks:
         try:
             common = importlib.import_module("dataflow.pipelines.streaming.transforms.common")
             with tempfile.TemporaryDirectory() as temp_dir:
-                dlq_writer = common.WriteToDLQFn(temp_dir)
+                dlq_writer = common.WriteToDLQFn(temp_dir, "ParsingErrors")
                 maybe_output = dlq_writer.process(({"user_id": "user-1", "payload": b"bad"}, RuntimeError("boom")))
                 if maybe_output is not None:
                     list(maybe_output)
@@ -224,8 +224,7 @@ class ProfileHistoryChecks:
                 else:
                     sys.modules[name] = original
 
-        self.assertEqual(record["failed_element"]["user_id"], "user-1")
-        self.assertEqual(record["failed_element"]["payload"], "bad")
-        self.assertIn("RuntimeError: boom", record["error_message"])
-        self.assertIn("timestamp_utc", record)
-        self.assertIn("error_traceback", record)
+        self.assertEqual(set(record), {"stage", "timestamp_utc"})
+        self.assertEqual(record["stage"], "ParsingErrors")
+        for private in ("user-1", "bad", "boom"):
+            self.assertNotIn(private, json.dumps(record))

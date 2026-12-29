@@ -25,7 +25,7 @@ def is_newer_refresh(existing: Mapping, incoming_window):
 
 def commit_refresh_document(
     db, doc_ref, payload, incoming_window, *,
-    accept=None, fingerprint_field=None,
+    accept=None, fingerprint_field=None, current=None,
 ):
     """Atomically compare and write; return True only for a changed document.
 
@@ -39,6 +39,8 @@ def commit_refresh_document(
     def apply(transaction):
         snapshot = doc_ref.get(transaction=transaction)
         existing = (snapshot.to_dict() or {}) if snapshot.exists else {}
+        if current is not None and not current(transaction):
+            return False
         if not is_newer_refresh(existing, incoming_window):
             return False
         if (

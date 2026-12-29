@@ -93,7 +93,9 @@ jobs:
           python3 -m unittest dataflow.pipelines.streaming.tests.test_template_delivery -v
 
       - name: Test streaming imports and real Beam data contracts
-        run: python3 -m unittest dataflow.pipelines.streaming.tests.test_streaming_runtime_contracts -v
+        run: |
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_end_to_end -v
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_streaming_runtime_contracts -v
 
       - name: Evaluate matching metrics on synthetic fixtures
         run: |

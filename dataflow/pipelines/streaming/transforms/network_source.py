@@ -79,7 +79,10 @@ def read_network_source(db, user, transaction, relations, *, now=None):
     identity_doc = read(MARRIAGE["IDENTITY_VERIFICATIONS"], user)
     profile = {**snapshot_data(profile_doc), "id": user} if profile_doc.exists else None
     identity = snapshot_data(identity_doc)
-    questions = snapshot_data(qa_doc).get("questions", {})
+    qa_data = snapshot_data(qa_doc)
+    if qa_doc.exists and qa_data.get("userId") != user:
+        raise ValueError("Q&A owner mismatch")
+    questions = qa_data.get("questions", {})
     if not isinstance(questions, dict):
         raise ValueError("Invalid authoritative Q&A map")
 
@@ -114,3 +117,42 @@ def read_network_source(db, user, transaction, relations, *, now=None):
         "identity": {"status": "verified"} if bounds else {},
         "wali": wali, "eligible": eligible,
     }
+
+
+def network_member(db, user, transaction=None):
+    from google.cloud.firestore_v1.base_query import FieldFilter
+    relations = (
+        db.collection(MARRIAGE["USER_WALI_RELATION_VERIFICATIONS"])
+        .where(filter=FieldFilter("userId", "==", user))
+        .where(filter=FieldFilter("status", "==", "verified"))
+    )
+    return read_network_source(db, user, transaction, relations)
+
+
+def current_member(db, user):
+    """Take a single, consistent read for legacy transforms without their own transaction."""
+    from google.cloud import firestore
+
+    @firestore.transactional
+    def read(tx):
+        return network_member(db, user, tx)
+
+    return read(db.transaction(read_only=True))
+
+
+def eligible_pair(first, second):
+    from .eligibility import is_candidate_hard_eligible
+    return first["eligible"] and second["eligible"] and is_candidate_hard_eligible(
+        first["profile"], second["profile"], second["identity"], second["wali"])
+
+
+def ranking_current(db, transaction, result):
+    source = network_member(db, result["user_id"], transaction)
+    if source["versions"] != result.get("participantVersions"):
+        return False
+    expected = result.get("candidateVersions", {})
+    for row in result["matches"]:
+        other = network_member(db, row["id"], transaction)
+        if expected.get(row["id"]) != other["versions"] or not eligible_pair(source, other):
+            return False
+    return True

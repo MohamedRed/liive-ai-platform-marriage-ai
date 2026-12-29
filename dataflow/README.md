@@ -48,7 +48,7 @@ The streaming pipeline processes user profile updates in real-time:
 4. Stores embeddings in Pinecone vector database
 5. Queries for potential matches based on vector similarity
 6. Reranks matches based on compatibility scoring
-7. Calculates truth/lying scores for user responses
+7. Rechecks hard constraints and current source versions
 8. Updates matches in Firestore
 9. Optionally triggers notifications or voice agent interactions
 
@@ -224,6 +224,8 @@ installing `dataflow/pipelines/streaming/requirements.txt`, so missing runtime
 packages fail before deployment.
 
 ### Streaming graph and refresh window contract
+
+In both modes a confirmed answer event contains routing information only. The outbox publisher constructs an allowlist on every delivery and retry. A legacy consumer reads the current question and answer from the same verified Firestore snapshot as the participant. Old event bodies cannot supply an answer. Both ranking passes use current Q&A and reject superseded evidence. Dead-letter records contain the processing stage and UTC time only. Use the protected durable work queue for recovery.
 
 The legacy graph (`--adaptive_refresh_live=false`) uses fixed event-time windows of 15 seconds by default
 (`--matching_window_seconds`, or `MATCHING_WINDOW_SECONDS` in deployment config).

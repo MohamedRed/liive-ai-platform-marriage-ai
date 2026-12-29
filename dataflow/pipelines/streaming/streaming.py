@@ -137,9 +137,9 @@ def run_streaming_pipeline(argv=None, *, build_only=False):
 
     pipeline = beam.Pipeline(options=pipeline_options)
     with (nullcontext(pipeline) if build_only else pipeline):
-        def dlq_sink(_label):
+        def dlq_sink(label):
             # The caller supplies a unique outer transform label.
-            return beam.ParDo(WriteToDLQFn(known_args.dlq_gcs_path))
+            return beam.ParDo(WriteToDLQFn(known_args.dlq_gcs_path, label))
 
         # --- Branch 1: Immediate Profile Updates (Triggered by Answer Update) ---
         immediate_events = (

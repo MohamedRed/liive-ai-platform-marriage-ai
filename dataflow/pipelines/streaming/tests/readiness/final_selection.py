@@ -17,7 +17,8 @@ class FinalSelectionChecks:
 
     def test_scoreboard_cleanup_removes_stale_question_evidence_before_reembedding(self):
         streaming_source = read_graph()
-        scoreboard_source = read("dataflow/pipelines/streaming/transforms/scoreboard.py")
+        scoreboard_source = "\n".join(read("dataflow/pipelines/streaming/transforms/" + file + ".py")
+                                      for file in ("scoreboard", "scoreboard_candidates", "scoreboard_cleanup"))
 
         self.assertIn("DeleteStaleScoreboardEvidence", streaming_source)
         self.assertLess(
@@ -32,7 +33,8 @@ class FinalSelectionChecks:
 
     def test_scoreboard_setup_failures_are_tagged_not_raised(self):
         streaming_source = read_graph()
-        scoreboard_source = read("dataflow/pipelines/streaming/transforms/scoreboard.py")
+        scoreboard_source = "\n".join(read("dataflow/pipelines/streaming/transforms/" + file + ".py")
+                                      for file in ("scoreboard", "scoreboard_candidates", "scoreboard_cleanup"))
 
         for class_name in (
             "DeleteStaleScoreboardEvidenceDoFn",
@@ -59,7 +61,8 @@ class FinalSelectionChecks:
         self.assertNotIn("Firestore client not initialized in scoreboard cleanup", scoreboard_source)
 
     def test_scoreboard_candidate_fetch_dlqs_missing_triggering_profile(self):
-        scoreboard_source = read("dataflow/pipelines/streaming/transforms/scoreboard.py")
+        scoreboard_source = "\n".join(read("dataflow/pipelines/streaming/transforms/" + file + ".py")
+                                      for file in ("scoreboard", "scoreboard_candidates", "scoreboard_cleanup"))
 
         self.assertIn('"error_message": "Triggering profile unavailable for candidate fetch"', scoreboard_source)
         self.assertIn('"triggering_user_id": triggering_user_id', scoreboard_source)
@@ -192,9 +195,9 @@ class FinalSelectionChecks:
             streaming_source.index('| "HandleMatchActions"'),
         )
         self.assertIn("class FinalMatchEligibilityGateDoFn", final_gate_source)
-        self.assertIn("is_candidate_hard_eligible", final_gate_source)
-        self.assertIn("candidate_identity_verification_coll", final_gate_source)
-        self.assertIn("candidate_wali_verification_coll", final_gate_source)
+        self.assertIn("eligible_pair(source, other)", final_gate_source)
+        self.assertIn("participantVersions", final_gate_source)
+        self.assertIn("candidateVersions", final_gate_source)
         self.assertIn("match.get('id')", final_gate_source)
         self.assertIn("filtered_matches", final_gate_source)
 

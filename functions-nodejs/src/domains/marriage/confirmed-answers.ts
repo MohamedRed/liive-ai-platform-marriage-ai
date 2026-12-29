@@ -83,7 +83,7 @@ export async function saveConfirmedAnswer(db: Firestore, uid: string, data: unkn
     }
     const now = Timestamp.now();
     const payload = buildMatchingEventPayload({
-      userID: uid, questionId: id, questionText: question, answer, layer, section,
+      userID: uid, questionId: id, layer,
     });
     transaction.update(qa, {
       ["questions." + id]: {

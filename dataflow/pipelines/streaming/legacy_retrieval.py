@@ -7,9 +7,9 @@ from .transforms.embedding import GenerateEmbeddingsForStatements
 from .transforms.pinecone_ops import (
     DeleteStaleQuestionVectors, QueryMatchesFromPinecone, StoreIndividualEmbeddingsInPinecone,
 )
-from .transforms.scoreboard import (
-    DeleteStaleScoreboardEvidence, WriteToScoreboard, FetchTopCandidatesFromScoreboard,
-)
+from .transforms.scoreboard import WriteToScoreboard
+from .transforms.scoreboard_cleanup import DeleteStaleScoreboardEvidence
+from .transforms.scoreboard_candidates import FetchTopCandidatesFromScoreboard
 from .transforms.answer_parsing import ParseAnswerIntoStatements
 from .transforms.scoreboard_update_input import ExtractTriggeringUserIdAfterScoreboardUpdate
 

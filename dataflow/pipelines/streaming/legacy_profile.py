@@ -4,18 +4,16 @@ import apache_beam as beam
 from apache_beam.transforms.window import FixedWindows
 from .common.definitions import COLLECTIONS
 from .transforms.common import (
-    ParseFirestoreTriggerEventDoFn, DebugLogDoFn, FetchUserHistoryDoFn, FetchFullQAsForUser,
+    ParseFirestoreTriggerEventDoFn, DebugLogDoFn, FetchUserHistoryDoFn,
 )
 from .transforms.profile_processing import ProcessAndValidateProfile
-from .transforms.reranking import CalculateLyingScoreDoFn, UpdateLyingScoreDoFn
+from .transforms.full_answers import FetchFullQAsForUser
 from .transforms.profile_summarization import GenerateAndStoreProfileSummary
-from .transforms.lying_score_input import FormatForLyingScore
 from .transforms.refresh_metrics import ObserveRefreshDoFn
 from .transforms.adaptive_refresh import AnalyzeRefreshTiming
 
 
 def build_profile(immediate_events, known_args, dlq_sink):
-    user_info_collection = COLLECTIONS['USERS']['USER_INFO']
     qa_collection_name = COLLECTIONS['MARRIAGE']['QAS']
     profile_summaries_collection = COLLECTIONS['MARRIAGE_APP_SPECIFIC']['PROFILE_SUMMARIES']
     parsed_event_data, parsing_errors = (
@@ -36,8 +34,7 @@ def build_profile(immediate_events, known_args, dlq_sink):
     processed_profile_results = (
         parsed_event_data # Contains user_id and potentially changed fields
         | "ProcessUserProfileData" >> ProcessAndValidateProfile(
-            project_id=known_args.project,
-            collection_name=user_info_collection
+            project_id=known_args.project
         )
     )
     processed_profile_results.error | "DLQ_ProfileProcessingErrors" >> dlq_sink("ProfileProcessingErrors")
@@ -86,30 +83,4 @@ def build_profile(immediate_events, known_args, dlq_sink):
     summary_results_tuple.storage_errors | "DLQ_SummaryStorageErrors" >> dlq_sink("SummaryStorageErrors")
     summary_results_tuple.main | "DebugLogStoredSummaries" >> beam.ParDo(DebugLogDoFn("StoredSummaries"))
 
-    lying_score_input_results = (
-        parsed_event_data
-        | "FormatForLyingScore" >> FormatForLyingScore()
-    )
-    lying_score_input_results.error | "DLQ_LyingScoreInputErrors" >> dlq_sink("LyingScoreInputErrors")
-    lying_score_input = lying_score_input_results.main
-
-    lying_score_input | "DebugLogLyingScoreInput" >> beam.ParDo(DebugLogDoFn("LyingScoreInput"))
-
-    calculated_lying_scores_results = (
-        lying_score_input
-        | "CalculateLyingScores" >> beam.ParDo(CalculateLyingScoreDoFn(project_id=known_args.project))
-          .with_outputs(CalculateLyingScoreDoFn.OUTPUT_ERROR_TAG, main='main')
-    )
-    lying_score_errors = calculated_lying_scores_results[CalculateLyingScoreDoFn.OUTPUT_ERROR_TAG]
-    lying_score_errors | "DLQ_LyingScoreErrors" >> dlq_sink("LyingScoreErrors")
-    calculated_lying_scores = calculated_lying_scores_results.main
-    calculated_lying_scores | "DebugLogCalculatedLyingScores" >> beam.ParDo(DebugLogDoFn("CalculatedLyingScores"))
-
-    update_lying_score_results = ( # Sink operation
-        calculated_lying_scores
-        | "UpdateLyingScoresInProfile" >> beam.ParDo(UpdateLyingScoreDoFn(project_id=known_args.project))
-          .with_outputs(UpdateLyingScoreDoFn.OUTPUT_ERROR_TAG, main='main')
-    )
-    update_lying_score_errors = update_lying_score_results[UpdateLyingScoreDoFn.OUTPUT_ERROR_TAG]
-    update_lying_score_errors | "DLQ_UpdateLyingScoreErrors" >> dlq_sink("UpdateLyingScoreErrors")
     return processed_profile_data, user_history_keyed

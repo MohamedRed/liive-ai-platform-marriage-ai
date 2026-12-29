@@ -12,13 +12,12 @@ from datetime import timedelta
 from uuid import uuid4
 
 from google.cloud import firestore
-from google.cloud.firestore_v1.base_query import FieldFilter
 from .live_refresh_records import (LEASE_SECONDS, SupersededRefresh, owns_attempt,
                                    snapshot_data, utcnow)
 from .live_vector_registry import VectorRegistry
 
 from ..common.definitions import COLLECTIONS
-from .network_source import read_network_source
+from .network_source import network_member
 from ..utils.incremental_refresh import embedding_recipe, restore_query_cache
 from ..utils.matching_policy import defaults_from_args, runtime_recipe, legacy_runtime_recipe, resolve_policy
 
@@ -66,12 +65,7 @@ class RefreshStore(VectorRegistry):
         return apply(self.db.transaction())
 
     def source(self, user, transaction=None):
-        relations = (
-            self.db.collection(COLLECTIONS["MARRIAGE"]["USER_WALI_RELATION_VERIFICATIONS"])
-            .where(filter=FieldFilter("userId", "==", user))
-            .where(filter=FieldFilter("status", "==", "verified"))
-        )
-        return read_network_source(self.db, user, transaction, relations)
+        return network_member(self.db, user, transaction)
 
     def wake(self, user, recovery=False):
         """Accept a wakeup idempotently; do not replace a newer producer token."""

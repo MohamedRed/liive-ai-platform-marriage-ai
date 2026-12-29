@@ -3,6 +3,7 @@ import * as admin from "firebase-admin";
 import { firestore } from "firebase-admin";
 import { PubSub } from "@google-cloud/pubsub";
 
+import { isQuestionLayer } from "./request-validation";
 import { QuestionLayer } from "@livve-1/database-types";
 
 export const MATCHING_TOPIC_ENV = "USER_PROFILE_UPDATED_PUBSUB_TOPIC";
@@ -26,10 +27,7 @@ export type MatchingEventPayload = {
   user_id: string;
   triggering_qa: {
     qa_id: string;
-    question?: string;
-    answer?: string;
     layer: QuestionLayer;
-    section?: string;
   };
   published_at: string;
 };
@@ -37,10 +35,7 @@ export type MatchingEventPayload = {
 export type MatchingEventParams = {
   userID: string;
   questionId: string;
-  questionText: string;
-  answer: string;
   layer: QuestionLayer;
-  section?: string;
 };
 
 export function buildMatchingEventPayload(params: MatchingEventParams): MatchingEventPayload {
@@ -50,10 +45,6 @@ export function buildMatchingEventPayload(params: MatchingEventParams): Matching
     triggering_qa: {
       qa_id: params.questionId,
       layer: params.layer,
-      ...(!adaptiveRefreshEnabled() && {
-        question: params.questionText, answer: params.answer,
-        ...(params.section ? { section: params.section } : {}),
-      }),
     },
     published_at: new Date().toISOString(),
   };
@@ -72,7 +63,7 @@ export function queueMatchingEvent(
   transaction.set(matchingEventRef, {
     status: "pending",
     attempts: 0,
-    payload,
+    payload: routingPayload(payload),
     userId: payload.user_id,
     questionId: payload.triggering_qa.qa_id,
     createdAt: timestamp,
@@ -105,13 +96,23 @@ function matchingTopic() {
   return pubSub.topic(prefix + name);
 }
 
-export async function publishMatchingEvent(payload: MatchingEventPayload, eventId: string): Promise<void> {
-  // Old outbox records can carry full answers. Enforce today's wire contract on retries too.
-  const { event_type, user_id, published_at, triggering_qa } = payload;
+// Old pending records can carry full answers. Construct a new object at
+// both persistence and delivery boundaries, including scheduled retries.
+export function routingPayload(payload: MatchingEventPayload): MatchingEventPayload {
+  const { user_id, published_at, triggering_qa } = payload;
   const { qa_id, layer } = triggering_qa;
-  const data = adaptiveRefreshEnabled()
-    ? { event_type, user_id, published_at, triggering_qa: { qa_id, layer } }
-    : payload;
+  if (payload.event_type !== "qa_answer_updated" || !isQuestionLayer(layer) ||
+      typeof qa_id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(qa_id) ||
+      typeof user_id !== "string" || !user_id || user_id.includes("/") ||
+      typeof published_at !== "string" || new Date(published_at).toISOString() !== published_at) {
+    throw new Error("Invalid matching event.");
+  }
+  return { event_type: "qa_answer_updated", user_id, published_at, triggering_qa: { qa_id, layer } };
+}
+
+export async function publishMatchingEvent(payload: MatchingEventPayload, eventId: string): Promise<void> {
+  const data = routingPayload(payload);
+  const { event_type, user_id, triggering_qa: { qa_id } } = data;
   await matchingTopic().publishMessage({
     data: Buffer.from(JSON.stringify(data)),
     attributes: { event_type, user_id, question_id: qa_id, event_id: eventId },
@@ -121,6 +122,9 @@ export async function publishMatchingEvent(payload: MatchingEventPayload, eventI
 export async function markMatchingEventPublished(db: firestore.Firestore, id: string): Promise<void> {
   await db.collection(MATCHING_EVENT_OUTBOX_COLLECTION).doc(id).update({
     status: "published",
+    "payload.triggering_qa.answer": firestore.FieldValue.delete(),
+    "payload.triggering_qa.question": firestore.FieldValue.delete(),
+    "payload.triggering_qa.section": firestore.FieldValue.delete(),
     lastError: firestore.FieldValue.delete(),
     deadLetteredAt: firestore.FieldValue.delete(),
     publishedAt: firestore.FieldValue.serverTimestamp(),

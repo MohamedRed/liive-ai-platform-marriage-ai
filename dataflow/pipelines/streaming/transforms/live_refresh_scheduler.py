@@ -7,7 +7,7 @@ has one pending timer; later arrivals cannot keep postponing it.
 
 from __future__ import annotations
 
-import json
+from .event_routing import route_message
 import logging
 import time
 from typing import Tuple
@@ -37,22 +37,8 @@ def retry_delay_seconds(failures):
 
 
 def decode_request(message):
-    data = json.loads(message.data.decode("utf-8"))
-    user = data.get("user_id")
-    kind = data.get("event_type")
-    if not isinstance(user, str) or not user.strip() or user.strip() != user or "/" in user or len(user.encode("utf-8")) > 1500 or user in (".", ".."):
-        raise ValueError("Invalid refresh user key")
-    if kind not in ("qa_answer_updated", "matching_refresh_requested"):
-        raise ValueError("Unknown refresh event type")
-    attrs = getattr(message, "attributes", None) or {}
-    if attrs.get("user_id", user) != user or attrs.get("event_type", kind) != kind:
-        raise ValueError("Inconsistent refresh routing")
-    if kind == "qa_answer_updated":
-        qa = data.get("triggering_qa")
-        qid = qa.get("qa_id") if isinstance(qa, dict) else None
-        if not isinstance(qid, str) or not qid.strip() or attrs.get("question_id", qid) != qid:
-            raise ValueError("Invalid answer routing")
-    return user, kind == "matching_refresh_requested"
+    user, question = route_message(message)
+    return user, question is None
 
 
 class DecodeLiveRefreshDoFn(beam.DoFn):

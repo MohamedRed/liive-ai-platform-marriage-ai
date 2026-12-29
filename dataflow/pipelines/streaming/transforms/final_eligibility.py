@@ -17,8 +17,7 @@ import apache_beam as beam
 from apache_beam.metrics import Metrics
 from google.cloud import firestore
 
-from .eligibility import is_candidate_hard_eligible
-from ..common.definitions import COLLECTIONS
+from .network_source import current_member, eligible_pair
 
 logger = logging.getLogger(__name__)
 
@@ -35,9 +34,6 @@ class FinalMatchEligibilityGateDoFn(beam.DoFn):
         self.filtered_counter = Metrics.counter(self.__class__.__name__, "final_ineligible_matches_filtered")
         self.passed_counter = Metrics.counter(self.__class__.__name__, "final_eligible_matches_passed")
         self.error_counter = Metrics.counter(self.__class__.__name__, "final_eligibility_errors")
-        self.profiles_collection = COLLECTIONS["USERS"]["USER_INFO"]
-        self.candidate_identity_verification_coll = COLLECTIONS["MARRIAGE"]["IDENTITY_VERIFICATIONS"]
-        self.candidate_wali_verification_coll = COLLECTIONS["MARRIAGE"]["USER_WALI_RELATION_VERIFICATIONS"]
         self.setup_error_message = None
 
     def setup(self):
@@ -48,30 +44,6 @@ class FinalMatchEligibilityGateDoFn(beam.DoFn):
         except Exception as e:
             self.setup_error_message = f"FinalMatchEligibilityGateDoFn setup failed: {e}"
             self.logger.error(self.setup_error_message, exc_info=True)
-
-    def _fetch_doc_data(self, collection_name: str, document_id: str) -> Dict[str, Any] | None:
-        if not self.db:
-            return None
-        doc = self.db.collection(collection_name).document(str(document_id)).get()
-        if not doc.exists:
-            return None
-        data = doc.to_dict() or {}
-        data.setdefault("id", str(document_id))
-        return data
-
-    def _match_is_still_eligible(self, triggering_profile: Dict[str, Any], match: Dict[str, Any]) -> bool:
-        matched_user_id = match.get('id')
-        if not matched_user_id:
-            return False
-        candidate_profile = self._fetch_doc_data(self.profiles_collection, matched_user_id)
-        candidate_identity_verification = self._fetch_doc_data(self.candidate_identity_verification_coll, matched_user_id)
-        candidate_wali_verification = self._fetch_doc_data(self.candidate_wali_verification_coll, matched_user_id)
-        return is_candidate_hard_eligible(
-            triggering_profile=triggering_profile,
-            candidate_profile=candidate_profile,
-            candidate_identity_verification=candidate_identity_verification,
-            candidate_wali_verification=candidate_wali_verification,
-        )
 
     def process(self, element: Dict[str, Any]):
         if not self.db:
@@ -103,8 +75,8 @@ class FinalMatchEligibilityGateDoFn(beam.DoFn):
             return
 
         try:
-            triggering_profile = self._fetch_doc_data(self.profiles_collection, user_id)
-            if not triggering_profile:
+            source = current_member(self.db, user_id)
+            if not source["profile"]:
                 self.logger.error(
                     "FinalMatchEligibilityGateDoFn: triggering profile %s unavailable; cannot apply final hard gate.",
                     user_id,
@@ -119,14 +91,24 @@ class FinalMatchEligibilityGateDoFn(beam.DoFn):
                 })
                 return
 
+            if source["versions"] != element.get("participantVersions"):
+                yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": "Superseded ranking"})
+                return
             filtered_matches = []
+            candidate_versions = {}
             removed_count = 0
             for match in matches:
                 if not isinstance(match, dict):
                     removed_count += 1
                     continue
-                if self._match_is_still_eligible(triggering_profile, match):
-                    filtered_matches.append(match)
+                candidate = match.get('id')
+                if not isinstance(candidate, str) or not candidate or "/" in candidate:
+                    removed_count += 1
+                    continue
+                other = current_member(self.db, candidate)
+                if other["versions"] == match.get("candidateVersions") and eligible_pair(source, other):
+                    candidate_versions[candidate] = other["versions"]
+                    filtered_matches.append({k: v for k, v in match.items() if k != "candidateVersions"})
                 else:
                     removed_count += 1
                     self.logger.info(
@@ -139,7 +121,7 @@ class FinalMatchEligibilityGateDoFn(beam.DoFn):
                 self.filtered_counter.inc(removed_count)
             if filtered_matches:
                 self.passed_counter.inc(len(filtered_matches))
-            yield {**element, "matches": filtered_matches}
+            yield {**element, "matches": filtered_matches, "candidateVersions": candidate_versions}
 
         except Exception as e:
             self.error_counter.inc()

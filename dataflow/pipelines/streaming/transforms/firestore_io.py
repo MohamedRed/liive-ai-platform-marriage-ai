@@ -15,6 +15,7 @@ from .match_write_guard import (
     should_apply_match_write,
 )
 
+from .network_source import ranking_current
 from .refresh_write import REFRESH_WINDOW_FIELD, commit_refresh_document
 
 logger = logging.getLogger(__name__)
@@ -113,13 +114,6 @@ class UpdateFirestoreDoFn(beam.DoFn):
                 "last_updated": firestore.SERVER_TIMESTAMP
             }
 
-            # Clean up any None values to avoid writing them explicitly as null in Firestore, if desired.
-            # topMatchPercentage could be None if calculation failed.
-            if top_match_percentage is None:
-                del update_data['topMatchPercentage']
-            # rawTopMatchAiScore could be None if no matches or score extraction failed
-            if raw_top_match_ai_score is None:
-                del update_data['rawTopMatchAiScore']
             if match_write_source_version is None:
                 del update_data['matchWriteSourceVersion']
             # Other numeric fields will default to 0 or 0.0 if not found by .get() and calculation had issues,
@@ -130,6 +124,7 @@ class UpdateFirestoreDoFn(beam.DoFn):
                 accept=lambda existing: should_apply_match_write(
                     existing, match_write_source_version, match_write_fingerprint
                 ),
+                current=lambda tx: ranking_current(self.db, tx, element),
                 fingerprint_field="matchWriteFingerprint",
             )
             if not committed:

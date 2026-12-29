@@ -37,7 +37,7 @@ class NetworkSourceTests(TestCase):
         self.profile = {"preferences": preferences(), "userId": "a", "age": 27, "gender": "male", "lookingFor": ["female"],
                         "matching": {"enabled": True, "consentVersion": CONSENT_VERSION}}
         self.docs = {
-            ("QAS", "a"): {"questions": {}},
+            ("QAS", "a"): {"userId": "a", "questions": {}},
             ("USER_INFO", "a"): self.profile,
             ("ID_VERIFICATIONS", "a"): identity("userId", "a"),
             ("ID_VERIFICATIONS", "w"): identity("waliId", "w"),

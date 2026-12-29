@@ -62,6 +62,7 @@ async function publish() {
     const delivered = (await outbox.get()).data();
     assert.equal(delivered.status, 'published');
     assert.equal(delivered.lastError, undefined);
+    assert.deepEqual(delivered.payload.triggering_qa, { qa_id: questionId, layer: 3 });
     await events.markMatchingEventPublishFailed(db, eventId);
     await events.markMatchingEventDeadLetter(db, eventId);
     assert.equal((await outbox.get()).get('status'), 'published');

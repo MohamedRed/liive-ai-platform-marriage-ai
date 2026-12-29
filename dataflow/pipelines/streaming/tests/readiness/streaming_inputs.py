@@ -6,7 +6,7 @@ from .support import REPO_ROOT, read, read_graph
 
 
 class StreamingInputsChecks:
-    def test_streaming_uses_ptransform_wrappers_and_imports_update_lying_score(self):
+    def test_streaming_uses_ptransform_wrappers_and_no_deception_penalties(self):
         source = read_graph()
         tree = ast.parse(source)
         imported_names = {
@@ -16,7 +16,12 @@ class StreamingInputsChecks:
             for alias in node.names
         }
 
-        self.assertIn("UpdateLyingScoreDoFn", imported_names)
+        self.assertNotIn("UpdateLyingScoreDoFn", imported_names)
+        self.assertNotIn("LyingScore", source)
+        for file in ("reranking", "compatibility_request", "cross_encoding"):
+            text = read(f"dataflow/pipelines/streaming/transforms/{file}.py")
+            self.assertNotIn("LyingScore", text)
+            self.assertNotIn("Truthfulness Score", text)
         self.assertIn("ParseAnswerIntoStatements", imported_names)
         self.assertIn(">> ParseAnswerIntoStatements(", source)
         self.assertNotIn(">> ParseAnswerStatementsDoFn(", source)
@@ -31,50 +36,6 @@ class StreamingInputsChecks:
         self.assertNotIn(".with_outputs(WriteMatchesToFirestore", source)
         self.assertNotIn(".with_outputs(ScheduleDelayedMatching", source)
         self.assertNotIn(".with_outputs(HandleMatchActions", source)
-
-    def test_lying_score_input_format_errors_are_tagged_not_lambda_failures(self):
-        streaming_source = read_graph()
-        formatter_path = REPO_ROOT / "dataflow/pipelines/streaming/transforms/lying_score_input.py"
-        self.assertTrue(formatter_path.exists(), "lying score input formatter transform must exist")
-        formatter_source = formatter_path.read_text()
-
-        self.assertIn("class FormatForLyingScoreDoFn", formatter_source)
-        self.assertIn("FormatForLyingScoreDoFn.OUTPUT_ERROR_TAG", formatter_source)
-        self.assertIn("yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG", formatter_source)
-        self.assertIn('"operation": "format_for_lying_score"', formatter_source)
-        self.assertIn('"Missing fields for lying score input"', formatter_source)
-        self.assertIn('"profile_id": user_id', formatter_source)
-        self.assertIn('"qa_id": question_id', formatter_source)
-        self.assertIn("FormatForLyingScore", streaming_source)
-        self.assertIn("lying_score_input_results.error | \"DLQ_LyingScoreInputErrors\" >> dlq_sink(\"LyingScoreInputErrors\")", streaming_source)
-        self.assertIn("lying_score_input = lying_score_input_results.main", streaming_source)
-        self.assertNotIn("| \"FormatForLyingScore\" >> beam.Map(\n                lambda x:", streaming_source)
-
-    def test_streaming_lying_score_errors_are_tagged_and_written_to_dlq(self):
-        source = read_graph()
-        reranking_source = read("dataflow/pipelines/streaming/transforms/reranking.py")
-
-        reranking_tree = ast.parse(reranking_source)
-        class_error_tags = {
-            node.name: any(
-                isinstance(stmt, ast.Assign)
-                and any(isinstance(target, ast.Name) and target.id == "OUTPUT_ERROR_TAG" for target in stmt.targets)
-                for stmt in node.body
-            )
-            for node in reranking_tree.body
-            if isinstance(node, ast.ClassDef)
-        }
-
-        self.assertTrue(class_error_tags.get("CalculateLyingScoreDoFn"))
-        self.assertTrue(class_error_tags.get("UpdateLyingScoreDoFn"))
-        self.assertIn("calculated_lying_scores_results =", source)
-        self.assertIn(".with_outputs(CalculateLyingScoreDoFn.OUTPUT_ERROR_TAG, main='main')", source)
-        self.assertIn("lying_score_errors | \"DLQ_LyingScoreErrors\" >> dlq_sink(\"LyingScoreErrors\")", source)
-        self.assertIn("calculated_lying_scores = calculated_lying_scores_results.main", source)
-        self.assertIn("update_lying_score_results =", source)
-        self.assertIn(".with_outputs(UpdateLyingScoreDoFn.OUTPUT_ERROR_TAG, main='main')", source)
-        self.assertIn("update_lying_score_errors | \"DLQ_UpdateLyingScoreErrors\" >> dlq_sink(\"UpdateLyingScoreErrors\")", source)
-        self.assertNotIn("raise # Propagate error for DLQ", reranking_source)
 
     def test_streaming_pinecone_embedding_store_errors_are_tagged_and_written_to_dlq(self):
         source = read_graph()

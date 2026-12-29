@@ -12,12 +12,6 @@ class ScoreNormalizationChecks:
         self.assertIn("class StoreIndividualEmbeddingsDoFn", source)
         self.assertNotIn("StorePineconeEmbeddingDoFn", source)
 
-    def test_lying_score_update_uses_concrete_user_info_collection_path(self):
-        source = read("dataflow/pipelines/streaming/transforms/reranking.py")
-
-        self.assertNotIn('collection(COLLECTIONS["USERS"])', source)
-        self.assertIn('COLLECTIONS["USERS"]["USER_INFO"]', source)
-
     def test_ai_score_normalization_handles_0_to_100_and_0_to_1_inputs(self):
         scoring = importlib.import_module("dataflow.pipelines.streaming.transforms.scoring")
 

@@ -72,7 +72,7 @@ def legacy_parameters(parameters):
 
 
 def legacy_runtime_recipe(args=None):
-    return digest(["matching-policy-v2", embedding_recipe(), CROSS_ENCODER_MODEL, sorted(RERANK_MODELS),
+    return digest(["matching-policy-v2", "current-answers-v1", embedding_recipe(), CROSS_ENCODER_MODEL, sorted(RERANK_MODELS),
                    getattr(args, "adaptive_rerank_model", DEFAULT_RERANK_MODEL),
                    getattr(args, "pdf_bucket", ""), getattr(args, "pdf_instructions_path", ""),
                    legacy_parameters(defaults_from_args(args))])
