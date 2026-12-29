@@ -28,6 +28,8 @@ android {
             providers.environmentVariable("JM_DELETION_SANDBOX_PROJECT").orElse("").get())
         resValue("string", "jm_referral_host", signupHost)
         resValue("string", "jm_video_sandbox_host", videoHost)
+        resValue("string", "jm_phone_sandbox_project", providers.environmentVariable("JM_PHONE_SANDBOX_PROJECT").orElse("").get())
+        resValue("string", "jm_phone_app_id", providers.environmentVariable("JM_PHONE_APP_ID").orElse("").get())
         if (signupHost.isNotEmpty()) manifestPlaceholders["jmReferralHost"] = signupHost
         versionCode = 1
         versionName = "0.1.0"
@@ -76,6 +78,7 @@ android {
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation("io.livekit:livekit-android:2.32.0")
+    implementation("com.google.firebase:firebase-auth:23.2.1")
     implementation(composeBom)
     androidTestImplementation(composeBom)
 

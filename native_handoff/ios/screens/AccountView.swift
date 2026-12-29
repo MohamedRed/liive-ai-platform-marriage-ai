@@ -46,7 +46,19 @@ struct AccountView: View {
                 } else {
                     if let message { notice(message) }
                     if account == nil {
-                        entry
+                        PhonePanel(copy: copy, client: client, available: work == nil, referral: referral, clearEmail: {
+                            email = ""
+                            password = ""
+                            first = ""
+                            last = ""
+                            countSignup = false
+                            message = nil
+                        }, enter: { auth in
+                            account = auth
+                            referral = nil
+                            creating = false
+                            request(.refresh)
+                        }) { entry }
                     } else {
                         identity
                         Button(copy.signOut, action: close)
@@ -75,7 +87,7 @@ struct AccountView: View {
     }
 
     private func openSignup(_ url: URL) {
-        guard account == nil, work == nil, client.configured else { return }
+        guard url.scheme == "https", account == nil, work == nil, client.configured else { return }
         let host = Bundle.main.object(forInfoDictionaryKey: "JMReferralHost") as? String ?? ""
         countSignup = false
         referral = SignupReferral(url.absoluteString, host: host)

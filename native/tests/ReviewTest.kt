@@ -1,6 +1,7 @@
 package com.justmarriage.app
 
 fun main() {
+    checkPhone()
     checkVideo()
     checkSignupReferral()
     checkWaliExchange()

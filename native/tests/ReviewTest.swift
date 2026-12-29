@@ -2,6 +2,7 @@ import Foundation
 
 @main struct ReviewTest {
     static func main() throws {
+        checkPhone()
         checkVideo()
         try checkSignupReferral()
         try checkWaliExchange()

@@ -36,7 +36,13 @@ struct AnswerReviewPanel: View {
                 } else if !client.configured {
                     Text(copy.unavailable)
                 } else if account == nil {
-                    login
+                    PhonePanel(copy: copy, client: client, available: !pending, clearEmail: {
+                        email = ""
+                        password = ""
+                    }, enter: { auth in
+                        account = auth
+                        load()
+                    }) { login }
                 } else if let active = review {
                     editor(active)
                 } else if voiceMode {

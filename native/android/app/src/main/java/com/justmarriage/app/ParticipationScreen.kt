@@ -119,7 +119,9 @@ fun ParticipationScreen(
                 }
                 when {
                     !client.configured -> Text(if (settings) copy.networkBuild else copy.proposalBuild)
-                    account == null -> {
+                    account == null -> PhonePanel(copy, client, available,
+                        clearEmail = { email = ""; password = ""; failure = null },
+                        enter = { account = it; request() }) {
                         TextField(email, { email = it }, label = { Text(copy.email) }, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                             enabled = available, modifier = Modifier.fillMaxWidth())

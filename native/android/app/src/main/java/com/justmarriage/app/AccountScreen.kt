@@ -163,7 +163,9 @@ fun AccountScreen(
             }
             when {
                 !client.configured -> Text(copy.proofDisabled)
-                account == null -> {
+                account == null -> PhonePanel(copy, client, ready, referral,
+                    clearEmail = { email = ""; password = ""; first = ""; last = ""; countSignup = false; notice = null },
+                    enter = { account = it; creating = false; request(EntryAction.Refresh) }) {
                     Text(if (creating) copy.signupTitle else copy.signIn, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     Text(copy.signupIntro)
                     if (creating) {

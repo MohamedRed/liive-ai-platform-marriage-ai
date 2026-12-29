@@ -43,7 +43,13 @@ struct ParticipationView: View {
                 if !client.configured {
                     Text(settings ? copy.networkBuild : copy.proposalBuild)
                 } else if account == nil {
-                    login
+                    PhonePanel(copy: copy, client: client, available: work == nil, clearEmail: {
+                        email = ""
+                        password = ""
+                    }, enter: { auth in
+                        account = auth
+                        request()
+                    }) { login }
                 } else if let account {
                     if settings {
                         choices

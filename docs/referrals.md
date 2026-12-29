@@ -23,7 +23,7 @@ The default build does not claim a signup domain. For a separately approved sand
 - Android includes the verified App Link intent filter only when Gradle receives the host. Before signing, review the application ID, signing certificate and the host’s `/.well-known/assetlinks.json` association.
 - For a signed iOS build with Associated Domains enabled, supply the host as an Xcode build setting and use `CODE_SIGN_ENTITLEMENTS=Referral.entitlements`. The team and bundle ID must match the host’s `/.well-known/apple-app-site-association` for this path. The Profile screen handles universal links. A link cannot change the role or account of a signed-in user.
 
-A valid entry opens email signup and offers an unchecked, optional counter. Only a newly created account that selected it sends the code after profile setup and the verification email request. An unsuccessful count has no effect on registration. The app clears the entry on exit, backgrounding or changing to sign-in. The app does not store the code in the profile, local preferences, analytics or the interview. It cannot remove links from the browser or OS history.
+A valid entry opens email signup and offers an unchecked, optional counter. For email signup, only a newly created account that selected it sends the code after profile setup and the verification email request. If the user switches to phone entry, the choice starts unchecked again. Counting requires consent and a new account confirmed by the Firebase result. An unsuccessful count has no effect on registration. The app clears the entry on exit, backgrounding or changing to sign-in. The app does not store the code in the profile, local preferences, analytics or the interview. It cannot remove links from the browser or OS history.
 
 Tests use fictional hosts and codes and the existing emulator counter. Signed domain association, OS delivery of fragments and device behavior remain open. No association files have been published.
 
@@ -36,7 +36,7 @@ Tests use fictional hosts and codes and the existing emulator counter. Signed do
 
 ## Matching participation
 
-Signed-in participants can open **Matching preferences** from the web account menu or **Settings** on the configured native apps. The native screen signs in separately with email and password. It clears its session when the app enters the background or the participant leaves the screen. Reading and withdrawing consent do not depend on holding current identity evidence.
+Signed-in participants can open **Matching preferences** from the web account menu or **Settings** on the configured native apps. The native screen signs in separately with email and password or [sandbox phone entry](identity-verification.md#phone-signup-and-sign-in). It clears its session when the app enters the background or the participant leaves the screen. Reading and withdrawing consent do not depend on holding current identity evidence.
 
 The owner-only `userFunctions-getNetworkParticipation` callable takes an empty object and returns only the current choice and revision. Opt-in through `userFunctions-setNetworkParticipation` requires `enabled: true`, consent version `unified-network-v1` and the revision the participant reviewed as `expectedRevision` (null before the first change). Withdrawal requires only `enabled: false`. The server atomically changes the revision and queues a matching refresh. A delayed opt-in cannot reverse a subsequent withdrawal. Repeating an identical current choice queues no additional work. Registration and attribution cannot set this choice.
 

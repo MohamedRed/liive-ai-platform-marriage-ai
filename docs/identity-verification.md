@@ -20,11 +20,17 @@ In a [configured native sandbox](../native/docs/ANSWER_REVIEW.md), Profile suppo
 
 `identityVerificationFunctions-getIdentityStatus` accepts only an empty object from a signed-in owner. It checks contact verification, resolves the role and reads the bound evidence in a transaction. Its only output is a status. The status display grants no permissions. Checking it never starts a provider session. A separate explicit action starts or resumes verification and only opens hosted HTTPS links on `verify.stripe.com`. Sign in again on return to read current evidence. Clearing the tab or backgrounding the app clears the in-memory Profile session.
 
-Native phone entry and [signed referral routing](referrals.md#native-signup-links) on devices are still open. The native clients and simulated backend have separate tests. Email delivery, hosted verification, return navigation and device behavior require an approved sandbox run.
+Native phone delivery and [signed referral routing](referrals.md#native-signup-links) still need device checks. The native clients and simulated backend have separate tests. Email delivery, hosted verification, return navigation and device behavior require an approved sandbox run.
 
 ## Phone signup and sign-in
 
 Enable the web phone entry only in the intended sandbox build with `VITE_JM_PHONE_AUTH=sandbox`. The same form handles returning users and new numbers. It requests an international phone number and sends a code only after an explicit action. Firebase Auth handles the challenge. A verified phone session requires the signed Firebase phone provider and phone claim. A client-supplied phone number never grants access. The server initializes missing registration records idempotently. Registration does not copy the phone number into the matching profile.
+
+The Android and iOS phone controls require `JM_PHONE_SANDBOX_PROJECT` to match `JM_SANDBOX_PROJECT` and a platform-specific public `JM_PHONE_APP_ID` for that same isolated Firebase project. Turn them off by leaving the phone settings empty. Do not connect a live project or enable real SMS for automated tests. Use Firebase’s approved fictional test numbers for a separately authorized device run. The native controls use the configured Firebase Auth service.
+
+Phone entry is available in Profile, Talk, Matches, Wali and Settings. A new number may create an account from any of those screens. The user requests the challenge and confirms sign-in. Android can also offer explicit confirmation when Firebase verifies the number automatically. A challenge is kept in memory for up to five minutes. The app signs out the named Firebase Auth instance after fetching the ID token. The SDK can persist authentication state during that exchange. Check sign-out, interruptions and storage after process termination on devices.
+
+For Android, register the package and signing fingerprints in the sandbox and check Play Integrity and the Firebase challenge return path. For iOS, check the app ID and the URL scheme in the signed bundle. The app requires the exact Firebase scheme formed from `app-` and the Google app ID with colons replaced by dashes. Check app verification, silent notifications and the Firebase challenge on devices. Configuration checks and offline builds do not establish delivery or abuse resistance.
 
 A successful challenge establishes control of the number. Identity verification, relationship confirmation and matching consent are separate. Optional referral attribution uses the new-account flag and the existing one-time receipt. A returning phone sign-in cannot trigger a new signup count through the form.
 

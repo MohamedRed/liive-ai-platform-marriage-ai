@@ -7,6 +7,9 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
 packages:
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk.git
+    exactVersion: 12.4.0
   LiveKit:
     url: https://github.com/livekit/client-sdk-swift.git
     exactVersion: 2.21.0
@@ -16,6 +19,10 @@ targets:
     platform: iOS
     dependencies:
       - package: LiveKit
+      - package: Firebase
+        product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseCore
     sources:
       - JustMarriage
     info:
@@ -23,6 +30,12 @@ targets:
       properties:
         CFBundleDisplayName: Just Marriage
         JMVoiceSandboxHost: "$(JM_VOICE_SANDBOX_HOST)"
+        JMPhoneSandboxProject: "$(JM_PHONE_SANDBOX_PROJECT)"
+        JMPhoneAppID: "$(JM_PHONE_APP_ID)"
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLSchemes:
+              - "app-$(JM_PHONE_APP_ID:rfc1034identifier)"
         JMVideoSandboxHost: "$(JM_VIDEO_SANDBOX_HOST)"
         NSCameraUsageDescription: "Use your camera when you join a supervised video call."
         NSMicrophoneUsageDescription: "Use your microphone for a voice interview or supervised call you start."

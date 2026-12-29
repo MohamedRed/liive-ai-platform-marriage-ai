@@ -202,7 +202,9 @@ fun AnswerReviewPanel(modifier: Modifier, copy: ReviewLanguage, voiceMode: Boole
             when {
                 voiceMode && !InterviewTicket.configured(host) -> Text(copy.voiceUnavailable)
                 !client.configured -> Text(copy.unavailable)
-                account == null -> {
+                account == null -> PhonePanel(copy, client, !pending,
+                    clearEmail = { email = ""; password = ""; notice = "" },
+                    enter = { account = it; load() }) {
                     TextField(email, { email = it }, label = { Text(copy.email) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         enabled = !pending, modifier = Modifier.fillMaxWidth())
