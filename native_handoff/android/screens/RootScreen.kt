@@ -64,7 +64,7 @@ fun RootScreen(visualScreenKey: String? = null) {
                 AppTab.Matches -> MatchmakingScreen(mod, initialDetail = visualScreen == VisualParityScreen.MatchDetail)
                 AppTab.Profile -> ProfileQuestionnaireScreen(mod)
                 AppTab.Wali -> WaliScreen(mod)
-                AppTab.Settings -> SettingsScreen(mod)
+                AppTab.Settings -> if (visualScreen == null) ParticipationScreen(mod) else SettingsScreen(mod)
             }
         }
 

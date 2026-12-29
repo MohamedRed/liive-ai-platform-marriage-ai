@@ -37,6 +37,23 @@ import Foundation
                              "requestId": "request", "sessionId": "session", "answer": "إجابة"])
         last.discard()
         precondition(!last.finish(success: true, receipt: input.requestId))
+        func change(_ state: Participation) throws -> NSDictionary {
+            let bytes = try JSONEncoder().encode(Participation.Choice(current: state))
+            return try JSONSerialization.jsonObject(with: bytes) as! NSDictionary
+        }
+        let initial = Participation(enabled: false, revision: nil)
+        let join = try change(initial)
+        precondition(join == ["enabled": true, "consentVersion": "unified-network-v1", "expectedRevision": NSNull()])
+        let participating = Participation(enabled: true, revision: UUID())
+        precondition(initial.accepts(participating))
+        let leave = try change(participating)
+        precondition(leave == ["enabled": false])
+        precondition(!participating.accepts(initial) && !participating.accepts(participating))
+        precondition(!participating.accepts(Participation(enabled: false, revision: participating.revision)))
+        let withdrawn = Participation(enabled: false, revision: UUID())
+        let rejoin = try change(withdrawn)
+        precondition(participating.accepts(withdrawn))
+        precondition(rejoin["expectedRevision"] as? String == withdrawn.revision?.uuidString.lowercased())
         try voiceAccess()
         print("Swift review and voice access passed")
     }

@@ -69,6 +69,7 @@ async function start() {
           'userFunctions-initializePhoneAccount': users.initializePhoneAccount,
           'userFunctions-updateUserProfile': users.updateUserProfile,
           'userFunctions-recordReferral': users.recordReferral,
+          'userFunctions-getNetworkParticipation': users.getNetworkParticipation,
           'userFunctions-setNetworkParticipation': users.setNetworkParticipation,
           'userFunctions-setPartnerPreferences': users.setPartnerPreferences,
         };

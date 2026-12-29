@@ -18,7 +18,7 @@ const consentVersion = 'unified-network-v1';
 
 export default function Participation() {
   const [language, setLanguage] = useState<Language>('en');
-  const [profile, setProfile] = useState<{ uid: string; preferences?: Preferences }>();
+  const [profile, setProfile] = useState<{ uid: string; revision: string | null; preferences?: Preferences }>();
   const [enabled, setEnabled] = useState<boolean>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<'load' | 'save'>();
@@ -33,23 +33,24 @@ export default function Participation() {
     return onSnapshot(doc(FIRESTORE, 'USER_INFO', uid), { includeMetadataChanges: true }, (snap) => {
       if (snap.metadata.fromCache) return;
       if (!snap.exists()) { unavailable(); return; }
-      setProfile({ uid, preferences: snap.get('preferences') });
       const choice = snap.get('matching');
+      setProfile({ uid, revision: choice?.revision ?? null, preferences: snap.get('preferences') });
       setEnabled(choice?.enabled === true && choice.consentVersion === consentVersion);
       setError(undefined);
     }, unavailable);
   }, [uid]);
 
   async function changeChoice() {
-    if (enabled === undefined || pending || !uid || AUTH.currentUser?.uid !== uid) return;
+    if (enabled === undefined || pending || !uid || profile?.uid !== uid || AUTH.currentUser?.uid !== uid) return;
     setPending(true);
     setError(undefined);
     try {
       const change = httpsCallable<unknown, { enabled: boolean }>(
         getFunctions(firebaseApp), 'userFunctions-setNetworkParticipation'
       );
-      const response = await change(enabled ? { enabled: false } : { enabled: true, consentVersion });
-      setEnabled(response.data.enabled);
+      await change(enabled ? { enabled: false } : {
+        enabled: true, consentVersion, expectedRevision: profile.revision,
+      });
     } catch {
       setError('save');
     } finally {

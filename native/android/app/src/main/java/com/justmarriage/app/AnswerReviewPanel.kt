@@ -30,10 +30,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun ReviewLanguageMenu(copy: ReviewLanguage, choose: (ReviewLanguage) -> Unit) {
+fun ReviewLanguageMenu(copy: ReviewLanguage, color: androidx.compose.ui.graphics.Color = JMPalette.White, choose: (ReviewLanguage) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { expanded = true }) { Text(copy.label, color = JMPalette.White) }
+        TextButton(onClick = { expanded = true }) { Text(copy.label, color = color) }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             ReviewLanguage.entries.forEach { lang ->
                 DropdownMenuItem(text = { Text(lang.label) }, onClick = { choose(lang); expanded = false })

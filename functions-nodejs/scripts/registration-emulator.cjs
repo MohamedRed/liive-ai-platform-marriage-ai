@@ -3,7 +3,7 @@ const { randomUUID } = require("node:crypto");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore, Timestamp } = require("firebase-admin/firestore");
 const { initializeRegistration, profileChanges } = require("../lib/domains/users/registration");
-const { saveParticipation } = require("../lib/domains/users/participation");
+const { getNetworkParticipation, saveParticipation } = require("../lib/domains/users/participation");
 const { countSignup, issueCampaign, receiptFor } = require("../lib/domains/users/referrals");
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
@@ -55,17 +55,30 @@ async function verify() {
   const queue = db.collection("MATCHING_REFRESH_QUEUE").doc(user.uid);
   assert.equal((await queue.get()).exists, false);
   for (const invalid of [
-    { enabled: true }, { enabled: true, consentVersion: "old" },
+    { enabled: true }, { enabled: true, consentVersion: "old", expectedRevision: null },
+    { enabled: true, consentVersion: "unified-network-v1" },
     { enabled: false, uid: "another" }, { enabled: false, campaign: "private" },
   ]) await assert.rejects(saveParticipation(db, user.uid, invalid), { code: "invalid-argument" });
   assert.equal((await queue.get()).exists, false);
-  const optIn = { enabled: true, consentVersion: "unified-network-v1" };
-  await saveParticipation(db, user.uid, optIn);
+  const read = (data = {}) => getNetworkParticipation.run({ auth: { uid: user.uid, token: {} }, data });
+  await assert.rejects(read({ uid: user.uid }), { code: "invalid-argument" });
+  assert.deepEqual(await read(), { enabled: false, revision: null });
+  const optIn = { enabled: true, consentVersion: "unified-network-v1", expectedRevision: null };
+  const optedIn = await saveParticipation(db, user.uid, optIn);
+  assert.deepEqual(await read(), optedIn);
   const requestId = (await queue.get()).get("requestId");
   await saveParticipation(db, user.uid, optIn);
   assert.equal((await queue.get()).get("requestId"), requestId);
   await queue.update({ attemptId: "old", leaseUntil: Timestamp.fromDate(until) });
-  await saveParticipation(db, user.uid, { enabled: false });
+  const withdrawal = await saveParticipation(db, user.uid, { enabled: false });
+  assert.notEqual(withdrawal.revision, optedIn.revision);
+  assert.deepEqual(await read(), withdrawal);
+  const afterWithdrawal = (await queue.get()).get("requestId");
+  await assert.rejects(saveParticipation(db, user.uid, optIn), { code: "aborted" });
+  await assert.rejects(saveParticipation(db, user.uid, { ...optIn, expectedRevision: optedIn.revision }),
+    { code: "aborted" });
+  assert.deepEqual(await saveParticipation(db, user.uid, { enabled: false }), withdrawal);
+  assert.equal((await queue.get()).get("requestId"), afterWithdrawal);
   assert.notEqual((await queue.get()).get("requestId"), requestId);
   assert.equal((await queue.get()).get("attemptId"), null);
   assert.deepEqual((await account.get()).get("blockedUserIds"), ["blocked"]);

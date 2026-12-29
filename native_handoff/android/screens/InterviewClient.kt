@@ -32,8 +32,8 @@ class InterviewClient(private val project: String, private val webKey: String) {
         }
     }
 
-    private suspend fun call(token: String, method: String, data: JSONObject) =
-        post("https://us-central1-$project.cloudfunctions.net/marriageFunctions-$method",
+    private suspend fun call(token: String, method: String, data: JSONObject, group: String = "marriageFunctions") =
+        post("https://us-central1-$project.cloudfunctions.net/$group-$method",
             JSONObject().put("data", data), token).getJSONObject("result")
 
     suspend fun signIn(email: String, password: String): InterviewAccount {
@@ -42,6 +42,18 @@ class InterviewClient(private val project: String, private val webKey: String) {
         return InterviewAccount(response.getString("idToken"), response.getString("localId")).also {
             check(it.token.isNotBlank() && it.uid.isNotBlank())
         }
+    }
+
+    suspend fun participation(token: String, change: Participation? = null): Participation {
+        val data = JSONObject()
+        change?.change()?.forEach { (key, value) -> data.put(key, value ?: JSONObject.NULL) }
+        val method = if (change == null) "getNetworkParticipation" else "setNetworkParticipation"
+        val result = call(token, method, data, "userFunctions")
+        val revision = result.get("revision")
+        val current = Participation(result.get("enabled") as Boolean,
+            if (revision == JSONObject.NULL) null else revision as String)
+        check(change == null || change.accepts(current))
+        return current
     }
 
     suspend fun start(token: String, language: String): InterviewTicket {

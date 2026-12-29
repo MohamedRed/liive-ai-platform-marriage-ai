@@ -25,11 +25,13 @@ The ID is the SHA-256 digest of a random 192-bit token. The campaign holds only 
 
 ## Matching participation
 
-Signed-in participants can open **Matching preferences** from the account menu. The authenticated participation callable accepts an explicit opt-in for `unified-network-v1` or an unconditional opt-out. It writes the choice and a fresh refresh request together, invalidating stale work. Repeated identical choices are idempotent. Registration and attribution cannot set this choice.
+Signed-in participants can open **Matching preferences** from the web account menu or **Settings** on the configured native apps. The native screen signs in separately with email and password. It clears its session when the app enters the background or the participant leaves the screen. Reading and withdrawing consent do not depend on holding current identity evidence.
+
+The owner-only `userFunctions-getNetworkParticipation` callable takes an empty object and returns only the current choice and revision. Opt-in through `userFunctions-setNetworkParticipation` requires `enabled: true`, consent version `unified-network-v1` and the revision the participant reviewed as `expectedRevision` (null before the first change). Withdrawal requires only `enabled: false`. The server atomically changes the revision and queues a matching refresh. A delayed opt-in cannot reverse a subsequent withdrawal. Repeating an identical current choice queues no additional work. Registration and attribution cannot set this choice.
 
 The adaptive worker requires this version of consent on both sides. It queries the canonical verified relationship by participant and status, rejects multiple active records, and checks the participant and wali identity documents. Changes to the relationship or either verification invalidate a pending result. Existing accounts must opt in themselves. Never backfill consent. The legacy pipeline is not approved for this network.
 
-The sandbox requires [verified adult evidence](identity-verification.md) for the participant and wali. Profile ages, return URL parameters and legacy status flags cannot grant eligibility. Withdrawal stops new adaptive matching. Revocation of already issued contact, video and notification rights is separate P0 work.
+The sandbox requires [verified adult evidence](identity-verification.md) for the participant and wali. Profile ages, return URL parameters and legacy status flags cannot grant eligibility. Withdrawal stops new matching and invalidates the eligibility evidence for [introductions and supervised contact](introductions.md). The emulator checks delivery suppression. Active device interruption still needs staging evidence.
 
 ## Offline verification
 

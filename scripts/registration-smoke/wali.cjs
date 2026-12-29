@@ -8,7 +8,7 @@ const run = (uid, action, fields) => invoke('manageWali', uid, { action, ...fiel
 const list = async uid => (await run(uid, 'list')).assignments;
 const denied = action => assert.rejects(action, { code: 'failed-precondition' });
 const optIn = uid => setNetworkParticipation.run({
-  auth: { uid, token: {} }, data: { enabled: true, consentVersion: 'unified-network-v1' },
+  auth: { uid, token: {} }, data: { enabled: true, consentVersion: 'unified-network-v1', expectedRevision: null },
 });
 
 async function account({ db, auth }) {

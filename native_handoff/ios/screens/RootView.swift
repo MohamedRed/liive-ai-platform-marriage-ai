@@ -51,7 +51,10 @@ struct RootView: View {
                         .tabItem { Label("Profile", systemImage: "person.fill") }
                     WaliView().tag(AppTab.wali)
                         .tabItem { Label("Wali", systemImage: "shield.lefthalf.filled") }
-                    SettingsView().tag(AppTab.settings)
+                    Group {
+                        if visualScreen == nil { ParticipationView() } else { SettingsView() }
+                    }
+                    .tag(AppTab.settings)
                         .tabItem { Label("Settings", systemImage: "gearshape.fill") }
                 }
                 .tint(JMColor.primary)

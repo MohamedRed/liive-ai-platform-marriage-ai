@@ -55,7 +55,7 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
   probe('registered');
   for (const uid of [direct, invited]) {
     await setNetworkParticipation.run({
-      auth: caller(uid), data: { enabled: true, consentVersion: 'unified-network-v1' },
+      auth: caller(uid), data: { enabled: true, consentVersion: 'unified-network-v1', expectedRevision: null },
     });
   }
   await provider.finish(direct, 28);
@@ -119,14 +119,17 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
   await provider.finish(wali, 46);
   probe('enrolled');
   const withdrawn = await introductions(db, direct, invited, wa, wali, probe);
-  await setNetworkParticipation.run({ auth: caller(invited), data: { enabled: false } });
+  const withdrawal = await setNetworkParticipation.run({ auth: caller(invited), data: { enabled: false } });
   probe('withdrawn');
   await withdrawn.assertStale();
   await assert.rejects(invoke('unmatch', direct, { matchedUserId: invited, revision: stale.revision }),
     { code: 'failed-precondition' });
   await invoke('unmatch', direct, { matchedUserId: invited, revision: withdrawn.revision });
   await invoke('unmatch', direct, { matchedUserId: invited, revision: withdrawn.revision });
-  await setNetworkParticipation.run({ auth: caller(invited), data: { enabled: true, consentVersion: 'unified-network-v1' } });
+  await setNetworkParticipation.run({
+    auth: caller(invited),
+    data: { enabled: true, consentVersion: 'unified-network-v1', expectedRevision: withdrawal.revision },
+  });
   probe('excluded');
   assert.deepEqual(await overview(direct), []);
 
@@ -140,7 +143,7 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
   assert.equal((await projection.get()).get('status'), 'requires_input');
   const next = await seedParticipant(db, auth, provider, 'female', 'male');
   await setNetworkParticipation.run({
-    auth: caller(next.uid), data: { enabled: true, consentVersion: 'unified-network-v1' },
+    auth: caller(next.uid), data: { enabled: true, consentVersion: 'unified-network-v1', expectedRevision: null },
   });
   await provider.finish(next.uid, 28);
   await connectWali(provider, next.uid, next.wali);

@@ -14,7 +14,7 @@ async function verifiedPair(fixture) {
     await provider.finish(uid, 28);
     await connectWali(provider, uid, wali);
     await users.setNetworkParticipation.run({
-      auth: { uid, token: {} }, data: { enabled: true, consentVersion: 'unified-network-v1' },
+      auth: { uid, token: {} }, data: { enabled: true, consentVersion: 'unified-network-v1', expectedRevision: null },
     });
   }
   const probe = networkProbe(a.uid, b.uid);
@@ -134,7 +134,7 @@ async function checkDeletion(fixture, browser) {
     const stale = { uid, token: {} };
     const denied = { code: 'failed-precondition' };
     await assert.rejects(users.setNetworkParticipation.run({
-      auth: stale, data: { enabled: true, consentVersion: 'unified-network-v1' },
+      auth: stale, data: { enabled: true, consentVersion: 'unified-network-v1', expectedRevision: null },
     }), denied);
     await assert.rejects(users.updateUserSettings.run({ auth: stale, data: {} }), denied);
     await assert.rejects(invoke('registerNotificationDevice', uid, { fcmToken: 'fixture' }), denied);

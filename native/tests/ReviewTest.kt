@@ -32,6 +32,16 @@ fun main() {
         "section" to "family", "requestId" to "request", "sessionId" to "session", "answer" to "إجابة"))
     last.discard()
     check(!last.finish(true, input.requestId))
+    val initial = Participation(false, null)
+    check(initial.change() == mapOf("enabled" to true, "consentVersion" to "unified-network-v1",
+        "expectedRevision" to null))
+    val participating = Participation(true, java.util.UUID.randomUUID().toString())
+    check(initial.accepts(participating))
+    check(participating.change() == mapOf("enabled" to false))
+    check(!participating.accepts(initial) && !participating.accepts(participating))
+    check(!participating.accepts(Participation(false, participating.revision)))
+    val withdrawn = Participation(false, java.util.UUID.randomUUID().toString())
+    check(participating.accepts(withdrawn) && withdrawn.change()["expectedRevision"] == withdrawn.revision)
     voiceAccess()
     println("Kotlin review and voice access passed")
 }

@@ -52,8 +52,9 @@ struct InterviewClient {
         return try JSONDecoder().decode(Result.self, from: data)
     }
 
-    private func call<T: Encodable, R: Decodable>(_ name: String, _ data: T, token: String) async throws -> R {
-        let url = "https://us-central1-\(project).cloudfunctions.net/marriageFunctions-\(name)"
+    private func call<T: Encodable, R: Decodable>(_ name: String, _ data: T, token: String,
+                                                  group: String = "marriageFunctions") async throws -> R {
+        let url = "https://us-central1-\(project).cloudfunctions.net/\(group)-\(name)"
         let response: Response<R> = try await post(url, Input(data: data), token: token)
         return response.result
     }
@@ -63,6 +64,16 @@ struct InterviewClient {
         let auth: InterviewAccount = try await post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + webKey, input)
         guard !auth.idToken.isEmpty, !auth.localId.isEmpty else { throw URLError(.userAuthenticationRequired) }
         return auth
+    }
+
+    func participation(token: String, change: Participation? = nil) async throws -> Participation {
+        if let change {
+            let receipt: Participation = try await call("setNetworkParticipation",
+                Participation.Choice(current: change), token: token, group: "userFunctions")
+            guard change.accepts(receipt) else { throw URLError(.badServerResponse) }
+            return receipt
+        }
+        return try await call("getNetworkParticipation", [String: String](), token: token, group: "userFunctions")
     }
 
     func start(token: String, language: String) async throws -> InterviewTicket {
