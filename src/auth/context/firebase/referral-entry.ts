@@ -1,4 +1,4 @@
-// This module runs before the analytics SDK. Only the first signup page may
+// This module runs before app initialization. Only the first signup page may
 // consume the fragment. Never persist tokens across visits or account changes.
 function readEntry() {
   const { pathname, hash, search } = window.location;

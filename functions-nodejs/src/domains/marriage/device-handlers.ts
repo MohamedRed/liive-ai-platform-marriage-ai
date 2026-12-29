@@ -26,6 +26,10 @@ export const registerNotificationDevice = onCall(async (request) => {
       if (!verifiedContact(request.auth?.token)) {
         throw new HttpsError("permission-denied", "Verify your sign-in method first.");
       }
+      const owners = await transaction.get(settingsRef.parent.where("notification.fcmToken", "==", payload.fcmToken).limit(2));
+      if (owners.docs.some(doc => doc.id !== userID)) {
+        throw new HttpsError("failed-precondition", "Device unavailable.");
+      }
       const notificationWrite = buildNotificationDeviceRegistrationWrite({
         userId: userID,
         payload,

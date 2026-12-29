@@ -4,6 +4,7 @@ import type { Language } from 'src/sections/auth/firebase/registration/copy';
 import { useRef, useEffect, useState, useId } from 'react';
 import { copy, languages } from 'src/sections/auth/firebase/registration/copy';
 
+import { alertCopy } from 'src/notifications/copy';
 import { waliCopy } from '../wali/copy';
 import { proposalCopy } from './copy';
 
@@ -14,7 +15,7 @@ export type DialogProps = { isOpen: boolean; onClose: () => void };
 
 type Props = {
   onClose: () => void;
-  title: 'title' | 'stats' | 'wali';
+  title: 'title' | 'stats' | 'wali' | 'settings';
   initialLanguage?: Language;
   children: (language: Language) => ReactNode;
 };
@@ -24,6 +25,7 @@ export function ProposalDialog({ onClose, title, children, initialLanguage = 'en
   const heading = useId();
   const [language, setLanguage] = useState<Language>(initialLanguage);
   const text = proposalCopy[language];
+  const titles = { ...text, wali: waliCopy[language].title, settings: alertCopy[language].title };
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
@@ -39,7 +41,7 @@ export function ProposalDialog({ onClose, title, children, initialLanguage = 'en
           {Object.entries(languages).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
       </header>
-      <h1 id={heading}>{title === 'wali' ? waliCopy[language].title : text[title]}</h1>
+      <h1 id={heading}>{titles[title]}</h1>
       {children(language)}
       <div className="jm-close"><button type="button" onClick={onClose}>{text.close}</button></div>
     </dialog>

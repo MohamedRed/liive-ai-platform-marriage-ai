@@ -1,6 +1,7 @@
 export * from "./account-handlers";
 export * from "./wali-handlers";
 export * from "./device-handlers";
+export { getReviewAlerts, setReviewAlerts } from "./review-alerts";
 export * from "./safety-handlers";
 export * from "./decision-handlers";
 export { getMatchOverview, getMatchSummary, getWaliReviews } from "./proposals";

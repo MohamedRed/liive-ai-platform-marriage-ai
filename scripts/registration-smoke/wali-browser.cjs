@@ -61,6 +61,10 @@ async function checkWaliScreens(fixture, browser) {
     await button(other, 'Close').click();
     await provider.start(wali.uid);
     await provider.finish(wali.uid, 51);
+    await button(guardian, 'Wali review alerts').click();
+    await other.getByText('Alerts are off.').waitFor();
+    assert.equal(await other.getByRole('link').count(), 0);
+    await button(other, 'Close').click();
     await button(guardian, 'Introductions').click();
     await other.getByText('You have no current proposals.').waitFor();
     await button(other, 'Close').click();

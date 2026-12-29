@@ -35,7 +35,8 @@ async function start() {
     tsconfig: join(__dirname, '../../tsconfig.json'),
     define: {
       'import.meta.env': JSON.stringify({
-        VITE_JM_DELETION_SANDBOX_PROJECT: projectId,
+        VITE_JM_DELETION_SANDBOX_PROJECT: projectId, VITE_JM_ALERTS_SANDBOX_PROJECT: projectId,
+        VITE_FIREBASE_VAPID_KEY: "offline-fixture",
         VITE_JM_PHONE_AUTH: 'sandbox', VITE_FIREBASE_API_KEY: 'demo-key', VITE_FIREBASE_PROJECT_ID: projectId,
         VITE_FIREBASE_APPID: 'demo-app', VITE_FIREBASE_AUTH_DOMAIN: 'localhost',
       }),
@@ -43,9 +44,13 @@ async function start() {
     plugins: [{
       name: 'no-remote-analytics',
       setup(context) {
-        context.onResolve({ filter: /^firebase\/analytics$/ }, () => ({ path: 'analytics', namespace: 'mock' }));
-        context.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({
-          contents: 'export const getAnalytics = () => { if (location.hash) throw Error("Fragment leaked"); };',
+        context.onResolve({ filter: /^firebase\/analytics$/ }, () => {
+          throw Error('No analytics SDK in the participant bundle');
+        });
+        context.onResolve({ filter: /^firebase\/messaging$/ }, () => ({ path: 'messaging', namespace: 'inbox' }));
+        context.onLoad({ filter: /.*/, namespace: 'inbox' }, () => ({
+          contents: 'export const isSupported = async () => true; export const getMessaging = () => ({});' +
+            'export const getToken = async (_, options) => options.serviceWorkerRegistration.fixture;',
         }));
       },
     }],
@@ -60,7 +65,7 @@ async function start() {
         const name = request.url.split('/').at(-1);
         const handlers = {
           livekitToken: { run: () => ({ room: 'invalid-admission' }) },
-          ...Object.fromEntries(['getSupervisedChatMessages', 'sendSupervisedChatMessage', 'manageWali', 'checkInterviewIdentity', 'getReviewableAnswers', 'getMatchOverview', 'getMatchSummary', 'getWaliReviews', 'acceptMatch',
+          ...Object.fromEntries(['getReviewAlerts', 'setReviewAlerts', 'getSupervisedChatMessages', 'sendSupervisedChatMessage', 'manageWali', 'checkInterviewIdentity', 'getReviewableAnswers', 'getMatchOverview', 'getMatchSummary', 'getWaliReviews', 'acceptMatch',
             'declineMatch', 'unmatch', 'reviewIntroduction', 'blockMarriageUser', 'blockAndReportMarriageUser'].map(key => ['marriageFunctions-' + key, marriage[key]])),
           'marriageFunctions-startVoiceInterview': marriage.startVoiceInterview,
           'marriageFunctions-updateUserAnswers': marriage.updateUserAnswers,

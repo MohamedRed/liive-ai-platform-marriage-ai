@@ -1,3 +1,4 @@
+import { withinHours } from "./review-alerts";
 import { claimNotification, reviewPending } from "./review-notification";
 import { logger } from "firebase-functions";
 import * as admin from "firebase-admin";
@@ -86,6 +87,7 @@ function getWaliFcmToken(settings: firestore.DocumentData | undefined, waliId: s
   const notification = settings?.notification;
   const preferences = notification?.preferences;
   if (settings?.userId !== waliId || notification?.enabled !== true || preferences?.enabled !== true ||
+      !withinHours(notification.reviewHours, new Date()) ||
       (preferences.matchAccepted !== undefined && preferences.matchAccepted !== true)) return undefined;
   return stringField(notification.fcmToken);
 }

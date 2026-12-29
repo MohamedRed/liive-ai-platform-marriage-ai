@@ -7,6 +7,8 @@ import { CONFIG } from 'src/config-global';
 import { copy } from 'src/sections/auth/firebase/registration/copy';
 import { RegistrationHeader } from 'src/sections/auth/firebase/registration/header';
 
+import { UserSettings } from 'src/sections/assistant/user-settings';
+import { alertCopy } from 'src/notifications/copy';
 import { WaliCreateView } from 'src/sections/assistant/wali-create-view';
 import { waliCopy } from 'src/sections/assistant/wali/copy';
 import { MatchMaking, type VideoRequest } from 'src/sections/assistant/match-making';
@@ -26,6 +28,7 @@ export function OnboardingView() {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [showWali, setShowWali] = useState(false);
+  const [settings, setSettings] = useState(false);
   const [reviews, setReviews] = useState(false);
   const [video, setVideo] = useState<VideoRequest>();
   const isWali = role === 'waliId';
@@ -84,6 +87,11 @@ export function OnboardingView() {
               </button>
             </div>
           )}
+          {canReview && (
+            <div className="jm-sign-in">
+              <button type="button" onClick={() => setSettings(true)}>{alertCopy[language].alerts}</button>
+            </div>
+          )}
           {!isWali && (
             <div className="jm-sign-in">
               <a href={CONFIG.site.basePath + '/auth/firebase/participation'}>{text.settings}</a>
@@ -93,6 +101,7 @@ export function OnboardingView() {
         </section>
       </div>
     </main>
+    {canReview && <UserSettings wali initialLanguage={language} isOpen={settings} onClose={() => setSettings(false)} />}
     <WaliCreateView isOpen={showWali} onClose={() => setShowWali(false)} language={language} />
     {canReview && <MatchMaking isOpen={reviews} initialLanguage={language} onClose={() => setReviews(false)}
       onVideo={import.meta.env.VITE_JM_SUPERVISED_VIDEO !== 'sandbox' ? undefined : request => {

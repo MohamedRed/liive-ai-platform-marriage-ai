@@ -47,7 +47,7 @@ export async function initializeRegistration(
       tx.create(settings, {
         userId, createdAt: now, updatedAt: now,
         notification: {
-          fcmToken: null, updatedAt: now.toDate().toISOString(), preferences: { enabled: true },
+          fcmToken: null, updatedAt: now.toDate().toISOString(), preferences: { enabled: false },
         },
       });
     }

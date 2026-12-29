@@ -56,8 +56,8 @@ export function FirebaseResetPasswordView() {
 
       const href = `${paths.auth.firebase.verify}?${searchParams}`;
       router.push(href);
-    } catch (error) {
-      console.error(error);
+    } catch {
+      methods.setError('email', { message: 'Unable to request a reset. Please try again.' });
     }
   });
 

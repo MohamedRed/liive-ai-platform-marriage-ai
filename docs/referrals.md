@@ -29,7 +29,7 @@ Tests use fictional hosts and codes and the existing emulator counter. Signed do
 
 ## Registration contract
 
-- The app removes the URL fragment before initialising analytics. A valid format shows an unchecked choice. No cookies, local storage or profile fields carry the token.
+- The app removes the URL fragment before Firebase initialization. The participant bundle does not initialize Firebase Analytics. A valid format shows an unchecked choice. No cookies, local storage or profile fields carry the token.
 - Only a consenting new signup sends `{code, consent: true}` to `userFunctions-recordReferral`. The function derives the UID and creation time from Firebase, rejects anonymous calls and accepts attribution only during the first 15 minutes. A missing, malformed, expired, retired or unavailable campaign cannot prevent account creation.
 - A Firestore transaction updates the aggregate and creates a separate deduplication receipt keyed by a hash of the UID. It stores only a boolean. The auth deletion trigger removes the receipt. This is pseudonymous operational data. Do not log requests, infer affiliation or use the receipt to select candidates.
 - Counts reflect optional registration attribution. They do not measure verified users, matches or marriages. Direct and declined registrations are indistinguishable in campaign statistics. A report of mutually eligible pairs must come from the matching system separately.

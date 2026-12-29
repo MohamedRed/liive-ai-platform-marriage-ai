@@ -5,7 +5,6 @@ import type { Firestore as FirestoreType } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
 import { initializeApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
-import { getAnalytics } from "firebase/analytics";
 
 import { CONFIG } from 'src/config-global';
 
@@ -18,5 +17,3 @@ export const firebaseApp = isFirebase ? initializeApp(CONFIG.firebase) : ({} as 
 export const AUTH = isFirebase ? getAuth(firebaseApp) : ({} as AuthType);
 
 export const FIRESTORE = isFirebase ? getFirestore(firebaseApp) : ({} as FirestoreType);
-
-export const analytics = getAnalytics(firebaseApp);

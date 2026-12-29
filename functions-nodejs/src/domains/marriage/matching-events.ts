@@ -217,11 +217,8 @@ export async function republishDueAdaptiveRefreshes(db: firestore.Firestore): Pr
         data: Buffer.from(JSON.stringify({ event_type: "matching_refresh_requested", user_id: doc.id })),
         attributes: { event_type: "matching_refresh_requested", user_id: doc.id },
       });
-    } catch (error) {
-      // Do not include user IDs, answers or provider payloads in logs.
-      logger.error("Adaptive refresh recovery publish failed", {
-        errorType: error instanceof Error ? error.name : "unknown",
-      });
+    } catch {
+      logger.error("Adaptive refresh recovery publish failed");
     }
   }
 }

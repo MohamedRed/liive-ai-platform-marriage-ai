@@ -7,6 +7,7 @@ import { StrictMode, useContext } from 'react';
 import { AuthContext } from '../../src/auth/context/auth-context';
 import Participation from '../../src/sections/auth/firebase/registration/participation';
 import { createRoot } from 'react-dom/client';
+import { UserSettings } from '../../src/sections/assistant/user-settings';
 import { ChatVideo } from '../../src/sections/assistant/chat-video';
 import { MatchMaking } from '../../src/sections/assistant/match-making';
 import { UserStatistics } from '../../src/sections/assistant/user-statistics';
@@ -42,6 +43,9 @@ function SmokeRoute() {
   const session = useContext(AuthContext);
   if (location.search === '?method=phone' && session?.authenticated) {
     return <OnboardingView />;
+  }
+  if (location.pathname === '/alerts') {
+    return session?.authenticated ? <UserSettings isOpen onClose={() => history.back()} /> : null;
   }
   if (location.pathname === '/video') {
     if (!session?.authenticated || !AUTH.currentUser) return null;
