@@ -15,8 +15,27 @@ export function useIdentityStatus(uid: string | undefined) {
     if (!uid) return undefined;
     const error = () => setIdentity({ uid, state: 'error' });
     let timer: number | undefined;
-    const unsubscribe = onSnapshot(doc(FIRESTORE, 'IDENTITY_STATUS', uid), { includeMetadataChanges: true }, (snap) => {
+    let expires: number | undefined;
+    const checkExpiry = () => {
       window.clearTimeout(timer);
+      if (expires === undefined) return;
+      const remaining = expires - Date.now();
+      if (remaining <= 0) {
+        setIdentity(current => current?.uid === uid && current.state === 'verified'
+          ? { ...current, state: 'expired' } : current);
+        expires = undefined;
+        return;
+      }
+      timer = window.setTimeout(checkExpiry, Math.min(remaining, 86400000));
+    };
+    const clearExpiry = () => {
+      expires = undefined;
+      window.clearTimeout(timer);
+    };
+    window.addEventListener('pageshow', checkExpiry);
+    document.addEventListener('visibilitychange', checkExpiry);
+    const unsubscribe = onSnapshot(doc(FIRESTORE, 'IDENTITY_STATUS', uid), { includeMetadataChanges: true }, (snap) => {
+      clearExpiry();
       if (snap.metadata.hasPendingWrites || snap.metadata.fromCache) {
         setIdentity(undefined);
         return;
@@ -30,20 +49,22 @@ export function useIdentityStatus(uid: string | undefined) {
         error();
         return;
       }
-      const checkExpiry = () => {
-        const remaining = validUntil - Date.now();
-        if (status === 'verified') {
-          if (!Number.isSafeInteger(validUntil) || remaining <= 0) {
-            setIdentity({ uid, state: 'expired', role });
-            return;
-          }
-          timer = window.setTimeout(checkExpiry, Math.min(remaining, 86400000));
+      if (status === 'verified') {
+        if (!Number.isSafeInteger(validUntil) || validUntil <= Date.now()) {
+          setIdentity({ uid, state: 'expired', role });
+          return;
         }
-        setIdentity({ uid, state: status, role });
-      };
+        expires = validUntil;
+      }
+      setIdentity({ uid, state: status, role });
       checkExpiry();
-    }, () => { window.clearTimeout(timer); error(); });
-    return () => { window.clearTimeout(timer); unsubscribe(); };
+    }, () => { clearExpiry(); error(); });
+    return () => {
+      window.removeEventListener('pageshow', checkExpiry);
+      document.removeEventListener('visibilitychange', checkExpiry);
+      clearExpiry();
+      unsubscribe();
+    };
   }, [uid]);
   if (!uid || identity?.uid !== uid) return { state: 'loading' as const, role: undefined };
   return identity;

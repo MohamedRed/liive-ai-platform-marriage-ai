@@ -84,9 +84,25 @@ async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   assert.deepEqual(await probe(sessionId), { verified: true });
   const validUntil = (await status.get()).get('validUntil');
   assert.ok(validUntil > Date.now());
+  // A suspended tab can miss its timer without a new server write.
+  await page.evaluate(deadline => {
+    const now = Date.now;
+    try {
+      Date.now = () => deadline;
+      window.dispatchEvent(new Event('pageshow'));
+    } finally {
+      Date.now = now;
+    }
+  }, validUntil);
+  await page.waitForURL(onboarding);
+  assert.equal(await page.getByText('Protected account').count(), 0);
+  await page.getByText('Continue to my account').click();
+  await page.getByText('Protected account').waitFor();
   await status.update({ validUntil: Date.now() - 1 });
-  await page.getByText('Please verify your identity again').waitFor();
   assert.deepEqual(await probe(sessionId), { verified: false });
+  await page.waitForURL(onboarding);
+  assert.equal(await page.getByText('Protected account').count(), 0);
+  await page.getByText('Please verify your identity again').waitFor();
   await status.update({ validUntil });
   await page.getByText('Continue to my account').waitFor();
   await provider.deliver(session, 'redacted');
