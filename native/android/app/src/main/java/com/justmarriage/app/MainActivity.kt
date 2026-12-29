@@ -2,6 +2,7 @@ package com.justmarriage.app
 
 import android.content.Intent
 import android.os.Bundle
+import com.justmarriage.BuildConfig
 import com.justmarriage.R
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -11,6 +12,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val data = intent?.data
         val visualScreen = when {
+            !BuildConfig.VISUAL_PREVIEW -> null
             data == null -> intent?.getStringExtra("visual_screen")
             data.scheme == "justmarriage" && data.host == "visual" -> data.getQueryParameter("screen")
             else -> null

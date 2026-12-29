@@ -1,11 +1,11 @@
-# Just Marriage Native Apps
+# Just Married native apps
 
 These standalone apps use the design system in `native_handoff`.
 
 - `android/` — Jetpack Compose Android app using `RootScreen()`
 - `ios/` — SwiftUI iOS app using `RootView()` with an XcodeGen project spec
 
-Normal launch opens Profile. In a configured sandbox it supports [email registration and identity status](../docs/identity-verification.md#native-email-registration). A separate project setting enables [owner account removal](../docs/account-removal.md#native-profile). Optional [native signup links](../docs/referrals.md#native-signup-links) share the web signup path. The selected language applies across tabs. Explicit visual launch keys keep the original preview screens available.
+Normal launch opens Profile. In a configured sandbox it supports [email registration and identity status](../docs/identity-verification.md#native-email-registration). A separate project setting enables [owner account removal](../docs/account-removal.md#native-profile). Optional [native signup links](../docs/referrals.md#native-signup-links) share the web signup path. The selected language applies across tabs. Only unconfigured debug builds accept visual launch keys. The display name is Just Married. The package and bundle identifiers are unchanged.
 
 Talk and Review support [voice sessions and answer confirmation](docs/ANSWER_REVIEW.md). Settings supports [matching participation and withdrawal](../docs/referrals.md#matching-participation) and [partner preferences](../docs/partner-preferences.md) through separate actions. The Wali tab supports the [private invitation exchange](../docs/wali-invitations.md#native-exchange). Matches and Wali read [current proposals and decisions](../docs/introductions.md#native-review). Participants can exchange [messages visible to both walis](../docs/introductions.md#supervised-messages) after all four decisions. The native previews remain available for visual checks. They do not establish identity, matching, payment or introduction status.
 
@@ -48,7 +48,9 @@ The script prints `APPETIZE_PUBLIC_KEY` and `APPETIZE_URL` on success. It refuse
 
 ## Visual parity launch states
 
-The debug/demo builds support explicit launch states for screenshot QA without changing the normal user entry path. Supported keys are:
+Use an unconfigured debug build for screenshots. Release builds ignore preview arguments and Android omits the visual URL scheme. A build with Firebase, a referral domain or a voice or video host also ignores preview launches. The in-app notification bell belongs to visual previews. The signed-in alert controls are in Settings. Android excludes local app files from backup and device transfer.
+
+The available keys are
 
 `onboarding`, `talk-active`, `talk-idle`, `talk-type`, `matches`, `match-detail`, `profile`, `wali`, `verification`, `chat`, `settings`.
 
@@ -65,7 +67,7 @@ iOS simulator:
 xcrun simctl launch booted com.liive.justmarriage --args -visual-screen talk-type
 ```
 
-These states are only navigation fixtures for visual QA; service actions still use the explicit preview blockers until production integrations are wired.
+Visual states use fictional records and disabled service actions. Legacy pricing examples in these previews are not a participant offer.
 
 ## CI
 
@@ -74,7 +76,7 @@ Active GitHub Actions workflows are installed under `.github/workflows`:
 - `native-static.yml` runs the native validator, Android Gradle wrapper check, Android `assembleDebug`, macOS XcodeGen generation, iOS `xcodebuild`, and `git diff --check` on PRs/pushes touching `native/**`.
 - `android-appetize.yml` builds a debug APK, uploads it as an artifact, and uploads it to Appetize when `APPETIZE_API_TOKEN` is configured.
 - `ios-appetize.yml` builds and packages an iOS simulator `.app`, uploads it as an artifact, and uploads it to Appetize when `APPETIZE_API_TOKEN` is configured.
-- `native-visual-capture.yml` captures one or more Appetize visual launch states from supplied Android/iOS Appetize URLs, or from repository variables on branch pushes, and uploads the screenshots as an artifact.
+- `native-visual-capture.yml` captures Appetize launch states for visual review. The PR #5 branch is excluded from automatic Android uploads and hosted captures. The iOS upload is manual.
 
 Repository secrets:
 

@@ -34,7 +34,7 @@
     <key>JMSandboxWebKey</key>
     <string>$(JM_SANDBOX_WEB_KEY)</string>
     <key>CFBundleDisplayName</key>
-    <string>Just Marriage</string>
+    <string>Just Married</string>
     <key>UIAppFonts</key>
     <array>
         <string>Anton-Regular.ttf</string>

@@ -20,10 +20,13 @@ if missing:
 
 # Ensure generated app sources still carry the intended product entry points.
 checks = {
+    ROOT / "android/app/src/PreviewManifest.xml": ['android:scheme="justmarriage"', 'android:host="visual"'],
+    ROOT / "android/app/src/main/res/values/strings.xml": ['name="app_name">Just Married<'],
+    ROOT / "ios/JustMarriage/Screens/VisualParityLaunch.swift": ["#if DEBUG", "settings.allSatisfy"],
     ROOT / "android/app/src/ReferralManifest.xml": ["android:autoVerify", "/auth/firebase/sign-up"],
     ROOT / "ios/Referral.entitlements": ["com.apple.developer.associated-domains", "applinks:$(JM_REFERRAL_HOST)"],
-    ROOT / "android/app/src/main/AndroidManifest.xml": [".app.MainActivity", "@mipmap/ic_launcher", "@mipmap/ic_launcher_round", "@string/app_name", "justmarriage"],
-    ROOT / "android/app/src/main/java/com/justmarriage/app/MainActivity.kt": ["ComponentActivity", "visual_screen", "SignupReferral.parse", "RootScreen(visualScreenKey = visualScreen, referral = referral)"],
+    ROOT / "android/app/src/main/AndroidManifest.xml": [".app.MainActivity", "@mipmap/ic_launcher", "@mipmap/ic_launcher_round", "@string/app_name", 'android:allowBackup="false"'],
+    ROOT / "android/app/src/main/java/com/justmarriage/app/MainActivity.kt": ["ComponentActivity", "!BuildConfig.VISUAL_PREVIEW -> null", "visual_screen", "SignupReferral.parse", "RootScreen(visualScreenKey = visualScreen, referral = referral)"],
     ROOT / "android/app/src/main/java/com/justmarriage/app/RootScreen.kt": [
         "JustMarriageTheme",
         "OnboardingScreen",
@@ -57,8 +60,8 @@ checks = {
         "See membership",
     ],
     ROOT / "ios/JustMarriage/JustMarriageApp.swift": ["@main", "RootView()"],
-    ROOT / "ios/project.yml": ["ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon", "UIAppFonts"],
-    ROOT / "ios/JustMarriage/Info.plist": ["UIAppFonts", "Anton-Regular.ttf", "PublicSans[wght].ttf"],
+    ROOT / "ios/project.yml": ["CFBundleDisplayName: Just Married", "ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon", "UIAppFonts"],
+    ROOT / "ios/JustMarriage/Info.plist": ["<string>Just Married</string>", "UIAppFonts", "Anton-Regular.ttf", "PublicSans[wght].ttf"],
     ROOT / "ios/JustMarriage/Screens/RootView.swift": [
         "TabView",
         "VisualParityLaunch.processScreen()",

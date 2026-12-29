@@ -8,8 +8,6 @@ struct Prospect: Identifiable {
     let score: Int         // compatibility 0–100
 }
 
-enum AppTab: Hashable { case talk, matches, profile, wali, settings }
-
 /// Lightweight app-wide state for the demo (navigation + sample data).
 final class AppState: ObservableObject {
     @Published var tab: AppTab

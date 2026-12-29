@@ -1,6 +1,6 @@
 # Native answer review
 
-The Android and iOS counselor screens open Review for normal launches. The app offers English, Swedish, French and Arabic with right-to-left layout. The Talk tab offers a separate voice interview on configured builds. The visual preview route has no voice transport.
+Both apps open Profile. The Talk tab opens Review for normal launches. The app offers English, Swedish, French and Arabic with right-to-left layout. The Talk tab offers a separate voice interview on configured builds. The visual preview route has no voice transport.
 
 ## Sandbox configuration
 

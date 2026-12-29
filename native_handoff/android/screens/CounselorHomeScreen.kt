@@ -44,33 +44,37 @@ fun CounselorHomeScreen(
         modifier.fillMaxSize().background(JMColors.ink).padding(JMSpace.x5),
         verticalArrangement = Arrangement.spacedBy(JMSpace.x4),
     ) {
-        // Header
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("JUST", fontFamily = JMFontFamily.Display, fontSize = 22.sp, color = JMPalette.White)
-                Spacer(Modifier.width(5.dp))
-                Text("MARRIAGE", fontFamily = JMFontFamily.Display, fontSize = 18.sp, color = JMColors.primary,
-                    modifier = Modifier.clip(JMShapes.xs).background(JMColors.secondary).padding(horizontal = 6.dp, vertical = 1.dp))
+        if (preview) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("JUST", fontFamily = JMFontFamily.Display, fontSize = 22.sp, color = JMPalette.White)
+                    Spacer(Modifier.width(5.dp))
+                    Text("MARRIAGE", fontFamily = JMFontFamily.Display, fontSize = 18.sp, color = JMColors.primary,
+                        modifier = Modifier.clip(JMShapes.xs).background(JMColors.secondary).padding(horizontal = 6.dp, vertical = 1.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                Icon(
+                    Icons.Filled.Notifications,
+                    contentDescription = "Notifications",
+                    tint = JMPalette.White.copy(alpha = 0.8f),
+                    modifier = Modifier.clickable {
+                        boundaryNotice = PreviewJustMarriageServices.current.notifications.openNotifications().message()
+                    },
+                )
             }
-            Spacer(Modifier.weight(1f))
-            Icon(
-                Icons.Filled.Notifications,
-                contentDescription = "Notifications",
-                tint = JMPalette.White.copy(alpha = 0.8f),
-                modifier = Modifier.clickable {
-                    boundaryNotice = PreviewJustMarriageServices.current.notifications.openNotifications().message()
-                },
-            )
-        }
 
-        boundaryNotice?.let {
-            Text(
-                it,
-                color = JMPalette.White.copy(alpha = 0.72f),
-                fontFamily = JMFontFamily.Sans,
-                fontSize = 12.sp,
-                modifier = Modifier.align(Alignment.End),
-            )
+            boundaryNotice?.let {
+                Text(
+                    it,
+                    color = JMPalette.White.copy(alpha = 0.72f),
+                    fontFamily = JMFontFamily.Sans,
+                    fontSize = 12.sp,
+                    modifier = Modifier.align(Alignment.End),
+                )
+            }
+        } else {
+            Text("Just Married", fontFamily = JMFontFamily.Sans, fontSize = 20.sp,
+                fontWeight = FontWeight.Bold, color = JMPalette.White)
         }
 
         // Toggle

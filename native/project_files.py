@@ -61,6 +61,11 @@ IOS_REVIEW_FILES = [name + ".swift" for name in SHARED_MODULES] + ["AnswerReview
 
 REQUIRED = [
     ROOT / "android/app/src/ReferralManifest.xml",
+    ROOT / "android/app/src/PreviewManifest.xml",
+    ROOT / "android/app/src/main/res/xml/data_extraction_rules.xml",
+    ROOT / "tests/check_android_launch.py",
+    ROOT / "scripts/check-visual-launch.sh",
+    ROOT / "tests/VisualLaunchTest.swift",
     ROOT / "ios/Referral.entitlements",
     ROOT / "tests/PhoneTest.kt",
     ROOT / "tests/PhoneTest.swift",

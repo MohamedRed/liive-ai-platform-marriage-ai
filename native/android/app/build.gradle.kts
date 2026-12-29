@@ -4,6 +4,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val preview = listOf("JM_SANDBOX_PROJECT", "JM_SANDBOX_WEB_KEY", "JM_REFERRAL_HOST",
+    "JM_PHONE_SANDBOX_PROJECT", "JM_VOICE_SANDBOX_HOST", "JM_VIDEO_SANDBOX_HOST")
+    .none { providers.environmentVariable(it).orElse("").get().isNotEmpty() }
 val signupHost = providers.environmentVariable("JM_REFERRAL_HOST").orElse("").get()
 val videoHost = providers.environmentVariable("JM_VIDEO_SANDBOX_HOST").orElse("").get()
 for (host in listOf(signupHost, videoHost).filter { it.isNotEmpty() }) {
@@ -61,7 +64,13 @@ android {
         }
     }
 
+    if (preview) sourceSets.getByName("debug").manifest.srcFile("src/PreviewManifest.xml")
+    buildTypes {
+        debug { buildConfigField("boolean", "VISUAL_PREVIEW", preview.toString()) }
+        release { buildConfigField("boolean", "VISUAL_PREVIEW", "false") }
+    }
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 

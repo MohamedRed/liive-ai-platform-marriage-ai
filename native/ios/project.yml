@@ -28,7 +28,7 @@ targets:
     info:
       path: JustMarriage/Info.plist
       properties:
-        CFBundleDisplayName: Just Marriage
+        CFBundleDisplayName: Just Married
         JMVoiceSandboxHost: "$(JM_VOICE_SANDBOX_HOST)"
         JMPhoneSandboxProject: "$(JM_PHONE_SANDBOX_PROJECT)"
         JMPhoneAppID: "$(JM_PHONE_APP_ID)"

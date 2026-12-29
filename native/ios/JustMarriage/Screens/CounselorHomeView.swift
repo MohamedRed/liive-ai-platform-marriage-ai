@@ -20,8 +20,15 @@ struct CounselorHomeView: View {
         ZStack {
             JMColor.ink900.ignoresSafeArea()
             VStack(spacing: JMSpace.x4) {
-                header
-                if let notificationNotice {
+                if preview {
+                    header
+                } else {
+                    Text("Just Married")
+                        .font(JMFont.sans(20, .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if preview, let notificationNotice {
                     Text(notificationNotice)
                         .font(JMFont.sans(12, .semibold))
                         .foregroundColor(.white.opacity(0.72))
