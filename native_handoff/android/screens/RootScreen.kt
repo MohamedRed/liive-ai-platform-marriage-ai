@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.justmarriage.design.*
 
 @Composable
-fun RootScreen(visualScreenKey: String? = null) {
+fun RootScreen(visualScreenKey: String? = null, referral: SignupReferral? = null) {
     val visualScreen = remember(visualScreenKey) { VisualParityScreen.from(visualScreenKey) }
 
     JustMarriageTheme {
@@ -67,7 +67,7 @@ fun RootScreen(visualScreenKey: String? = null) {
                     ) { tab = it }
                     AppTab.Matches -> if (visualScreen == null) ParticipationScreen(mod, language, choose, AppTab.Matches)
                         else MatchmakingScreen(mod, initialDetail = visualScreen == VisualParityScreen.MatchDetail)
-                    AppTab.Profile -> if (visualScreen == null) AccountScreen(mod, language, choose)
+                    AppTab.Profile -> if (visualScreen == null) AccountScreen(mod, language, choose, referral)
                         else ProfileQuestionnaireScreen(mod)
                     AppTab.Wali -> if (visualScreen == null) ParticipationScreen(mod, language, choose, AppTab.Wali) else WaliScreen(mod)
                     AppTab.Settings -> if (visualScreen == null) ParticipationScreen(mod, language, choose) else SettingsScreen(mod)

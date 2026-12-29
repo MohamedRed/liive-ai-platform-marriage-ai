@@ -57,6 +57,12 @@ enum class ReviewLanguage(val label: String) {
     val unavailable get() = listOf(
         "Answer review is unavailable in this build.", "Granskning är inte tillgänglig i den här versionen.", "La relecture est indisponible dans cette version.", "مراجعة الإجابات غير متاحة في هذا الإصدار."
     )[ordinal]
+    val signupCount get() = listOf(
+        "Let Just Married count my signup for this link. Optional.",
+        "Låt Just Married räkna min registrering för den här länken. Frivilligt.",
+        "Autoriser Just Married à compter mon inscription pour ce lien. Facultatif.",
+        "أسمح لـ Just Married باحتساب تسجيلي ضمن إحصاءات هذا الرابط. اختياري."
+    )[ordinal]
     val languageCode get() = listOf(
         "en",
         "sv",

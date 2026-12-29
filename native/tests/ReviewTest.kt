@@ -1,6 +1,7 @@
 package com.justmarriage.app
 
 fun main() {
+    checkSignupReferral()
     checkWaliExchange()
     check(!AccountRemoval.enabled("", ""))
     check(AccountRemoval.prepare("demo", "else", "owner", true) == null)

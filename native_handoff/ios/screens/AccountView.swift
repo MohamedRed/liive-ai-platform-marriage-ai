@@ -8,6 +8,8 @@ struct AccountView: View {
     private let client = InterviewClient()
     private var copy: ReviewLanguage { app.language }
     @State private var creating = false
+    @State private var referral: SignupReferral?
+    @State private var countSignup = false
     @State private var removing = false
     @State private var first = ""
     @State private var last = ""
@@ -64,8 +66,20 @@ struct AccountView: View {
         .frame(maxWidth: .infinity)
         .background(JMColor.surfacePage)
         .environment(\.colorScheme, .light)
+        .onOpenURL(perform: openSignup)
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            if let url = activity.webpageURL { openSignup(url) }
+        }
         .onDisappear(perform: close)
         .onChange(of: phase) { if $0 == .background { close() } }
+    }
+
+    private func openSignup(_ url: URL) {
+        guard account == nil, work == nil, client.configured else { return }
+        let host = Bundle.main.object(forInfoDictionaryKey: "JMReferralHost") as? String ?? ""
+        countSignup = false
+        referral = SignupReferral(url.absoluteString, host: host)
+        if referral != nil { creating = true }
     }
 
     private var entry: some View {
@@ -82,6 +96,7 @@ struct AccountView: View {
             if creating {
                 Text(copy.signupMinimum)
                 Text(copy.signupTerms)
+                if referral != nil { Toggle(copy.signupCount, isOn: $countSignup) }
             }
             JMButton(creating ? copy.signupCreate : copy.signIn, fullWidth: true) { request(.enter) }
                 .disabled(email.isEmpty || password.isEmpty ||
@@ -158,19 +173,23 @@ struct AccountView: View {
                 }
                 guard let account else { throw URLError(.userAuthenticationRequired) }
                 let token = account.idToken
-                if let setup {
-                    try await client.setup(token: token, name: setup)
-                    try Task.checkCancellation()
-                    self.setup = nil
+                if setup != nil || action == .send {
+                    if let setup {
+                        try await client.setup(token: token, name: setup)
+                        try Task.checkCancellation()
+                        self.setup = nil
+                    }
                     status = .verifyContact
                     try await client.sendVerification(token: token, language: copy.languageCode)
                     try Task.checkCancellation()
                     message = .sent
-                } else if action == .send {
-                    status = .verifyContact
-                    try await client.sendVerification(token: token, language: copy.languageCode)
-                    try Task.checkCancellation()
-                    message = .sent
+                    let choice = referral?.consume(newAccount: creating, consent: countSignup)
+                    countSignup = false
+                    referral = nil
+                    if let choice {
+                        await client.countSignup(token: token, choice: choice)
+                        try Task.checkCancellation()
+                    }
                 } else if action == .verify, let url = try await client.startVerification(token: token) {
                     try Task.checkCancellation()
                     guard phase == .active else { throw URLError(.cancelled) }
@@ -197,6 +216,8 @@ struct AccountView: View {
         expiry?.cancel()
         work = nil
         creating = false
+        referral = nil
+        countSignup = false
         removing = false
         first = ""
         last = ""

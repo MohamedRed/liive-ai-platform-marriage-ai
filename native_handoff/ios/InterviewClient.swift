@@ -82,6 +82,10 @@ struct InterviewClient {
     private struct MailResult: Decodable { let email: String }
     private struct Verification: Decodable { let status: IdentityStep; let url: String? }
 
+    func countSignup(token: String, choice: SignupReferral.Choice) async {
+        let _: SignupReferral.Receipt? = try? await call("recordReferral", choice, token: token, group: "userFunctions")
+    }
+
     func setup(token: String, name: AccountName) async throws {
         let result: SetupResult = try await call("updateUserProfile", AccountSetup(name),
                                                  token: token, group: "userFunctions")

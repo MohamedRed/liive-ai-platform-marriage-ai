@@ -111,6 +111,18 @@ class InterviewClient(private val project: String, private val webKey: String) {
         }
     }
 
+    suspend fun countSignup(token: String, choice: Map<String, Any>) {
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                call(token, "recordReferral", JSONObject(choice), "userFunctions")
+            }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // An unavailable counter must not change registration or trigger an automatic retry.
+        }
+    }
+
     suspend fun setup(token: String, name: AccountName) {
         val fields = JSONObject().put("firstName", name.firstName).put("lastName", name.lastName)
         val profile = JSONObject().put("name", fields).put("displayName", name.displayName)

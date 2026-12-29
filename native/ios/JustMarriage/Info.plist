@@ -6,6 +6,8 @@
     <string>$(JM_VOICE_SANDBOX_HOST)</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Use your microphone for the voice interview you start.</string>
+    <key>JMReferralHost</key>
+    <string>$(JM_REFERRAL_HOST)</string>
     <key>JMDeletionSandboxProject</key>
     <string>$(JM_DELETION_SANDBOX_PROJECT)</string>
     <key>JMSandboxProject</key>

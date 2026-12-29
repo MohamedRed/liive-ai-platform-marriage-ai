@@ -20,7 +20,7 @@ In a [configured native sandbox](../native/docs/ANSWER_REVIEW.md), Profile suppo
 
 `identityVerificationFunctions-getIdentityStatus` accepts only an empty object from a signed-in owner. It checks contact verification, resolves the role and reads the bound evidence in a transaction. Its only output is a status. The status display grants no permissions. Checking it never starts a provider session. A separate explicit action starts or resumes verification and only opens hosted HTTPS links on `verify.stripe.com`. Sign in again on return to read current evidence. Clearing the tab or backgrounding the app clears the in-memory Profile session.
 
-Native phone entry and referral links are still open. The native clients and simulated backend have separate tests. Email delivery, hosted verification, return navigation and device behavior require an approved sandbox run.
+Native phone entry and [signed referral routing](referrals.md#native-signup-links) on devices are still open. The native clients and simulated backend have separate tests. Email delivery, hosted verification, return navigation and device behavior require an approved sandbox run.
 
 ## Phone signup and sign-in
 

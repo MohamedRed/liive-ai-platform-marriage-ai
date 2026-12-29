@@ -4,6 +4,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val signupHost = providers.environmentVariable("JM_REFERRAL_HOST").orElse("").get()
+if (signupHost.isNotEmpty()) {
+    require(signupHost.length <= 253 &&
+        signupHost.matches(Regex("([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}"))) {
+        "JM_REFERRAL_HOST must be a lowercase DNS host."
+    }
+}
+
 android {
     namespace = "com.justmarriage"
     compileSdk = 35
@@ -17,8 +25,16 @@ android {
         resValue("string", "jm_voice_sandbox_host", providers.environmentVariable("JM_VOICE_SANDBOX_HOST").orElse("").get())
         resValue("string", "jm_deletion_sandbox_project",
             providers.environmentVariable("JM_DELETION_SANDBOX_PROJECT").orElse("").get())
+        resValue("string", "jm_referral_host", signupHost)
+        if (signupHost.isNotEmpty()) manifestPlaceholders["jmReferralHost"] = signupHost
         versionCode = 1
         versionName = "0.1.0"
+    }
+
+    if (signupHost.isNotEmpty()) {
+        for (variant in listOf("debug", "release")) {
+            sourceSets.getByName(variant).manifest.srcFile("src/ReferralManifest.xml")
+        }
     }
 
     buildFeatures {

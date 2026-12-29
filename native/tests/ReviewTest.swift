@@ -2,6 +2,7 @@ import Foundation
 
 @main struct ReviewTest {
     static func main() throws {
+        try checkSignupReferral()
         try checkWaliExchange()
         precondition(!AccountRemoval.enabled(project: "", configured: ""))
         precondition(AccountRemoval(project: "demo", configured: "else", owner: "owner", confirmed: true) == nil)

@@ -31,7 +31,9 @@ private enum class EntryAction { Enter, Finish, Send, Refresh, Verify }
 private enum class AccountNotice { Failure, Incomplete, Sent, External, Removed, RemovalUnknown }
 
 @Composable
-fun AccountScreen(modifier: Modifier, copy: ReviewLanguage, choose: (ReviewLanguage) -> Unit) {
+fun AccountScreen(
+    modifier: Modifier, copy: ReviewLanguage, choose: (ReviewLanguage) -> Unit, referral: SignupReferral?,
+) {
     val context = LocalContext.current
     val client = remember {
         InterviewClient(context.getString(R.string.jm_sandbox_project), context.getString(R.string.jm_sandbox_web_key))
@@ -39,7 +41,8 @@ fun AccountScreen(modifier: Modifier, copy: ReviewLanguage, choose: (ReviewLangu
     val scope = rememberCoroutineScope()
     val deletionProject = context.getString(R.string.jm_deletion_sandbox_project)
     var removing by remember { mutableStateOf(false) }
-    var creating by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(referral?.available == true) }
+    var countSignup by remember { mutableStateOf(false) }
     var first by remember { mutableStateOf("") }
     var last by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
@@ -55,6 +58,8 @@ fun AccountScreen(modifier: Modifier, copy: ReviewLanguage, choose: (ReviewLangu
         work = null
         creating = false
         removing = false
+        referral?.discard()
+        countSignup = false
         first = ""
         last = ""
         email = ""
@@ -92,6 +97,7 @@ fun AccountScreen(modifier: Modifier, copy: ReviewLanguage, choose: (ReviewLangu
                         account = client.signUp(email, secret)
                         setup = name
                     } else account = client.signIn(email, secret)
+                    if (!creating) referral?.discard()
                     email = ""
                     first = ""
                     last = ""
@@ -104,6 +110,9 @@ fun AccountScreen(modifier: Modifier, copy: ReviewLanguage, choose: (ReviewLangu
                     status = IdentityStep.VerifyContact
                     client.sendVerification(token, copy.languageCode)
                     notice = AccountNotice.Sent
+                    val choice = referral?.consume(newAccount = creating, consent = countSignup)
+                    countSignup = false
+                    if (choice != null) client.countSignup(token, choice)
                 } else {
                     val link = if (action == EntryAction.Verify) client.startVerification(token) else null
                     if (link == null) status = client.identity(token)
@@ -173,6 +182,12 @@ fun AccountScreen(modifier: Modifier, copy: ReviewLanguage, choose: (ReviewLangu
                     if (creating) {
                         Text(copy.signupMinimum)
                         Text(copy.signupTerms)
+                        if (referral?.available == true) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(countSignup, { countSignup = it }, enabled = ready)
+                                Text(copy.signupCount)
+                            }
+                        }
                     }
                     val valid = !creating || password.length >= 6 && AccountName.from(first, last) != null
                     JMButton(if (creating) copy.signupCreate else copy.signIn, { request(EntryAction.Enter) },

@@ -1,6 +1,6 @@
 # Just Married referrals
 
-The public web entry is `/auth/firebase/sign-up`. All participants use the same registration path. Referrals grant no access to participant data and carry no weight in matching. An invitation is never required. Native deep links remain future work.
+The public web entry is `/auth/firebase/sign-up`. All participants use the same registration path. Referrals grant no access to participant data and carry no weight in matching. An invitation is never required. Configured Android and iOS builds recognize the same signup path on their approved host.
 
 ## Issue and retire a link
 
@@ -15,6 +15,17 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8876 node functions-nodejs/scripts/issue-refer
 Choose one channel from `student-association`, `marriage-group`, `matchmaker`, `imam`, `mosque`, `creator`, `personal` or `social`. Use an HTTPS Just Married base URL outside the emulator. Record the returned campaign ID internally. Only the URL should be shared, with the organiser's permission. Avoid URL shorteners and external trackers.
 
 The ID is the SHA-256 digest of a random 192-bit token. The campaign holds only channel, expiry, enabled state and a total. Set `enabled` to false on the campaign document to retire it early. Never publish campaign totals, especially for small groups. There is no partner API. A link can be forwarded and does not establish membership.
+
+## Native signup links
+
+The default build does not claim a signup domain. For a separately approved sandbox set `JM_REFERRAL_HOST` to the exact lowercase DNS host, without a scheme, path or port. The native handler accepts only the HTTPS path `/auth/firebase/sign-up` followed by `#ref=` and the 48 lowercase hexadecimal characters from the link issuer. Links served under a different base path cannot be attributed by these builds.
+
+- Android includes the verified App Link intent filter only when Gradle receives the host. Before signing, review the application ID, signing certificate and the host’s `/.well-known/assetlinks.json` association.
+- For a signed iOS build with Associated Domains enabled, supply the host as an Xcode build setting and use `CODE_SIGN_ENTITLEMENTS=Referral.entitlements`. The team and bundle ID must match the host’s `/.well-known/apple-app-site-association` for this path. The Profile screen handles universal links. A link cannot change the role or account of a signed-in user.
+
+A valid entry opens email signup and offers an unchecked, optional counter. Only a newly created account that selected it sends the code after profile setup and the verification email request. An unsuccessful count has no effect on registration. The app clears the entry on exit, backgrounding or changing to sign-in. The app does not store the code in the profile, local preferences, analytics or the interview. It cannot remove links from the browser or OS history.
+
+Tests use fictional hosts and codes and the existing emulator counter. Signed domain association, OS delivery of fragments and device behavior remain open. No association files have been published.
 
 ## Registration contract
 
