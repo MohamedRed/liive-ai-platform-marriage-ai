@@ -1,0 +1,96 @@
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const api = require('../../functions-nodejs/lib/domains/marriage');
+const { deliverMatchAcceptanceNotification } = require('../../functions-nodejs/lib/domains/marriage/match-notifications');
+
+const invoke = (method, uid, data = {}) => api[method].run({ auth: { uid, token: {} }, data });
+const overview = uid => invoke('getMatchOverview', uid);
+const reviews = uid => invoke('getWaliReviews', uid);
+const denied = action => assert.rejects(action, { code: 'failed-precondition' });
+
+async function introductions(db, a, b, wa, wb, probe) {
+  assert.equal(db.projectId, 'demo-just-married');
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8876');
+  for (const name of ['getMatchOverview', 'getWaliReviews', 'getSupervisedChatMessages', 'reviewIntroduction']) {
+    const auth = { uid: a, token: { firebase: { sign_in_provider: 'anonymous' } } };
+    await assert.rejects(api[name].run({ auth, data: {} }), { code: 'unauthenticated' });
+  }
+  const [row] = await overview(a);
+  assert.ok(row && row.id === b && !row.accepted && !row.introduced);
+  assert.equal(row.revision, (await overview(b))[0].revision);
+  assert.deepEqual(Object.keys(row).sort(), ['accepted', 'compatibility', 'id', 'introduced', 'revision']);
+  const accept = (uid, other) => invoke('acceptMatch', uid, { matchedUserId: other, revision: row.revision });
+  const review = (wali, userId, matchedUserId, approve = true) =>
+    invoke('reviewIntroduction', wali, { userId, matchedUserId, revision: row.revision, approve });
+  const message = { matchedUserId: b, message: 'A fictional message', idempotencyKey: randomUUID() };
+  const send = () => invoke('sendSupervisedChatMessage', a, message);
+  const read = (uid, userId = uid) => invoke('getSupervisedChatMessages', uid, { userId, matchedUserId: b });
+  const notifications = db.collection('MATCH_ACCEPTANCE_NOTIFICATION_OUTBOX').where('revision', '==', row.revision);
+  await denied(invoke('acceptMatch', a, { matchedUserId: b, revision: '0'.repeat(64) }));
+  await denied(send());
+  await denied(invoke('unmatch', a, { matchedUserId: b, revision: row.revision }));
+  await denied(invoke('declineMatch', a, { matchedUserId: b, revision: '0'.repeat(64) }));
+  await Promise.all([accept(a, b), accept(a, b)]);
+  assert.equal((await notifications.get()).size, 0);
+  assert.deepEqual(await reviews(wa), []);
+  await denied(review(wa, a, b));
+  probe('refresh');
+  assert.equal((await overview(a))[0].accepted, true);
+  await accept(b, a);
+  await accept(b, a);
+  const pending = await notifications.get();
+  assert.equal(pending.size, 2);
+  const [delivery, staleDelivery] = pending.docs;
+  await db.doc('USER_SETTINGS/' + delivery.get('waliId')).set({ notification: { fcmToken: 'fixture' } });
+  const sends = [];
+  const deliver = () => deliverMatchAcceptanceNotification(db, {
+    send: async payload => { sends.push(payload); return 'local-receipt'; },
+  }, delivery);
+  assert.deepEqual((await Promise.all([deliver(), deliver()])).sort(), ['sent', 'skipped']);
+  assert.equal(await deliver(), 'skipped');
+  assert.equal((await delivery.ref.get()).get('status'), 'sent');
+  assert.equal(sends.length, 1);
+  assert.deepEqual(sends[0].data, { type: 'account_update' });
+  assert.equal((await reviews(wa))[0].revision, row.revision);
+  assert.equal((await reviews(wb))[0].matchedUserId, a);
+  await denied(review(wa, b, a));
+  await denied(review(a, a, b));
+  await denied(send());
+  await review(wa, a, b);
+  await review(wa, a, b);
+  await denied(send());
+  await denied(read(a));
+  await review(wb, b, a);
+  assert.equal((await overview(a))[0].introduced, true);
+  await db.doc('MATCHES/' + a).set({ matches: [] });
+  assert.deepEqual(await overview(a), [{ ...row, compatibility: null, accepted: true, introduced: true }]);
+  assert.equal((await invoke('getMatchSummary', a)).compatibility, null);
+  probe('refresh');
+  const receipt = await send();
+  assert.deepEqual(await send(), receipt);
+  await assert.rejects(invoke('sendSupervisedChatMessage', a, { ...message, message: 'different' }),
+    { code: 'already-exists' });
+  assert.equal((await read(wa, a)).messages.length, 1);
+  assert.equal((await read(a)).messages[0].body, message.message);
+  await denied(read(randomUUID(), a));
+  await denied(read(wb, a));
+  const assertStale = async () => {
+    await denied(send());
+    await denied(read(a));
+    assert.deepEqual(await overview(a), []);
+    assert.deepEqual(await overview(b), []);
+    await denied(accept(b, a));
+    await denied(invoke('declineMatch', a, { matchedUserId: b, revision: row.revision }));
+    await denied(review(wb, b, a));
+    const doc = staleDelivery;
+    await db.doc('USER_SETTINGS/' + doc.get('waliId')).set({ notification: { fcmToken: 'fixture' } });
+    let sent = false;
+    const result = await deliverMatchAcceptanceNotification(db, { send: async () => { sent = true; } }, doc);
+    assert.equal(sent, false);
+    assert.equal(result, 'skipped');
+    console.log('Durable mutual decisions, independent approvals, chat and delivery suppression passed.');
+  };
+  return { assertStale, revision: row.revision };
+}
+
+module.exports = { introductions, invoke, overview };

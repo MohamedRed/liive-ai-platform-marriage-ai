@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 
 from .partner_preferences import valid_preferences
-from .eligibility import is_profile_matchable
+from .eligibility import is_profile_active, is_profile_matchable
 from .live_refresh_records import snapshot_data, snapshot_version
 from ..common.definitions import COLLECTIONS
 
@@ -76,6 +76,8 @@ def read_network_source(db, user, transaction, relations, *, now=None):
 
     qa_doc = read(MARRIAGE["QAS"], user)
     profile_doc = read(COLLECTIONS["USERS"]["USER_INFO"], user)
+    exclusions = read("MATCH_EXCLUSIONS", user)
+    conflicting_role = read(MARRIAGE["WALI_INFO"], user)
     identity_doc = read(MARRIAGE["IDENTITY_VERIFICATIONS"], user)
     profile = {**snapshot_data(profile_doc), "id": user} if profile_doc.exists else None
     identity = snapshot_data(identity_doc)
@@ -90,6 +92,9 @@ def read_network_source(db, user, transaction, relations, *, now=None):
     wali = snapshot_data(relation) if relation else {}
     wali_identity_doc = read(MARRIAGE["IDENTITY_VERIFICATIONS"], wali["waliId"]) if relation else None
     wali_identity = snapshot_data(wali_identity_doc) if wali_identity_doc else {}
+    account_doc = read(MARRIAGE["WALI_INFO"], wali["waliId"]) if relation else None
+    account = snapshot_data(account_doc) if account_doc else {}
+    guardian_profile = read(COLLECTIONS["USERS"]["USER_INFO"], wali["waliId"]) if relation else None
     # Include the key as well as times. A reassignment in a single Firestore
     # commit can give two different relationship documents the same timestamp.
     versions = [snapshot_version(doc) for doc in (qa_doc, profile_doc, identity_doc)]
@@ -102,16 +107,25 @@ def read_network_source(db, user, transaction, relations, *, now=None):
     bounds = verified_age(identity, "userId", user, now)
     guardian = verified_age(wali_identity, "waliId", wali["waliId"], now) if relation else None
     if profile is not None:
+        excluded = snapshot_data(exclusions).get("excluded", [])
+        if not isinstance(excluded, list) or not all(isinstance(uid, str) for uid in excluded):
+            raise ValueError("Invalid pair exclusions")
+        profile["pairExclusions"] = excluded
         profile["age"], profile["ageUpperBound"] = bounds or (None, None)
     eligible = bool(
         network_opted_in(profile) and profile.get("userId") == user
         and is_profile_matchable(profile) and valid_preferences(profile)
-        and bounds and guardian
+        and bounds and guardian and account.get("waliId") == wali["waliId"]
+        and is_profile_active(account) and not conflicting_role.exists
+        and (not guardian_profile.exists or is_profile_active(snapshot_data(guardian_profile)))
     )
     # Time changes eligibility without a Firestore write. Fence both expiry
     # and the first possible birthday in claims, vector pointers and recovery.
     versions.append("age-v1:%d:%d:%d" % (
         bool(bounds), bool(bounds and bounds[0] != bounds[1]), bool(guardian)))
+    versions.append(snapshot_version(account_doc) if account_doc else None)
+    versions.append(snapshot_version(guardian_profile) if guardian_profile else None)
+    versions.append(snapshot_version(exclusions))
     return {
         "user": user, "versions": versions, "questions": questions, "profile": profile,
         "identity": {"status": "verified"} if bounds else {},
@@ -142,7 +156,12 @@ def current_member(db, user):
 
 def eligible_pair(first, second):
     from .eligibility import is_candidate_hard_eligible
-    return first["eligible"] and second["eligible"] and is_candidate_hard_eligible(
+    if not first["eligible"] or not second["eligible"]:
+        return False
+    roles = (first["user"], second["user"], first["wali"].get("waliId"), second["wali"].get("waliId"))
+    if not all(roles) or len(set(roles)) != 4:
+        return False
+    return is_candidate_hard_eligible(
         first["profile"], second["profile"], second["identity"], second["wali"])
 
 

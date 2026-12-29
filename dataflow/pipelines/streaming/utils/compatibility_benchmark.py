@@ -85,6 +85,8 @@ def provider_models(instructions, rerank_model, *, api_key=None):
 def source_snapshot(record):
     user = record["id"]
     profile, identity, wali = record["profile"], record["identity"], record["wali"]
+    # Synthetic guardians must be independent, just like real reviewers.
+    wali = {"waliId": "fictional-wali-" + user, **wali}
     profile = {**profile, "ageUpperBound": profile["age"]}
     if profile.get("id") != user:
         raise ValueError("Profile ID mismatch")

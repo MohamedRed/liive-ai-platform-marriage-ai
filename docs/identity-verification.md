@@ -22,6 +22,6 @@ For a separately approved sandbox run, isolate test data and configure the follo
 
 - Bind a test-only restricted key in `STRIPE_IDENTITY_RESTRICTED_SANDBOX`. Grant the required Identity session operations and access to [verified date of birth](https://docs.stripe.com/identity/access-verification-results). Verify the permission window and retry behavior.
 - Set `JM_IDENTITY_RETURN_URL` to the absolute HTTPS application URL ending in `/dashboard/onboarding`. Configure the sandbox Identity session events, including redaction, on `identityVerificationFunctions-stripeIdentityWebhook`. Bind its signing secret in `STRIPE_IDENTITY_WEBHOOK_SANDBOX1`.
-- Set `JM_IDENTITY_ENVIRONMENT=sandbox` only on the isolated adaptive worker. Unconfigured workers reject sandbox identities. No live mode is enabled.
+- Set `JM_IDENTITY_ENVIRONMENT=sandbox` on the isolated matching workers and the Node functions that serve proposals, review and supervised chat. Unconfigured services reject sandbox identities. No live mode is enabled.
 
 The legacy wali invitation and phone journey, native clients, production key separation, retention policy, revocation of previously issued contact rights and external provider evidence remain open. Do not use sandbox evidence to authorize real introductions.

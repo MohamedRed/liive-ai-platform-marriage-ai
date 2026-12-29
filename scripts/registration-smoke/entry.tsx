@@ -8,7 +8,9 @@ import { StrictMode, useContext } from 'react';
 import { AuthContext } from '../../src/auth/context/auth-context';
 import Participation from '../../src/sections/auth/firebase/registration/participation';
 import { createRoot } from 'react-dom/client';
-import { connectAuthEmulator } from 'firebase/auth';
+import { MatchMaking } from '../../src/sections/assistant/match-making';
+import { UserStatistics } from '../../src/sections/assistant/user-statistics';
+import { connectAuthEmulator, signInWithEmailAndPassword } from 'firebase/auth';
 import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
 import { connectFirestoreEmulator } from 'firebase/firestore';
 
@@ -21,6 +23,9 @@ connectFirestoreEmulator(FIRESTORE, '127.0.0.1', 8876);
 connectFunctionsEmulator(getFunctions(firebaseApp), '127.0.0.1', Number(location.port));
 // Only the test bundle exposes this in-memory room. No call or microphone is opened.
 Object.assign(window, {
+  async signInFixture(email: string, password: string) {
+    await signInWithEmailAndPassword(AUTH, email, password);
+  },
   async checkVoiceIdentity(callerIdentity: string, uid: string) {
     const methods = new Map<string, (data: { callerIdentity: string }) => Promise<string>>();
     const close = registerVoiceIdentity({
@@ -38,6 +43,11 @@ Object.assign(window, {
 
 function SmokeRoute() {
   const session = useContext(AuthContext);
+  if (location.pathname === '/proposals' || location.pathname === '/progress') {
+    if (!session?.authenticated) return null;
+    const Panel = location.pathname === '/progress' ? UserStatistics : MatchMaking;
+    return <Panel isOpen onClose={() => history.back()} />;
+  }
   if (location.pathname.startsWith('/dashboard/')) {
     return session?.authenticated ? (
       <BrowserRouter>

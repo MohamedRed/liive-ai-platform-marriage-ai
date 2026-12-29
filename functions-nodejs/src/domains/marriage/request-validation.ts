@@ -3,10 +3,11 @@ import { QuestionLayer } from "@livve-1/database-types";
 
 interface CallableAuthLike {
   uid?: unknown;
+  token?: { firebase?: { sign_in_provider?: string } };
 }
 
 export function requireAuthenticatedUid(auth: CallableAuthLike | null | undefined): string {
-  if (!auth || typeof auth.uid !== "string" || !auth.uid.trim()) {
+  if (!auth || auth.token?.firebase?.sign_in_provider === "anonymous" || typeof auth.uid !== "string" || !auth.uid.trim()) {
     throw new HttpsError("unauthenticated", "You must be logged in to use Marriage AI.");
   }
   return auth.uid.trim();

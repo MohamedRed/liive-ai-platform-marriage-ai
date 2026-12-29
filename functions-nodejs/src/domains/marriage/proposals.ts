@@ -1,0 +1,93 @@
+import { Firestore, getFirestore, Transaction } from "firebase-admin/firestore";
+import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { LEGACY_COLLECTIONS as collections } from "@livve-1/database-types";
+import { currentPair, decisions, mutual, member, pairRef, pairVersion, validId } from "./pair-evidence";
+import { requireAuthenticatedUid } from "./request-validation";
+
+export function proposalFor(rows: unknown, id: string) {
+  return Array.isArray(rows) ? rows.find(row => row?.id === id) : undefined;
+}
+
+export async function overview(db: Firestore, tx: Transaction, uid: string) {
+  const [result, accepted] = await Promise.all([
+    tx.get(db.collection(collections.MATCHES).doc(uid)),
+    tx.get(db.collection(decisions).where("acceptedBy", "array-contains", uid)),
+  ]);
+  const rows = result.get("matches");
+  const owner = await member(db, tx, uid);
+  if (!owner) return [];
+  const scores = new Map<string, { stamp: string; score: number }>();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (row?.participantStamp !== owner.stamp || !validId(row.id) || row.id === uid ||
+        typeof row.ai_score !== "number" || !Number.isFinite(row.ai_score) ||
+        row.ai_score < 0 || row.ai_score > 100) continue;
+    scores.set(row.id, { stamp: row.candidateStamp, score: row.ai_score });
+  }
+  // A refresh may reorder or drop an accepted pair. Retain access to its
+  // current decision independently, without reusing any superseded score.
+  const candidates = new Set(scores.keys());
+  for (const record of accepted.docs) {
+    const id = record.get("members")?.find((key: string) => key !== uid);
+    if (validId(id)) candidates.add(id);
+  }
+  const visible = [];
+  for (const id of candidates) {
+    const other = await member(db, tx, id);
+    if (!other) continue;
+    const revision = pairVersion(owner, other);
+    if (!revision) continue;
+    const record = await tx.get(pairRef(db, uid, id));
+    if (record.get("closed")) continue;
+    const state = record.get("revision") === revision ? record.data() : undefined;
+    const hasAccepted = state?.acceptedBy?.includes(uid) === true;
+    const score = scores.get(id);
+    const compatibility = score?.stamp === other.stamp ? score.score : null;
+    if (compatibility === null && !hasAccepted) continue;
+    visible.push({ id, revision, compatibility, accepted: hasAccepted,
+      introduced: hasAccepted && state?.acceptedBy?.includes(id) === true &&
+        state?.approvedBy?.includes(other.wali) === true && state?.approvedBy?.includes(owner.wali) === true });
+  }
+  return visible;
+}
+
+export const getMatchSummary = onCall(async request => {
+  const uid = requireAuthenticatedUid(request.auth);
+  const db = getFirestore();
+  return db.runTransaction(async tx => {
+    const qa = await tx.get(db.collection(collections.QUESTIONS_ANSWERS).doc(uid));
+    const questions = qa.get("userId") === uid ? qa.get("questions") : null;
+    const answered = questions ? Object.values(questions).filter((entry: any) =>
+      entry?.confirmedAt && typeof entry.answer === "string" && entry.answer.trim()).length : 0;
+    const matches = await overview(db, tx, uid);
+    const scores = matches.flatMap(row => row.compatibility === null ? [] : [row.compatibility]);
+    return { answered, proposals: matches.length, compatibility: scores.length ? Math.max(...scores) : null };
+  }, { readOnly: true });
+});
+
+export const getMatchOverview = onCall(async request => {
+  const uid = requireAuthenticatedUid(request.auth);
+  const db = getFirestore();
+  return db.runTransaction(tx => overview(db, tx, uid), { readOnly: true });
+});
+
+export const getWaliReviews = onCall(async request => {
+  const uid = requireAuthenticatedUid(request.auth);
+  const db = getFirestore();
+  return db.runTransaction(async tx => {
+    const records = await tx.get(db.collection(decisions).where("walis", "array-contains", uid));
+    const reviews = [];
+    for (const record of records.docs) {
+      const [left, right] = record.get("members");
+      try {
+        const pair = await currentPair(db, tx, left, right);
+        if (!mutual(pair) || ![pair.a.wali, pair.b.wali].includes(uid)) continue;
+        const [own, other] = pair.a.wali === uid ? [left, right] : [right, left];
+        reviews.push({ userId: own, matchedUserId: other, revision: pair.revision,
+          approved: pair.decision?.approvedBy.includes(uid) === true });
+      } catch (error) {
+        if (!(error instanceof HttpsError) || error.code !== "failed-precondition") throw error;
+      }
+    }
+    return reviews;
+  }, { readOnly: true });
+});

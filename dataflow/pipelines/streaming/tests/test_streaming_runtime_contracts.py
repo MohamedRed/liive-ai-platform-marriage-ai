@@ -781,7 +781,7 @@ class ActiveStreamingContractTests(unittest.TestCase):
             ]},
         }
         worker.index.query.return_value = SimpleNamespace(matches=[])
-        with patch("dataflow.pipelines.streaming.transforms.live_refresh_worker.is_candidate_hard_eligible", return_value=True):
+        with patch("dataflow.pipelines.streaming.transforms.live_refresh_worker.eligible_pair", return_value=True):
             evidence, _ = worker.retrieve(claim, [
                 ("new-source-id", [0.1, 0.2], metadata), ("changed-id", [0.4, 0.5], changed),
             ], {"c": candidate})

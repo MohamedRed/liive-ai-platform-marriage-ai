@@ -58,6 +58,8 @@ async function start() {
       if (request.method === 'POST') {
         const name = request.url.split('/').at(-1);
         const handlers = {
+          ...Object.fromEntries(['getMatchOverview', 'getMatchSummary', 'getWaliReviews', 'acceptMatch',
+            'declineMatch', 'unmatch', 'reviewIntroduction'].map(key => ['marriageFunctions-' + key, marriage[key]])),
           'marriageFunctions-startVoiceInterview': marriage.startVoiceInterview,
           'marriageFunctions-updateUserAnswers': marriage.updateUserAnswers,
           [action]: { run: ({ auth }) => provider.start(auth.uid) },

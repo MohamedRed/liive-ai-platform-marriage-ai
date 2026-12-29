@@ -1,0 +1,10 @@
+.jm-proposals article { margin-block: 30px; }
+.jm-proposals h2 { margin: 0 0 14px; font: 600 1.12rem/1.4 system-ui, sans-serif; }
+.jm-proposals p { margin-bottom: 18px; }
+.jm-proposals .jm-close { text-align: end; margin-top: 16px; }
+.jm-proposals .jm-close button { color: inherit; background: transparent; }
+.jm-proposals .jm-end button:first-child { background: #893929; }
+.jm-summary { display: grid; gap: 20px; width: min(100%, 36rem); margin: 24px auto; }
+.jm-summary > div { display: flex; align-items: baseline; gap: 14px; justify-content: space-between; }
+.jm-summary dt { line-height: 1.4; }
+.jm-summary dd { margin: 0; font: 600 1.15rem/1.4 system-ui, sans-serif; white-space: nowrap; }

@@ -1,18 +1,10 @@
+import type { approvedPair } from "./pair-evidence";
 import { HttpsError } from "firebase-functions/v2/https";
 
 export const SUPERVISED_CHATS_COLLECTION = "SUPERVISED_CHATS";
 export const SUPERVISED_CHAT_MESSAGES_SUBCOLLECTION = "MESSAGES";
 
-interface AcceptedMatchLike {
-  id?: unknown;
-  matchedUserId?: unknown;
-  matched_user_id?: unknown;
-  userId?: unknown;
-  user_id?: unknown;
-  status?: unknown;
-  acceptance?: unknown;
-  waliId?: unknown;
-}
+type ApprovedPair = Awaited<ReturnType<typeof approvedPair>>;
 
 export interface SendSupervisedChatMessagePayload {
   matchedUserId: string;
@@ -25,13 +17,6 @@ export interface GetSupervisedChatMessagesPayload {
   limit: number;
 }
 
-export interface SupervisedChatAccessInput {
-  requesterUserId: string;
-  matchedUserId: string;
-  requesterMatchDocument: unknown;
-  matchedUserMatchDocument: unknown;
-}
-
 export interface SupervisedChatAccessResult {
   chatId: string;
   participantIds: [string, string];
@@ -42,8 +27,7 @@ export interface SupervisedChatMessageWriteInput {
   senderUserId: string;
   matchedUserId: string;
   message: string;
-  requesterMatchDocument: unknown;
-  matchedUserMatchDocument: unknown;
+  pair: ApprovedPair;
   timestamp: unknown;
   idempotencyKey?: string;
 }
@@ -77,16 +61,6 @@ function trimRequiredString(value: unknown, fieldName: string): string {
     throw new HttpsError("invalid-argument", `${fieldName} is required.`);
   }
   return trimmed;
-}
-
-function roomSafe(value: string): string {
-  return value.replace(/[^A-Za-z0-9_-]/g, "_");
-}
-
-export function supervisedChatId(userId: string, matchedUserId: string): string {
-  const first = roomSafe(trimRequiredString(userId, "userId"));
-  const second = roomSafe(trimRequiredString(matchedUserId, "matchedUserId"));
-  return `marriage_chat_${[first, second].sort().join("_")}`;
 }
 
 export function parseSendSupervisedChatMessagePayload(data: unknown): SendSupervisedChatMessagePayload {
@@ -124,84 +98,17 @@ export function parseGetSupervisedChatMessagesPayload(data: unknown): GetSupervi
   };
 }
 
-function candidateIds(candidate: AcceptedMatchLike): string[] {
-  return [candidate.id, candidate.matchedUserId, candidate.matched_user_id, candidate.userId, candidate.user_id]
-    .map((value) => trimOptionalString(value))
-    .filter((value): value is string => Boolean(value));
-}
-
-function acceptanceObject(candidate: AcceptedMatchLike): Record<string, unknown> | undefined {
-  if (candidate.acceptance && typeof candidate.acceptance === "object" && !Array.isArray(candidate.acceptance)) {
-    return candidate.acceptance as Record<string, unknown>;
+export function authorizeSupervisedChatAccess(pair: ApprovedPair): SupervisedChatAccessResult {
+  const { a, b, decision, revision } = pair;
+  if (decision?.revision !== revision || !decision?.acceptedBy?.includes(a.uid) ||
+      !decision?.acceptedBy?.includes(b.uid) || !decision?.approvedBy?.includes(a.wali) ||
+      !decision?.approvedBy?.includes(b.wali) || new Set([a.uid, b.uid, a.wali, b.wali]).size !== 4) {
+    throw new HttpsError("failed-precondition", "Supervised chat unavailable.");
   }
-  return undefined;
-}
-
-function isAccepted(candidate: AcceptedMatchLike): boolean {
-  if (candidate.status === "accepted") {
-    return true;
-  }
-  return acceptanceObject(candidate)?.status === "accepted";
-}
-
-function waliId(candidate: AcceptedMatchLike): string | undefined {
-  return trimOptionalString(acceptanceObject(candidate)?.waliId) ?? trimOptionalString(candidate.waliId);
-}
-
-function matchesArray(matchDocument: unknown, ownerLabel: string): AcceptedMatchLike[] {
-  if (!matchDocument || typeof matchDocument !== "object" || Array.isArray(matchDocument)) {
-    throw new HttpsError("failed-precondition", `${ownerLabel} match document is unavailable.`);
-  }
-  const matches = (matchDocument as Record<string, unknown>).matches;
-  if (!Array.isArray(matches)) {
-    throw new HttpsError("failed-precondition", `${ownerLabel} match list is unavailable.`);
-  }
-  return matches.filter((candidate): candidate is AcceptedMatchLike => Boolean(candidate && typeof candidate === "object" && !Array.isArray(candidate)));
-}
-
-function requireAcceptedWaliMatch(
-  matchDocument: unknown,
-  targetUserId: string,
-  ownerLabel: string,
-  missingMatchMessage: string,
-  missingWaliMessage: string,
-): string {
-  const targetId = trimRequiredString(targetUserId, "targetUserId");
-  const candidate = matchesArray(matchDocument, ownerLabel).find((matchCandidate) => candidateIds(matchCandidate).includes(targetId));
-
-  if (!candidate || !isAccepted(candidate)) {
-    throw new HttpsError("failed-precondition", missingMatchMessage);
-  }
-
-  const verifiedWaliId = waliId(candidate);
-  if (!verifiedWaliId) {
-    throw new HttpsError("failed-precondition", missingWaliMessage);
-  }
-  return verifiedWaliId;
-}
-
-export function authorizeSupervisedChatAccess(input: SupervisedChatAccessInput): SupervisedChatAccessResult {
-  const requesterUserId = trimRequiredString(input.requesterUserId, "requesterUserId");
-  const matchedUserId = trimRequiredString(input.matchedUserId, "matchedUserId");
-  const senderWaliId = requireAcceptedWaliMatch(
-    input.requesterMatchDocument,
-    matchedUserId,
-    "Requester",
-    "Requester must have an accepted match before supervised chat.",
-    "Requester accepted match is missing wali authorization.",
-  );
-  const matchedUserWaliId = requireAcceptedWaliMatch(
-    input.matchedUserMatchDocument,
-    requesterUserId,
-    "Matched user",
-    "Matched user must have a reciprocal accepted match before supervised chat.",
-    "Matched user accepted match is missing wali authorization.",
-  );
-
   return {
-    chatId: supervisedChatId(requesterUserId, matchedUserId),
-    participantIds: [requesterUserId, matchedUserId].sort() as [string, string],
-    waliIds: [senderWaliId, matchedUserWaliId].sort() as [string, string],
+    chatId: "marriage_chat_" + revision,
+    participantIds: [a.uid, b.uid].sort() as [string, string],
+    waliIds: [a.wali, b.wali].sort() as [string, string],
   };
 }
 
@@ -240,12 +147,10 @@ export function buildSupervisedChatMessageWrite(input: SupervisedChatMessageWrit
     throw new HttpsError("invalid-argument", "message must be at most 2000 characters.");
   }
 
-  const access = authorizeSupervisedChatAccess({
-    requesterUserId: senderUserId,
-    matchedUserId,
-    requesterMatchDocument: input.requesterMatchDocument,
-    matchedUserMatchDocument: input.matchedUserMatchDocument,
-  });
+  if (input.pair.a.uid !== senderUserId || input.pair.b.uid !== matchedUserId) {
+    throw new HttpsError("permission-denied", "Participant mismatch.");
+  }
+  const access = authorizeSupervisedChatAccess(input.pair);
   const baseMetadata = {
     chatId: access.chatId,
     participantIds: access.participantIds,

@@ -3,6 +3,7 @@ export * from "./wali-handlers";
 export * from "./device-handlers";
 export * from "./safety-handlers";
 export * from "./decision-handlers";
+export { getMatchOverview, getMatchSummary, getWaliReviews } from "./proposals";
 export * from "./chat-handlers";
 export * from "./scheduled-handlers";
 export { updateUserAnswers } from "./confirmed-answers";

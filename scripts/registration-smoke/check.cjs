@@ -76,7 +76,8 @@ async function main() {
       const own = await fetch(endpoint + 'USER_INFO/' + uid, { headers });
       assert.equal(own.status, 200);
       const { receiptFor } = require('../../functions-nodejs/lib/domains/users/referrals');
-      for (const path of ['REGISTRATION_CAMPAIGNS/' + link.campaignId, receiptFor(db, uid).path]) {
+      for (const path of ['REGISTRATION_CAMPAIGNS/' + link.campaignId, receiptFor(db, uid).path,
+        'MATCHES/' + uid, 'MATCH_DECISIONS/' + uid, 'MATCH_EXCLUSIONS/' + uid, 'SUPERVISED_CHATS/' + uid]) {
         assert.equal((await fetch(endpoint + path, { headers })).status, 403);
         assert.equal((await fetch(endpoint + path, {
           method: 'PATCH', headers, body: JSON.stringify({ fields: {} }),
@@ -115,7 +116,7 @@ async function main() {
     }
     assert.equal((await db.collection('REGISTRATION_CAMPAIGNS').doc(link.campaignId).get()).get('signups'), 1);
     assert.deepEqual(errors, []);
-    await checkNetwork(fixture);
+    await checkNetwork({ ...fixture, browser });
     console.log('Four layouts, signup, private attribution, identity, adult access, matching and withdrawal passed.');
   } finally {
     await browser.close();

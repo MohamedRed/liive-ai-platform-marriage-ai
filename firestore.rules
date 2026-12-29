@@ -46,14 +46,18 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Match output can be read by the owning user. It is written only by the
-    // backend matching pipeline / Admin SDK.
-    match /MATCHES/{userId} {
-      allow read: if isOwner(userId);
-      allow write: if false;
+    // Only a validated projection may leave the service. A cached result
+    // cannot prove either person's consent and identity are still current.
+    match /MATCHES/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCH_DECISIONS/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCH_EXCLUSIONS/{document=**} {
+      allow read, write: if false;
     }
 
-    // Next-question suggestions are personalized profile-building state.
     match /NEXT_QUESTION_SUGGESTIONS/{userId} {
       allow read: if isOwner(userId);
       allow write: if false;

@@ -1,3 +1,4 @@
+import { claimNotification, reviewPending } from "./review-notification";
 import { logger } from "firebase-functions";
 import * as admin from "firebase-admin";
 import { firestore } from "firebase-admin";
@@ -17,6 +18,7 @@ interface MatchAcceptanceNotificationEvent {
   userId?: unknown;
   matchedUserId?: unknown;
   waliId?: unknown;
+  revision?: unknown;
 }
 
 function errorMessage(error: unknown): string {
@@ -46,75 +48,38 @@ function stringField(value: unknown): string | undefined {
   return trimmed || undefined;
 }
 
-function notificationOutboxRef(db: firestore.Firestore, notificationId: string): firestore.DocumentReference {
-  return db.collection(MATCH_ACCEPTANCE_NOTIFICATION_OUTBOX_COLLECTION).doc(notificationId);
+type Delivery = { ref: firestore.DocumentReference; lease: firestore.Timestamp };
+
+async function finish(delivery: Delivery, data: firestore.UpdateData<firestore.DocumentData>) {
+  await delivery.ref.update({
+    ...data, updatedAt: firestore.FieldValue.serverTimestamp(), leaseUntil: firestore.FieldValue.delete(),
+  }, { lastUpdateTime: delivery.lease });
 }
 
-async function markNotificationSent(
-  db: firestore.Firestore,
-  notificationId: string,
-  fcmMessageId: string,
-): Promise<void> {
-  await notificationOutboxRef(db, notificationId).set({
-    status: "sent",
-    fcmMessageId,
-    sentAt: firestore.FieldValue.serverTimestamp(),
-    updatedAt: firestore.FieldValue.serverTimestamp(),
-  }, { merge: true });
+async function markNotificationSkipped(delivery: Delivery, reason: string) {
+  await finish(delivery, {
+    status: "skipped", lastError: reason, skippedAt: firestore.FieldValue.serverTimestamp(),
+  });
 }
 
-async function markNotificationSkipped(
-  db: firestore.Firestore,
-  notificationId: string,
-  reason: string,
-): Promise<void> {
-  await notificationOutboxRef(db, notificationId).set({
-    status: "skipped",
-    lastError: reason,
-    skippedAt: firestore.FieldValue.serverTimestamp(),
-    updatedAt: firestore.FieldValue.serverTimestamp(),
-  }, { merge: true });
+async function markNotificationDeadLetter(delivery: Delivery, reason: string) {
+  await finish(delivery, {
+    status: "dead_letter", lastError: reason, deadLetteredAt: firestore.FieldValue.serverTimestamp(),
+  });
 }
 
-async function markNotificationFailed(
-  db: firestore.Firestore,
-  notificationId: string,
-  error: unknown,
-): Promise<void> {
-  await notificationOutboxRef(db, notificationId).set({
-    status: "delivery_failed",
-    attempts: firestore.FieldValue.increment(1),
-    lastError: errorMessage(error),
-    updatedAt: firestore.FieldValue.serverTimestamp(),
-  }, { merge: true });
-}
-
-async function markNotificationDeadLetter(
-  db: firestore.Firestore,
-  notificationId: string,
-  reason: string,
-): Promise<void> {
-  await notificationOutboxRef(db, notificationId).set({
-    status: "dead_letter",
-    lastError: reason,
-    deadLetteredAt: firestore.FieldValue.serverTimestamp(),
-    updatedAt: firestore.FieldValue.serverTimestamp(),
-  }, { merge: true });
-}
-
-async function clearInvalidWaliFcmToken(
-  db: firestore.Firestore,
-  waliId: string,
-  reason: string,
-): Promise<void> {
-  await db.collection(LEGACY_COLLECTIONS.USER_SETTINGS).doc(waliId).set({
-    notification: {
-      fcmToken: firestore.FieldValue.delete(),
-      fcmTokenInvalidatedAt: firestore.FieldValue.serverTimestamp(),
-      fcmTokenInvalidationReason: reason,
-    },
-    updatedAt: firestore.FieldValue.serverTimestamp(),
-  }, { merge: true });
+async function clearInvalidWaliFcmToken(settings: firestore.DocumentSnapshot, reason: string) {
+  try {
+    await settings.ref.update({
+      "notification.fcmToken": firestore.FieldValue.delete(),
+      "notification.fcmTokenInvalidatedAt": firestore.FieldValue.serverTimestamp(),
+      "notification.fcmTokenInvalidationReason": reason,
+      updatedAt: firestore.FieldValue.serverTimestamp(),
+    }, { lastUpdateTime: settings.updateTime });
+  } catch (error) {
+    // The account might already have registered a different device.
+    if (![5, 9].includes((error as { code: number }).code)) throw error;
+  }
 }
 
 function getWaliFcmToken(settings: unknown): string | undefined {
@@ -133,6 +98,7 @@ function parseNotificationEvent(data: MatchAcceptanceNotificationEvent): {
   userId: string;
   matchedUserId: string;
   waliId: string;
+  revision: string;
 } {
   const userId = stringField(data.userId);
   const matchedUserId = stringField(data.matchedUserId);
@@ -143,6 +109,7 @@ function parseNotificationEvent(data: MatchAcceptanceNotificationEvent): {
   }
 
   return {
+    revision: stringField(data.revision) ?? "",
     attempts: typeof data.attempts === "number" ? data.attempts : 0,
     userId,
     matchedUserId,
@@ -155,16 +122,19 @@ export async function deliverMatchAcceptanceNotification(
   messaging: admin.messaging.Messaging,
   doc: firestore.QueryDocumentSnapshot,
 ): Promise<MatchNotificationDeliveryResult> {
+  const lease = await claimNotification(doc);
+  if (!lease) return "skipped";
+  const delivery = { ref: doc.ref, lease };
   let event: ReturnType<typeof parseNotificationEvent>;
   try {
     event = parseNotificationEvent(doc.data() as MatchAcceptanceNotificationEvent);
   } catch (error) {
-    await markNotificationDeadLetter(db, doc.id, errorMessage(error));
+    await markNotificationDeadLetter(delivery, errorMessage(error));
     return "dead_letter";
   }
 
   if (event.attempts >= MATCH_NOTIFICATION_MAX_ATTEMPTS) {
-    await markNotificationDeadLetter(db, doc.id, "Maximum match notification delivery attempts exceeded");
+    await markNotificationDeadLetter(delivery, "Maximum match notification delivery attempts exceeded");
     return "dead_letter";
   }
 
@@ -172,36 +142,35 @@ export async function deliverMatchAcceptanceNotification(
   const fcmToken = settingsDoc.exists ? getWaliFcmToken(settingsDoc.data()) : undefined;
 
   if (!fcmToken) {
-    await markNotificationSkipped(db, doc.id, "Wali FCM token is missing");
+    await markNotificationSkipped(delivery, "Wali FCM token is missing");
     return "skipped";
   }
 
+  if (!event.revision || !await reviewPending(db, doc.ref, lease, event)) {
+    await markNotificationSkipped(delivery, "Review unavailable");
+    return "skipped";
+  }
+  let fcmMessageId: string;
   try {
-    const fcmMessageId = await messaging.send({
+    fcmMessageId = await messaging.send({
       token: fcmToken,
-      notification: {
-        title: "Match acceptance needs wali review",
-        body: "A match was accepted and is ready for your wali review.",
-      },
-      data: {
-        type: "wali_match_acceptance_requested",
-        userId: event.userId,
-        matchedUserId: event.matchedUserId,
-        waliId: event.waliId,
-      },
+      notification: { title: "Just Married", body: "Open the app to review an update." },
+      data: { type: "account_update" },
     });
-    await markNotificationSent(db, doc.id, fcmMessageId);
-    return "sent";
   } catch (error) {
-    logger.error(`Failed to deliver match acceptance notification ${doc.id}:`, error);
+    logger.error("Review notification failed");
     if (isPermanentFcmTokenError(error)) {
-      await clearInvalidWaliFcmToken(db, event.waliId, errorCode(error) ?? errorMessage(error));
-      await markNotificationSkipped(db, doc.id, "Wali FCM token is permanently invalid");
+      await clearInvalidWaliFcmToken(settingsDoc, errorCode(error) ?? errorMessage(error));
+      await markNotificationSkipped(delivery, "Wali FCM token is permanently invalid");
       return "skipped";
     }
-    await markNotificationFailed(db, doc.id, error);
+    await finish(delivery, {
+      status: "delivery_failed", attempts: firestore.FieldValue.increment(1), lastError: "Delivery failed",
+    });
     return "failed";
   }
+  await finish(delivery, { status: "sent", fcmMessageId, sentAt: firestore.FieldValue.serverTimestamp() });
+  return "sent";
 }
 
 export async function processPendingMatchAcceptanceNotificationsHandler(): Promise<void> {

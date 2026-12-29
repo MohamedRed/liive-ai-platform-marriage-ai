@@ -18,7 +18,7 @@ from .test_network_source import preferences
 def member(uid):
     return {
         "user": uid, "eligible": True, "versions": [uid, "1"],
-        "identity": {"status": "verified"}, "wali": {"status": "verified"},
+        "identity": {"status": "verified"}, "wali": {"status": "verified", "waliId": "wali-" + uid},
         "profile": {"id": uid, "age": 27, "ageUpperBound": 28, "preferences": preferences(),
                     "aggregateLyingScore": 0.97, "campaign": "private attribution"},
         "questions": {"q": {"question": "Current question", "answer": "Current answer " + uid,

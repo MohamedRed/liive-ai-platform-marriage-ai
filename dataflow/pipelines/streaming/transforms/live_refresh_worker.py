@@ -18,7 +18,8 @@ from ..common.definitions import COLLECTIONS
 from ..utils import access_secret
 from .answer_parsing import ParseAnswerStatementsDoFn
 from .embedding import GenerateStatementEmbeddingsDoFn
-from .eligibility import is_candidate_hard_eligible
+from .proposal_versions import stamp_proposals
+from .network_source import eligible_pair
 from .live_refresh_store import RefreshStore, SupersededRefresh
 from .match_percentage import CalculateAdjustedTopMatchPercentageDoFn
 from .match_write_guard import build_match_write_fingerprint
@@ -169,8 +170,7 @@ class LiveRefreshWorker(RefreshVectors, RefreshRanking):
         parameters = parameters_for_claim(claim, self.args)
         eligible = {
             user: candidate for user, candidate in candidates.items()
-            if is_candidate_hard_eligible(source["profile"], candidate["source"]["profile"],
-                                          candidate["source"]["identity"], candidate["source"]["wali"])
+            if eligible_pair(source, candidate["source"])
         }
         return self.retrieve_eligible(claim, rows, eligible, parameters)
 
@@ -251,7 +251,10 @@ class LiveRefreshWorker(RefreshVectors, RefreshRanking):
             "currentUserCoreProfileCompletenessFactor", "currentUserAnsweredCoreQuestionsCount",
             "totalCoreQuestionsInSystem", "minConfidenceWeightUsed",
         )}
-        match_payload["matchWriteFingerprint"] = build_match_write_fingerprint(result)
+        match_payload["matches"] = stamp_proposals(
+            result["matches"], user, source["versions"],
+            {key: value["source"]["versions"] for key, value in eligible.items()})
+        match_payload["matchWriteFingerprint"] = build_match_write_fingerprint({**result, **match_payload})
         match_payload["matchWriteSourceVersion"] = source["versions"][0]
         match_payload["lastMatchWriteAt"] = firestore.SERVER_TIMESTAMP
         match_payload["last_updated"] = firestore.SERVER_TIMESTAMP

@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { introductions, overview, invoke } = require('./introductions.cjs');
 const { randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { createRequire } = require('node:module');
@@ -40,17 +41,18 @@ async function seedParticipant(db, auth, provider, gender, lookingFor) {
   return { uid, wali };
 }
 
-async function checkNetwork({ db, auth, link, provider }) {
+async function checkNetwork({ db, auth, link, provider, browser, url }) {
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8876');
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9198');
-  const { uid: direct } = await seedParticipant(db, auth, provider, 'male', 'female');
+  process.env.JM_IDENTITY_ENVIRONMENT = 'sandbox';
+  const { uid: direct, wali: wa } = await seedParticipant(db, auth, provider, 'male', 'female');
   const { uid: invited, wali } = await seedParticipant(db, auth, provider, 'female', 'male');
   const campaign = db.doc('REGISTRATION_CAMPAIGNS/' + link.campaignId);
   const before = (await campaign.get()).get('signups');
   await recordReferral.run({ auth: caller(invited), data: { code: link.code, consent: true } });
   assert.equal((await campaign.get()).get('signups'), before + 1);
 
-  const probe = (state) => execFileSync('python3', [join(__dirname, 'network.py'), state, direct, invited], {
+  const probe = (state, other = invited) => execFileSync('python3', [join(__dirname, 'network.py'), state, direct, other], {
     stdio: 'inherit', env: { ...process.env, JM_IDENTITY_ENVIRONMENT: 'sandbox', PYTHONPATH: process.cwd() },
   });
   probe('registered');
@@ -94,12 +96,14 @@ async function checkNetwork({ db, auth, link, provider }) {
   assert.deepEqual((await proof.get()).data(), verified);
   probe('enrolled');
 
+  const stale = await introductions(db, direct, invited, wa, wali, probe);
   const profile = db.doc('USER_INFO/' + direct);
   const original = (await profile.get()).get('preferences');
   const edit = data => setPartnerPreferences.run({ auth: caller(direct), data });
   const change = { requestId: randomUUID(), expectedRevision: original.revision, ageRange: original.ageRange,
     geography: { ...original.geography, maxDistanceKm: 63 } };
   await edit(change);
+  await stale.assertStale();
   const directQueue = db.doc('MATCHING_REFRESH_QUEUE/' + direct);
   const saved = (await directQueue.get()).get('requestId');
   await edit(change);
@@ -115,8 +119,17 @@ async function checkNetwork({ db, auth, link, provider }) {
   await provider.start(wali);
   await provider.finish(wali, 46);
   probe('enrolled');
+  const withdrawn = await introductions(db, direct, invited, wa, wali, probe);
   await setNetworkParticipation.run({ auth: caller(invited), data: { enabled: false } });
   probe('withdrawn');
+  await withdrawn.assertStale();
+  await assert.rejects(invoke('unmatch', direct, { matchedUserId: invited, revision: stale.revision }),
+    { code: 'failed-precondition' });
+  await invoke('unmatch', direct, { matchedUserId: invited, revision: withdrawn.revision });
+  await invoke('unmatch', direct, { matchedUserId: invited, revision: withdrawn.revision });
+  await setNetworkParticipation.run({ auth: caller(invited), data: { enabled: true, consentVersion: 'unified-network-v1' } });
+  probe('excluded');
+  assert.deepEqual(await overview(direct), []);
 
   const expired = new Date(Date.now() - 365 * 86400000);
   await proof.update({ 'ageProof.checkedAt': expired });
@@ -126,6 +139,14 @@ async function checkNetwork({ db, auth, link, provider }) {
   assert.notEqual((await provider.sessionOf(invited)).id, adult.id);
   await provider.deliver(adult);
   assert.equal((await projection.get()).get('status'), 'requires_input');
+  const next = await seedParticipant(db, auth, provider, 'female', 'male');
+  await setNetworkParticipation.run({
+    auth: caller(next.uid), data: { enabled: true, consentVersion: 'unified-network-v1' },
+  });
+  await provider.finish(next.uid, 28);
+  probe('refresh', next.uid);
+  const { checkProposals } = require('./proposals.cjs');
+  await checkProposals({ db, auth, browser, url, direct, other: next.uid });
 }
 
 module.exports = { checkNetwork };

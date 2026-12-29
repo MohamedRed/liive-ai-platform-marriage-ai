@@ -7,7 +7,8 @@ from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
 from ..transforms.eligibility import build_match_metadata, is_candidate_hard_eligible
-from ..transforms.network_source import CONSENT_VERSION, read_network_source
+from ..transforms.network_source import CONSENT_VERSION, read_network_source, eligible_pair
+from ..transforms.proposal_versions import member_stamp
 
 
 def preferences(home="uppsala", radius=100):
@@ -39,6 +40,7 @@ class NetworkSourceTests(TestCase):
         self.docs = {
             ("QAS", "a"): {"userId": "a", "questions": {}},
             ("USER_INFO", "a"): self.profile,
+            ("WALI_INFO", "w"): {"waliId": "w"},
             ("ID_VERIFICATIONS", "a"): identity("userId", "a"),
             ("ID_VERIFICATIONS", "w"): identity("waliId", "w"),
         }
@@ -48,7 +50,7 @@ class NetworkSourceTests(TestCase):
         self.db.collection.side_effect = self.collection
 
     def collection(self, name):
-        self.assertIn(name, {"USER_INFO", "QAS", "ID_VERIFICATIONS"})
+        self.assertIn(name, {"USER_INFO", "QAS", "ID_VERIFICATIONS", "MATCH_EXCLUSIONS", "WALI_INFO"})
         def read(key, transaction):
             self.assertIs(transaction, self.tx)
             return snapshot(key, self.docs.get((name, key)))
@@ -67,6 +69,7 @@ class NetworkSourceTests(TestCase):
         self.assertTrue(before["eligible"])
         self.rows = [snapshot("a_w2", {**self.relation, "waliId": "w2"})]
         self.docs["ID_VERIFICATIONS", "w2"] = identity("waliId", "w2")
+        self.docs["WALI_INFO", "w2"] = {"waliId": "w2"}
         after = self.source()
         self.assertTrue(after["eligible"])
         self.assertNotEqual(before["versions"], after["versions"])
@@ -74,6 +77,31 @@ class NetworkSourceTests(TestCase):
         revoked = self.source()
         self.assertFalse(revoked["eligible"])
         self.assertNotEqual(after["versions"], revoked["versions"])
+
+    def test_conflicting_role_and_deleted_wali_profile_are_not_eligible(self):
+        self.docs["WALI_INFO", "a"] = {"waliId": "a"}
+        self.assertFalse(self.source()["eligible"])
+        del self.docs["WALI_INFO", "a"]
+        self.docs["USER_INFO", "w"] = {"userMetadata": {"isDeleted": True}}
+        self.assertFalse(self.source()["eligible"])
+
+    def test_wali_account_and_four_distinct_roles_required(self):
+        a = self.source()
+        b = {**a, "user": "b", "profile": {**a["profile"], "id": "b", "userId": "b",
+             "gender": "female", "lookingFor": ["male"]}}
+        for wali in ("a", "b", "w", None):
+            self.assertFalse(eligible_pair(a, {**b, "wali": {**b["wali"], "waliId": wali}}))
+        b["wali"] = {**b["wali"], "waliId": "w2"}
+        self.assertTrue(eligible_pair(a, b))
+        self.docs["MATCH_EXCLUSIONS", "a"] = {"excluded": ["b"]}
+        changed = self.source()
+        self.assertNotEqual(a["versions"], changed["versions"])
+        self.assertEqual(member_stamp("a", a["versions"]), member_stamp("a", changed["versions"]))
+        self.assertFalse(eligible_pair(changed, b))
+        self.assertFalse(eligible_pair(b, changed))
+        for account in (None, {"waliId": "other"}, {"waliId": "w", "userMetadata": {"isDeleted": True}}):
+            self.docs["WALI_INFO", "w"] = account
+            self.assertFalse(self.source()["eligible"])
 
     def test_invalid_ambiguous_or_self_relationship_is_excluded(self):
         valid = self.rows[0]

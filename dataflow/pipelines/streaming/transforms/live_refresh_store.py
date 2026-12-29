@@ -17,7 +17,7 @@ from .live_refresh_records import (LEASE_SECONDS, SupersededRefresh, owns_attemp
 from .live_vector_registry import VectorRegistry
 
 from ..common.definitions import COLLECTIONS
-from .network_source import network_member
+from .network_source import network_member, eligible_pair
 from ..utils.incremental_refresh import embedding_recipe, restore_query_cache
 from ..utils.matching_policy import defaults_from_args, runtime_recipe, legacy_runtime_recipe, resolve_policy
 
@@ -196,7 +196,9 @@ class RefreshStore(VectorRegistry):
             for candidate_id, expected in candidate_versions.items():
                 source = self.source(candidate_id, tx)
                 manifest = snapshot_data(self.active_ref(candidate_id).get(transaction=tx))
-                if not source["eligible"] or source["versions"] != expected["versions"] or manifest.get("generationId") != expected["generation_id"]:
+                if (source["versions"] != expected["versions"]
+                        or manifest.get("generationId") != expected["generation_id"]
+                        or not eligible_pair(claim["source"], source)):
                     raise SupersededRefresh("Candidate evidence changed during refresh")
 
             # Reject work evaluated with a superseded or expired scoring policy.

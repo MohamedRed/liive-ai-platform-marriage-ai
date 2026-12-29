@@ -1,0 +1,45 @@
+import type { ReactNode } from 'react';
+import type { Language } from 'src/sections/auth/firebase/registration/copy';
+
+import { useRef, useEffect, useState, useId } from 'react';
+import { copy, languages } from 'src/sections/auth/firebase/registration/copy';
+
+import { proposalCopy } from './copy';
+
+import '../interview/review.css';
+import './styles.css';
+
+export type DialogProps = { isOpen: boolean; onClose: () => void };
+
+type Props = {
+  onClose: () => void;
+  title: 'title' | 'stats';
+  children: (language: Language) => ReactNode;
+};
+
+export function ProposalDialog({ onClose, title, children }: Props) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  const [language, setLanguage] = useState<Language>('en');
+  const text = proposalCopy[language];
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog className="jm-review jm-proposals" ref={ref} aria-labelledby={heading} lang={language}
+      dir={language === 'ar' ? 'rtl' : 'ltr'} onCancel={onClose}>
+      <header>
+        <span dir="ltr">Just Married</span>
+        <select value={language} aria-label={copy[language].language}
+          onChange={event => setLanguage(event.target.value as Language)}>
+          {Object.entries(languages).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        </select>
+      </header>
+      <h1 id={heading}>{text[title]}</h1>
+      {children(language)}
+      <div className="jm-close"><button type="button" onClick={onClose}>{text.close}</button></div>
+    </dialog>
+  );
+}

@@ -1,188 +1,110 @@
+import { getFirestore, Timestamp, FieldValue, Transaction, Firestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
-import { logger } from "firebase-functions";
-import * as admin from 'firebase-admin';
-import { firestore } from "firebase-admin";
-import { LEGACY_COLLECTIONS } from '@livve-1/database-types';
-import { buildAcceptedMatchUpdate, buildDeclinedMatchUpdate, buildUnmatchedMatchUpdate, MATCH_ACCEPTANCE_NOTIFICATION_OUTBOX_COLLECTION, parseAcceptMatchPayload, parseDeclineMatchPayload, parseUnmatchPayload } from "./match-acceptance";
+import { LEGACY_COLLECTIONS as collections } from "@livve-1/database-types";
+import { requestRefresh } from "../users/refresh";
 import { requireAuthenticatedUid } from "./request-validation";
+import { currentPair, mutual, pairRef, unavailable } from "./pair-evidence";
+import { proposalFor } from "./proposals";
+import {
+  MATCH_ACCEPTANCE_NOTIFICATION_OUTBOX_COLLECTION, parseAcceptMatchPayload, parseDeclineMatchPayload,
+  parseUnmatchPayload, nextAcceptance,
+} from "./match-acceptance";
 
-export const acceptMatch = onCall(async (request) => {
-  const userID = requireAuthenticatedUid(request.auth);
-  const { matchedUserId, notifyWali, idempotencyKey } = parseAcceptMatchPayload(request.data);
-  const timestamp = firestore.Timestamp.now();
-  const db = admin.firestore();
-
-  try {
-    const waliSnapshot = await db
-      .collection(LEGACY_COLLECTIONS.USER_WALI_RELATION_VERIFICATIONS)
-      .where("userId", "==", userID)
-      .where("status", "==", "verified")
-      .limit(1)
-      .get();
-    const waliRelation = waliSnapshot.docs[0]?.data();
-
-    if (!waliRelation) {
-      throw new HttpsError("failed-precondition", "A verified wali relationship is required before accepting a match.");
+export const acceptMatch = onCall(async request => {
+  const uid = requireAuthenticatedUid(request.auth);
+  const { matchedUserId: other, notifyWali, revision } = parseAcceptMatchPayload(request.data);
+  const db = getFirestore();
+  await db.runTransaction(async tx => {
+    const pair = await currentPair(db, tx, uid, other);
+    if (pair.revision !== revision) throw unavailable();
+    if (pair.decision?.acceptedBy.includes(uid)) return;
+    const snapshot = await tx.get(db.collection(collections.MATCHES).doc(uid));
+    const row = proposalFor(snapshot.get("matches"), other);
+    if (!row || row.participantStamp !== pair.a.stamp || row.candidateStamp !== pair.b.stamp) {
+      throw unavailable();
     }
-
-    return await db.runTransaction(async (transaction) => {
-      const matchRef = db.collection(LEGACY_COLLECTIONS.MATCHES).doc(userID);
-      const matchDoc = await transaction.get(matchRef);
-      const matchData = matchDoc.exists ? matchDoc.data() : undefined;
-      const acceptedUpdate = buildAcceptedMatchUpdate({
-        userId: userID,
-        matchedUserId,
-        matches: matchData?.matches,
-        waliRelation,
-        notifyWali,
-        timestamp,
-        idempotencyKey,
-      });
-
-      transaction.set(matchRef, {
-        matches: acceptedUpdate.matches,
-        lastAcceptedMatchId: matchedUserId,
-        matchAcceptanceUpdatedAt: timestamp,
-        updatedAt: timestamp,
-      }, { merge: true });
-
-      const auditRef = db.collection(LEGACY_COLLECTIONS.AUDIT_LOGS).doc();
-      transaction.set(auditRef, acceptedUpdate.auditEvent);
-
-      if (acceptedUpdate.notificationOutboxEvent) {
-        const notificationRef = db.collection(MATCH_ACCEPTANCE_NOTIFICATION_OUTBOX_COLLECTION).doc();
-        transaction.set(notificationRef, acceptedUpdate.notificationOutboxEvent);
-      }
-
-      return {
-        status: "accepted",
-        wali_notification_status: notifyWali ? "queued" : "not_requested",
-        chat_id: null,
-      };
+    const now = Timestamp.now();
+    const state = nextAcceptance(pair, notifyWali);
+    tx.set(pair.ref, { ...state, updatedAt: now });
+    tx.create(db.collection(collections.AUDIT_LOGS).doc(), {
+      type: "match_acceptance", actorUserId: uid, pairId: pair.ref.id, createdAt: now,
     });
-  } catch (error) {
-    if (error instanceof HttpsError) {
-      throw error;
+    if (state.acceptedBy.length !== 2) return;
+    for (const [participant, counterpart] of [[pair.a, pair.b], [pair.b, pair.a]]) {
+      if (!state.notify.includes(participant.uid)) continue;
+      const ref = db.collection(MATCH_ACCEPTANCE_NOTIFICATION_OUTBOX_COLLECTION)
+        .doc(revision + "-" + state.members.indexOf(participant.uid));
+      tx.create(ref, {
+        type: "wali_match_acceptance_requested", userId: participant.uid, matchedUserId: counterpart.uid,
+        waliId: participant.wali, revision, status: "pending", attempts: 0, createdAt: now, updatedAt: now,
+      });
     }
-    logger.error(`Error accepting match for ${userID}/${matchedUserId}:`, error);
-    throw new HttpsError("internal", "Failed to accept match");
-  }
+  });
+  return { status: "accepted", chat_id: null };
 });
 
-export const declineMatch = onCall(async (request) => {
-  const userID = requireAuthenticatedUid(request.auth);
-  const { matchedUserId, reason, idempotencyKey } = parseDeclineMatchPayload(request.data);
-  const timestamp = firestore.Timestamp.now();
-  const db = admin.firestore();
-
-  try {
-    return await db.runTransaction(async (transaction) => {
-      const matchRef = db.collection(LEGACY_COLLECTIONS.MATCHES).doc(userID);
-      const matchDoc = await transaction.get(matchRef);
-      const matchData = matchDoc.exists ? matchDoc.data() : undefined;
-      const declinedUpdate = buildDeclinedMatchUpdate({
-        userId: userID,
-        matchedUserId,
-        matches: matchData?.matches,
-        reason,
-        timestamp,
-        idempotencyKey,
-      });
-
-      transaction.set(matchRef, {
-        matches: declinedUpdate.matches,
-        lastDeclinedMatchId: matchedUserId,
-        matchDeclinedAt: timestamp,
-        updatedAt: timestamp,
-      }, { merge: true });
-
-      const auditRef = db.collection(LEGACY_COLLECTIONS.AUDIT_LOGS).doc();
-      transaction.set(auditRef, declinedUpdate.auditEvent);
-
-      return {
-        status: "declined",
-        matchedUserId,
-      };
-    });
-  } catch (error) {
-    if (error instanceof HttpsError) {
-      throw error;
-    }
-    logger.error(`Error declining match for ${userID}/${matchedUserId}:`, error);
-    throw new HttpsError("internal", "Failed to decline match");
+async function close(db: Firestore, tx: Transaction, uid: string, other: string,
+  revision: string, action: "declined" | "unmatched" | "wali_declined", actorId: string) {
+  const ref = pairRef(db, uid, other);
+  const record = await tx.get(ref);
+  if (record.get("closed")) {
+    if (record.get("revision") === revision && record.get("closed") === action) return;
+    throw unavailable();
   }
+  // The participant may revoke an existing acceptance even after a pause.
+  // A delayed request for a different revision must never close a newer pair.
+  if (action === "unmatched" && (record.get("revision") !== revision ||
+      !record.get("acceptedBy")?.includes(uid))) throw unavailable();
+  if (action === "declined") {
+    const pair = await currentPair(db, tx, uid, other);
+    const snapshot = await tx.get(db.collection(collections.MATCHES).doc(uid));
+    const row = proposalFor(snapshot.get("matches"), other);
+    if (pair.revision !== revision || row?.participantStamp !== pair.a.stamp ||
+        row?.candidateStamp !== pair.b.stamp) throw unavailable();
+  }
+  const [own, peer] = await tx.getAll(...[uid, other].map(id => db.collection(collections.USER_INFO).doc(id)));
+  const now = Timestamp.now();
+  tx.set(ref, { closed: action, revision, updatedAt: now, members: [uid, other].sort() });
+  tx.set(db.collection("MATCH_EXCLUSIONS").doc(uid), { excluded: FieldValue.arrayUnion(other) }, { merge: true });
+  for (const profile of [own, peer]) {
+    if (profile.get("matching.enabled") === true) requestRefresh(tx, db, profile.id, now);
+  }
+  tx.create(db.collection(collections.AUDIT_LOGS).doc(), {
+    type: "match_" + action, actorUserId: actorId, pairId: ref.id, createdAt: now,
+  });
+}
+
+export const declineMatch = onCall(async request => {
+  const uid = requireAuthenticatedUid(request.auth);
+  const { matchedUserId, revision } = parseDeclineMatchPayload(request.data);
+  const db = getFirestore();
+  await db.runTransaction(tx => close(db, tx, uid, matchedUserId, revision, "declined", uid));
+  return { status: "declined", matchedUserId };
 });
 
-export const unmatch = onCall(async (request) => {
-  const userID = requireAuthenticatedUid(request.auth);
-  const { matchedUserId, reason, idempotencyKey } = parseUnmatchPayload(request.data);
-  const timestamp = firestore.Timestamp.now();
-  const db = admin.firestore();
+export const unmatch = onCall(async request => {
+  const uid = requireAuthenticatedUid(request.auth);
+  const { matchedUserId, revision } = parseUnmatchPayload(request.data);
+  const db = getFirestore();
+  await db.runTransaction(tx => close(db, tx, uid, matchedUserId, revision, "unmatched", uid));
+  return { status: "unmatched", matchedUserId };
+});
 
-  try {
-    return await db.runTransaction(async (transaction) => {
-      const matchRef = db.collection(LEGACY_COLLECTIONS.MATCHES).doc(userID);
-      const matchedUserMatchRef = db.collection(LEGACY_COLLECTIONS.MATCHES).doc(matchedUserId);
-      const matchDoc = await transaction.get(matchRef);
-      const matchedUserMatchDoc = await transaction.get(matchedUserMatchRef);
-      const matchData = matchDoc.exists ? matchDoc.data() : undefined;
-      const matchedUserMatchData = matchedUserMatchDoc.exists ? matchedUserMatchDoc.data() : undefined;
-
-      const unmatchedUpdate = buildUnmatchedMatchUpdate({
-        userId: userID,
-        matchedUserId,
-        matches: matchData?.matches,
-        reason,
-        timestamp,
-        idempotencyKey,
-      });
-
-      let reciprocalUnmatchedUpdate: ReturnType<typeof buildUnmatchedMatchUpdate> | undefined;
-      if (Array.isArray(matchedUserMatchData?.matches)) {
-        try {
-          reciprocalUnmatchedUpdate = buildUnmatchedMatchUpdate({
-            userId: matchedUserId,
-            matchedUserId: userID,
-            matches: matchedUserMatchData?.matches,
-            timestamp,
-            idempotencyKey,
-          });
-        } catch (reciprocalError) {
-          if (!(reciprocalError instanceof HttpsError)) {
-            throw reciprocalError;
-          }
-        }
-      }
-
-      transaction.set(matchRef, {
-        matches: unmatchedUpdate.matches,
-        lastUnmatchedUserId: matchedUserId,
-        matchUnmatchedAt: timestamp,
-        updatedAt: timestamp,
-      }, { merge: true });
-
-      if (reciprocalUnmatchedUpdate) {
-        transaction.set(matchedUserMatchRef, {
-          matches: reciprocalUnmatchedUpdate.matches,
-          lastUnmatchedUserId: userID,
-          matchUnmatchedAt: timestamp,
-          updatedAt: timestamp,
-        }, { merge: true });
-      }
-
-      const auditRef = db.collection(LEGACY_COLLECTIONS.AUDIT_LOGS).doc();
-      transaction.set(auditRef, unmatchedUpdate.auditEvent);
-
-      return {
-        status: "unmatched",
-        matchedUserId,
-      };
+export const reviewIntroduction = onCall(async request => {
+  const wali = requireAuthenticatedUid(request.auth);
+  const { userId, matchedUserId, revision, approve } = request.data ?? {};
+  if (typeof approve !== "boolean" || !revision) throw new HttpsError("invalid-argument", "Review required.");
+  const db = getFirestore();
+  await db.runTransaction(async tx => {
+    const pair = await currentPair(db, tx, userId, matchedUserId);
+    if (revision !== pair.revision || !mutual(pair) || pair.a.wali !== wali) throw unavailable();
+    if (!approve) return close(db, tx, userId, matchedUserId, revision, "wali_declined", wali);
+    if (pair.decision?.approvedBy.includes(wali)) return;
+    const now = Timestamp.now();
+    tx.update(pair.ref, { approvedBy: FieldValue.arrayUnion(wali), updatedAt: now });
+    tx.create(db.collection(collections.AUDIT_LOGS).doc(), {
+      type: "wali_approval", actorUserId: wali, pairId: pair.ref.id, createdAt: now,
     });
-  } catch (error) {
-    if (error instanceof HttpsError) {
-      throw error;
-    }
-    logger.error(`Error unmatching marriage user for ${userID}/${matchedUserId}:`, error);
-    throw new HttpsError("internal", "Failed to unmatch marriage user");
-  }
+  });
+  return { recorded: true };
 });

@@ -4,6 +4,7 @@ import sys
 
 from google.cloud import firestore
 
+from dataflow.pipelines.streaming.transforms.proposal_versions import stamp_proposals
 from dataflow.pipelines.streaming.transforms.network_source import current_member, eligible_pair
 from dataflow.pipelines.streaming.transforms.eligibility import is_candidate_hard_eligible
 from dataflow.pipelines.streaming.transforms.live_refresh_store import RefreshStore
@@ -19,7 +20,14 @@ left, right = store.source(direct), store.source(invited)
 
 legacy_a, legacy_b = current_member(db, direct), current_member(db, invited)
 assert legacy_a["versions"] == left["versions"] and legacy_b["versions"] == right["versions"]
-assert eligible_pair(legacy_a, legacy_b) == (state == "enrolled")
+assert eligible_pair(legacy_a, legacy_b) == (state in ("enrolled", "refresh"))
+if state in ("enrolled", "refresh"):
+    for owner, candidate in ((left, right), (right, left)):
+        rows = [{"id": candidate["user"], "ai_score": 80, "suggested_questions": ["private"]}]
+        stamped = stamp_proposals(rows, owner["user"], owner["versions"], {candidate["user"]: candidate["versions"]})
+        db.document("MATCHES", owner["user"]).set({"matches": stamped})
+if state in ("refresh", "excluded"):
+    sys.exit(0)
 
 if state == "registered":
     assert not left["eligible"] and not right["eligible"]
@@ -55,6 +63,7 @@ elif state == "preferenceEdit":
     else:
         raise AssertionError("Edit did not invalidate pending work")
     incoming = db.document("SMOKE_CLAIMS", invited).get().to_dict()
+    incoming["source"] = right
     store.active_ref(invited).set({"generationId": "invited"})
     store.active_ref(direct).set({"generationId": "direct"})
     try:
@@ -65,7 +74,7 @@ elif state == "preferenceEdit":
         assert "Candidate evidence changed" in str(error)
     else:
         raise AssertionError("Candidate edit did not fence stale results")
-    assert not db.document("MATCHES", invited).get().exists
+    assert db.document("MATCHES", invited).get().get("matches")[0]["ai_score"] == 80
 elif state in ("revoked", "withdrawn"):
     assert left["eligible"] and not right["eligible"]
     previous = db.document("SMOKE_CLAIMS", invited).get().to_dict()

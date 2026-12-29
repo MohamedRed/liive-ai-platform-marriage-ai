@@ -7,6 +7,11 @@ jest.mock("firebase-functions", () => ({
   },
 }));
 
+jest.mock("../domains/marriage/review-notification", () => ({
+  claimNotification: jest.fn(async () => 'lease'),
+  reviewPending: jest.fn(async () => true),
+}));
+
 import {
   deliverMatchAcceptanceNotification,
   MATCH_NOTIFICATION_MAX_ATTEMPTS,
@@ -14,6 +19,7 @@ import {
 
 describe("match acceptance notification delivery", () => {
   const baseEvent = {
+    revision: "synthetic",
     status: "pending",
     attempts: 0,
     userId: "user-1",
@@ -28,15 +34,17 @@ describe("match acceptance notification delivery", () => {
     },
   };
 
+  const outboxSet = jest.fn();
+  beforeEach(() => outboxSet.mockClear());
+
   function fakeDoc(data: Record<string, unknown>) {
     return {
-      id: "outbox-1",
+      id: "outbox-1", ref: { update: outboxSet },
       data: () => data,
     };
   }
 
   function fakeDb(settingsData: Record<string, unknown> | null = { notification: { fcmToken: "fcm-token" } }) {
-    const outboxSet = jest.fn().mockResolvedValue(undefined);
     const settingsSet = jest.fn().mockResolvedValue(undefined);
     return {
       outboxSet,
@@ -47,7 +55,7 @@ describe("match acceptance notification delivery", () => {
             expect(id).toBe("wali-1");
             return {
               get: jest.fn().mockResolvedValue({
-                exists: Boolean(settingsData),
+                exists: Boolean(settingsData), ref: { update: settingsSet }, updateTime: "device",
                 data: () => settingsData,
               }),
               set: settingsSet,
@@ -68,18 +76,15 @@ describe("match acceptance notification delivery", () => {
     expect(messaging.send).toHaveBeenCalledWith(expect.objectContaining({
       token: "fcm-token",
       notification: expect.objectContaining({
-        title: expect.stringContaining("Match"),
+        title: "Just Married",
       }),
-      data: expect.objectContaining({
-        type: "wali_match_acceptance_requested",
-        userId: "user-1",
-        matchedUserId: "match-1",
-      }),
+      data: { type: "account_update" },
     }));
+    expect(JSON.stringify(messaging.send.mock.calls)).not.toContain("user-1");
     expect(db.outboxSet).toHaveBeenCalledWith(expect.objectContaining({
       status: "sent",
       fcmMessageId: "message-1",
-    }), { merge: true });
+    }), { lastUpdateTime: "lease" });
   });
 
   it("skips delivery when the wali has no FCM token", async () => {
@@ -92,7 +97,7 @@ describe("match acceptance notification delivery", () => {
     expect(db.outboxSet).toHaveBeenCalledWith(expect.objectContaining({
       status: "skipped",
       lastError: "Wali FCM token is missing",
-    }), { merge: true });
+    }), { lastUpdateTime: "lease" });
   });
 
   it("dead-letters poison notifications after bounded attempts", async () => {
@@ -109,7 +114,7 @@ describe("match acceptance notification delivery", () => {
     expect(db.outboxSet).toHaveBeenCalledWith(expect.objectContaining({
       status: "dead_letter",
       lastError: "Maximum match notification delivery attempts exceeded",
-    }), { merge: true });
+    }), { lastUpdateTime: "lease" });
   });
 
   it("clears permanently invalid wali FCM tokens instead of retrying forever", async () => {
@@ -122,15 +127,13 @@ describe("match acceptance notification delivery", () => {
     await expect(deliverMatchAcceptanceNotification(db as any, messaging as any, fakeDoc(baseEvent) as any)).resolves.toBe("skipped");
 
     expect(db.settingsSet).toHaveBeenCalledWith(expect.objectContaining({
-      notification: expect.objectContaining({
-        fcmToken: expect.anything(),
-        fcmTokenInvalidatedAt: expect.anything(),
-      }),
-    }), { merge: true });
+      "notification.fcmToken": expect.anything(),
+      "notification.fcmTokenInvalidatedAt": expect.anything(),
+    }), { lastUpdateTime: "device" });
     expect(db.outboxSet).toHaveBeenCalledWith(expect.objectContaining({
       status: "skipped",
       lastError: "Wali FCM token is permanently invalid",
-    }), { merge: true });
+    }), { lastUpdateTime: "lease" });
   });
 
   it("marks transient delivery failures for retry", async () => {
@@ -141,7 +144,7 @@ describe("match acceptance notification delivery", () => {
 
     expect(db.outboxSet).toHaveBeenCalledWith(expect.objectContaining({
       status: "delivery_failed",
-      lastError: "FCM unavailable",
-    }), { merge: true });
+      lastError: "Delivery failed",
+    }), { lastUpdateTime: "lease" });
   });
 });

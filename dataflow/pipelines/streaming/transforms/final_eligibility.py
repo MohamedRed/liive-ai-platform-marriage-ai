@@ -17,6 +17,7 @@ import apache_beam as beam
 from apache_beam.metrics import Metrics
 from google.cloud import firestore
 
+from .proposal_versions import stamp_proposals
 from .network_source import current_member, eligible_pair
 
 logger = logging.getLogger(__name__)
@@ -121,6 +122,7 @@ class FinalMatchEligibilityGateDoFn(beam.DoFn):
                 self.filtered_counter.inc(removed_count)
             if filtered_matches:
                 self.passed_counter.inc(len(filtered_matches))
+            filtered_matches = stamp_proposals(filtered_matches, user_id, source["versions"], candidate_versions)
             yield {**element, "matches": filtered_matches, "candidateVersions": candidate_versions}
 
         except Exception as e:

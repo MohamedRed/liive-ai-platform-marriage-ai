@@ -199,7 +199,7 @@ def verification_is_verified(document_data: Mapping[str, Any] | None) -> bool:
 def _blocked_ids(profile: Mapping[str, Any] | None) -> set[str]:
     # Firebase UIDs are case sensitive. Check all historical block locations.
     blocked = set()
-    for path in ("blockedUserIds", "blocked_user_ids", "blockedUsers",
+    for path in ("pairExclusions", "blockedUserIds", "blocked_user_ids", "blockedUsers",
                  "privacy.blockedUserIds", "safety.blockedUserIds"):
         values = _get_path(profile, path)
         if isinstance(values, str):
