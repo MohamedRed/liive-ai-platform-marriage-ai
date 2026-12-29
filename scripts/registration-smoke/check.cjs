@@ -5,6 +5,7 @@ const { start } = require('./server.cjs');
 const { checkIdentity } = require('./identity.cjs');
 const { checkPreferences } = require('./preferences.cjs');
 const { checkWali } = require('./wali.cjs');
+const { checkPhone } = require('./phone.cjs');
 const { checkWaliScreens } = require('./wali-browser.cjs');
 const { checkNetwork } = require('./network.cjs');
 
@@ -118,6 +119,7 @@ async function main() {
     }
     assert.equal((await db.collection('REGISTRATION_CAMPAIGNS').doc(link.campaignId).get()).get('signups'), 1);
     assert.deepEqual(errors, []);
+    await checkPhone(fixture, browser);
     await checkWali(fixture);
     await checkWaliScreens(fixture, browser);
     await checkNetwork({ ...fixture, browser });

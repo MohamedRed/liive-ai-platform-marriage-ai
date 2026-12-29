@@ -72,16 +72,17 @@ class PackagingChecks:
         self.assertNotIn("@livve-1/database-types", paths)
         self.assertNotIn("@liive-marriage-ai/database-types", paths)
 
-    def test_firebase_phone_auth_helper_uses_modular_verifier_contract(self):
-        source = read("src/auth/context/firebase/action.ts")
-
-        self.assertIn("ApplicationVerifier", source)
-        self.assertIn("PhoneAuthProvider", source)
-        self.assertIn("appVerifier: ApplicationVerifier", source)
-        self.assertIn("_signInWithPhoneNumber(auth, phoneNumber, appVerifier)", source)
-        self.assertIn("PhoneAuthProvider.credential(verificationId, verificationCode)", source)
-        self.assertNotIn("auth.PhoneAuthProvider", source)
-        self.assertNotIn("const userCredential =", source)
+    def test_phone_auth_checks_the_firebase_provider_and_verified_claim(self):
+        client = read("src/auth/context/firebase/auth-provider.tsx")
+        guard = read("functions-nodejs/src/domains/users/contact.ts")
+        self.assertIn("session.signInProvider === 'phone'", client)
+        self.assertIn("session.claims.phone_number === user.phoneNumber", client)
+        self.assertIn('sign_in_provider === "phone"', guard)
+        self.assertIn('user.phoneNumber !== auth.token.phone_number', guard)
+        self.assertIn('initializeRegistration(getFirestore(), user)', guard)
+        for name in ("interview-access", "confirmed-answers", "answer-review"):
+            handler = read(f"functions-nodejs/src/domains/marriage/{name}.ts")
+            self.assertIn("verifiedContact(request.auth?.token)", handler)
 
     def test_python_livekit_callable_requires_both_current_approvals_and_isolation(self):
         source = read("functions-python/main.py")
@@ -108,18 +109,16 @@ class PackagingChecks:
         self.assertIn("onOpenChange?: (open: boolean) => void", source)
         self.assertIn("onOpenChange: (open: boolean) =>", source)
 
-    def test_phone_number_verification_has_typed_window_and_error_guards(self):
-        source = read("src/sections/assistant/phone-number-verification.tsx")
-
-        self.assertIn("interface Window", source)
-        self.assertIn("recaptchaVerifier?: RecaptchaVerifier", source)
-        self.assertIn("function getAuthErrorCode(error: unknown): string | undefined", source)
-        self.assertIn("getAuthErrorCode(error)", source)
-        self.assertIn("if (!confirmationResult)", source)
-        self.assertNotIn("error?.code", source)
-        self.assertNotIn("console.log(\"Logged in user:\", userCredential.user)", source)
-        self.assertIn('<Field.Code name="code" />', source)
-        self.assertNotIn('<Field.Code name="code" label=', source)
+    def test_phone_number_verification_uses_firebase_challenge_and_no_global_code_storage(self):
+        source = read("src/sections/auth/firebase/registration/phone.tsx")
+        self.assertIn("VITE_JM_PHONE_AUTH === 'sandbox'", source)
+        self.assertIn("new RecaptchaVerifier(AUTH", source)
+        self.assertIn("signInWithPhoneNumber(AUTH, number, guard)", source)
+        self.assertIn("challenge.current.confirm(code)", source)
+        self.assertIn("verifier.current?.clear()", source)
+        self.assertIn("count ? referral : undefined", source)
+        for term in ("window.", "Storage", "console.", "appVerificationDisabledForTesting"):
+            self.assertNotIn(term, source)
 
     def test_hook_form_autocomplete_wrappers_avoid_controller_props_and_unused_events(self):
         country_source = read("src/components/hook-form/rhf-country-select.tsx")

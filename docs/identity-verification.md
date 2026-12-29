@@ -14,6 +14,14 @@ This slice covers participant web onboarding and the adaptive sandbox. The backe
 
 The voice assistant can ask for a yes or no answer during an interview. The web handler checks the room agent, local participant and current account, reads the owner projection directly from the server, and returns no personal details. The response cannot authorize matching or contact. It never starts verification or leaves the room.
 
+## Phone signup and sign-in
+
+Enable the web phone entry only in the intended sandbox build with `VITE_JM_PHONE_AUTH=sandbox`. The same form handles returning users and new numbers. It requests an international phone number and sends a code only after an explicit action. Firebase Auth handles the challenge. A verified phone session requires the signed Firebase phone provider and phone claim. A client-supplied phone number never grants access. The server initializes missing registration records idempotently. Registration does not copy the phone number into the matching profile.
+
+A successful challenge establishes control of the number. Identity verification, relationship confirmation and matching consent are separate. Optional referral attribution uses the new-account flag and the existing one-time receipt. A returning phone sign-in cannot trigger a new signup count through the form.
+
+The browser smoke bundle connects to a loopback Auth emulator and uses fictional numbers. It exercises a rejected code, a corrected code, a returning session, referral choices and access before and after separate identity verification. No real SMS was sent. The normal web bundle uses Firebase reCAPTCHA. Provider settings, SMS pricing, abuse controls, accessibility and real-device behavior need separate review before enabling delivery.
+
 ## Validation and configuration
 
 The web integration smoke workflow uses loopback Auth and Firestore emulators, an in-memory provider, Stripe SDK test signatures, real Firestore rules and the adaptive worker. It covers desktop, mobile and RTL layouts, protected navigation, mismatched subjects, concurrent starts, missing dates, forged return parameters, replay, redaction and withdrawal. An in-memory room exercises the voice status handler, including other callers, mismatched accounts and cleanup. These tests do not open a microphone or call LiveKit or Stripe.
@@ -24,4 +32,4 @@ For a separately approved sandbox run, isolate test data and configure the follo
 - Set `JM_IDENTITY_RETURN_URL` to the absolute HTTPS application URL ending in `/dashboard/onboarding`. Configure the sandbox Identity session events, including redaction, on `identityVerificationFunctions-stripeIdentityWebhook`. Bind its signing secret in `STRIPE_IDENTITY_WEBHOOK_SANDBOX1`.
 - Set `JM_IDENTITY_ENVIRONMENT=sandbox` on the isolated matching workers and the Node functions that serve proposals, review and supervised chat. Unconfigured services reject sandbox identities. No live mode is enabled.
 
-The [wali invitation flow](wali-invitations.md) uses separate identity checks and mutual relationship attestation in the sandbox. Phone onboarding, native parity, production key separation, retention policy, live revocation checks and external provider evidence remain open. Do not use sandbox evidence to authorize real introductions.
+The [wali invitation flow](wali-invitations.md) uses separate identity checks and mutual relationship attestation in the sandbox. Live phone checks, native parity, production key separation, retention policy, live revocation checks and external provider evidence remain open. Do not use sandbox evidence to authorize real introductions.

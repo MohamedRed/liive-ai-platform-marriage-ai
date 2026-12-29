@@ -7,6 +7,7 @@ import { UserRecord } from "firebase-admin/auth";
 import { initializeRegistration, profileChanges } from "./registration";
 import { receiptFor } from "./referrals";
 
+export { initializePhoneAccount } from "./contact";
 export { recordReferral } from "./referrals";
 export { setNetworkParticipation } from "./participation";
 export { setPartnerPreferences } from "./partner-preferences";

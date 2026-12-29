@@ -7,7 +7,7 @@ import { AUTH, firebaseApp } from 'src/lib/firebase';
 
 type SignUpParams = { email: string; password: string; firstName: string; lastName: string };
 
-async function recordSignup(credential: UserCredential, code?: string) {
+export async function recordSignup(credential: UserCredential, code?: string) {
   if (!code || !getAdditionalUserInfo(credential)?.isNewUser ||
       AUTH.currentUser?.uid !== credential.user.uid) return;
   try {

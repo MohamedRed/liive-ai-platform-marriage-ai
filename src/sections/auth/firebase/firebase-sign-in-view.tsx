@@ -76,33 +76,32 @@ export function FirebaseSignInView() {
       await checkUserSession?.();
 
       router.refresh();
-    } catch (error) {
-      console.error(error);
-      setErrorMsg(error instanceof Error ? error.message : error);
+    } catch {
+      setErrorMsg('Check your email, password and verification status, then try again.');
     }
   });
 
   const handleSignInWithGoogle = async () => {
     try {
       await signInWithGoogle();
-    } catch (error) {
-      console.error(error);
+    } catch {
+      setErrorMsg('Sign-in could not be completed. Try again.');
     }
   };
 
   const handleSignInWithGithub = async () => {
     try {
       await signInWithGithub();
-    } catch (error) {
-      console.error(error);
+    } catch {
+      setErrorMsg('Sign-in could not be completed. Try again.');
     }
   };
 
   const handleSignInWithTwitter = async () => {
     try {
       await signInWithTwitter();
-    } catch (error) {
-      console.error(error);
+    } catch {
+      setErrorMsg('Sign-in could not be completed. Try again.');
     }
   };
 
@@ -212,6 +211,10 @@ export function FirebaseSignInView() {
         {renderForm}
       </Form>
 
+      {import.meta.env.VITE_JM_PHONE_AUTH === 'sandbox' &&
+        <Link component={RouterLink} href={paths.auth.firebase.signUp + '?method=phone'} sx={{ mt: 2 }}>
+          Continue by phone
+        </Link>}
       {renderSignInWithSocials}
     </>
   );

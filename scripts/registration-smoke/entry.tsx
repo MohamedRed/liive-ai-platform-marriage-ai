@@ -12,7 +12,7 @@ import { ChatVideo } from '../../src/sections/assistant/chat-video';
 import { MatchMaking } from '../../src/sections/assistant/match-making';
 import { UserStatistics } from '../../src/sections/assistant/user-statistics';
 import { connectAuthEmulator, signInWithEmailAndPassword } from 'firebase/auth';
-import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 import { connectFirestoreEmulator } from 'firebase/firestore';
 
 import { AUTH, FIRESTORE, firebaseApp } from '../../src/lib/firebase';
@@ -20,12 +20,22 @@ import { AuthProvider } from '../../src/auth/context/firebase/auth-provider';
 import { FirebaseSignUpView } from '../../src/sections/auth/firebase/firebase-sign-up-view';
 
 connectAuthEmulator(AUTH, 'http://127.0.0.1:9198', { disableWarnings: true });
+if (AUTH.emulatorConfig?.host !== '127.0.0.1' || AUTH.emulatorConfig.port !== 9198) throw Error('Local auth required');
+AUTH.settings.appVerificationDisabledForTesting = true;
 connectFirestoreEmulator(FIRESTORE, '127.0.0.1', 8876);
 connectFunctionsEmulator(getFunctions(firebaseApp), '127.0.0.1', Number(location.port));
 // Only the test bundle exposes this in-memory room. No call or microphone is opened.
 Object.assign(window, {
   async signInFixture(email: string, password: string) {
     await signInWithEmailAndPassword(AUTH, email, password);
+  },
+  async readReviewFixture() {
+    try {
+      const read = httpsCallable(getFunctions(firebaseApp), 'marriageFunctions-getReviewableAnswers');
+      return (await read({})).data;
+    } catch {
+      return 'denied';
+    }
   },
   async checkVoiceIdentity(callerIdentity: string, uid: string) {
     const methods = new Map<string, (data: { callerIdentity: string }) => Promise<string>>();
@@ -44,6 +54,9 @@ Object.assign(window, {
 
 function SmokeRoute() {
   const session = useContext(AuthContext);
+  if (location.search === '?method=phone' && session?.authenticated) {
+    return <OnboardingView />;
+  }
   if (location.pathname === '/video') {
     if (!session?.authenticated || !AUTH.currentUser) return null;
     return <ChatVideo request={{

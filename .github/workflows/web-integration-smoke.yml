@@ -85,8 +85,10 @@ jobs:
           npm --prefix functions-nodejs install --legacy-peer-deps --ignore-scripts --no-audit --no-fund
           npm --prefix functions-nodejs run build
           scripts/registration-smoke/node_modules/.bin/tsc -p scripts/registration-smoke/tsconfig.json
-      - name: Check signup, identity, voice confirmation and matching in Chrome
+      - name: Check signup, phone, identity, voice confirmation and matching in Chrome
         run: |
+          set -o pipefail
           functions-nodejs/node_modules/.bin/firebase emulators:exec --only auth,firestore \
             --config firebase.registration.json --project demo-just-married \
-            'node functions-nodejs/scripts/registration-emulator.cjs && node scripts/registration-smoke/check.cjs'
+            'node functions-nodejs/scripts/registration-emulator.cjs && node scripts/registration-smoke/check.cjs' 2>&1 |
+            sed -E '/verify the phone number|use the code|oobCode=|[[:digit:]]{6}/Id'

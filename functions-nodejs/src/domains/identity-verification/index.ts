@@ -2,6 +2,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
 import { defineSecret, defineString } from "firebase-functions/params";
 import Stripe from "stripe";
+import { verifiedContact } from "../users/contact";
 import { processEvent, signedEvent, startVerification } from "./sessions";
 
 const sandboxKey = defineSecret("STRIPE_IDENTITY_RESTRICTED_SANDBOX");
@@ -16,8 +17,7 @@ function sandbox() {
 
 export const createIdentityVerificationSession = onCall({ secrets: [sandboxKey] }, async request => {
   const { auth, data } = request;
-  if (!auth?.uid || auth.token.firebase?.sign_in_provider === "anonymous" ||
-      !(auth.token.email_verified === true || auth.token.phone_number)) {
+  if (!auth?.uid || !verifiedContact(auth.token)) {
     throw new HttpsError("unauthenticated", "Sign in with a verified account.");
   }
   if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).length) {

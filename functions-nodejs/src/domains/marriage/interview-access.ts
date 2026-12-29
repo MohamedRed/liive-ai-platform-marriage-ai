@@ -1,3 +1,4 @@
+import { verifiedContact } from "../users/contact";
 import { randomUUID } from "node:crypto";
 import { getFirestore, Timestamp, Transaction, Firestore } from "firebase-admin/firestore";
 import { z } from "zod";
@@ -57,7 +58,7 @@ export async function createInterview(db: Firestore, uid: string, config: {
 
 export const startVoiceInterview = onCall({ secrets: [key, secret, websocket] }, async request => {
   const uid = requireAuthenticatedUid(request.auth);
-  if (request.auth?.token.email_verified !== true) {
+  if (!verifiedContact(request.auth?.token)) {
     throw new HttpsError("permission-denied", "Sign in with a verified account.");
   }
   const input = launch.safeParse(request.data);

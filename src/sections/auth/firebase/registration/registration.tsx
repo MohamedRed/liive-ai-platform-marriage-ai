@@ -4,6 +4,8 @@ import type { Language } from './copy';
 import { useRef, useState } from 'react';
 
 import { copy } from './copy';
+import { PhoneRegistration, phoneEnabled } from './phone';
+import { phoneCopy } from './phone-copy';
 import { RegistrationHeader } from './header';
 
 import './registration.css';
@@ -23,6 +25,7 @@ export function Registration({ referral, signInPath, startEmail, startSocial }: 
   const [count, setCount] = useState(false);
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [phone, setPhone] = useState(() => phoneEnabled && new URLSearchParams(window.location.search).get('method') === 'phone');
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<'error' | 'invalid' | 'pending' | 'used'>();
   const pending = useRef<Finish>();
@@ -78,10 +81,12 @@ export function Registration({ referral, signInPath, startEmail, startSocial }: 
           {referral && <p>{text.privacy}</p>}
         </section>
         <section className="jm-form" aria-busy={busy}>
-          <h2 aria-live="polite">{sent ? text.check : text.title}</h2>
+          <h2 aria-live="polite">{phone ? phoneCopy[language].title : sent ? text.check : text.title}</h2>
           {sent && <p>{text.sent}</p>}
           {error && <p role="alert">{text[error]}</p>}
-          {error === 'pending' || pending.current ? (
+          {phone ? (
+            <PhoneRegistration language={language} referral={referral} onEmail={() => setPhone(false)} />
+          ) : error === 'pending' || pending.current ? (
             <button className="jm-action" type="button" disabled={busy} onClick={() => submit(finish)}>
               {busy ? text.busy : text.retry}
             </button>
@@ -108,6 +113,10 @@ export function Registration({ referral, signInPath, startEmail, startSocial }: 
                   </label>
                 )}
                 <button className="jm-action" type="submit">{busy ? text.busy : text.create}</button>
+                {phoneEnabled &&
+                  <button type="button" onClick={() => { setError(undefined); setPhone(true); }}>
+                    {phoneCopy[language].title}
+                  </button>}
                 <div className="jm-social">
                   <span>{text.alternate}</span>
                   {providers.map((provider) => (

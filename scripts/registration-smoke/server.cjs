@@ -35,7 +35,7 @@ async function start() {
     tsconfig: join(__dirname, '../../tsconfig.json'),
     define: {
       'import.meta.env': JSON.stringify({
-        VITE_FIREBASE_API_KEY: 'demo-key', VITE_FIREBASE_PROJECT_ID: projectId,
+        VITE_JM_PHONE_AUTH: 'sandbox', VITE_FIREBASE_API_KEY: 'demo-key', VITE_FIREBASE_PROJECT_ID: projectId,
         VITE_FIREBASE_APPID: 'demo-app', VITE_FIREBASE_AUTH_DOMAIN: 'localhost',
       }),
     },
@@ -64,6 +64,7 @@ async function start() {
           'marriageFunctions-startVoiceInterview': marriage.startVoiceInterview,
           'marriageFunctions-updateUserAnswers': marriage.updateUserAnswers,
           [action]: { run: ({ auth }) => provider.start(auth.uid) },
+          'userFunctions-initializePhoneAccount': users.initializePhoneAccount,
           'userFunctions-updateUserProfile': users.updateUserProfile,
           'userFunctions-recordReferral': users.recordReferral,
           'userFunctions-setNetworkParticipation': users.setNetworkParticipation,

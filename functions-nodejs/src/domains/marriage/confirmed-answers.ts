@@ -1,3 +1,4 @@
+import { verifiedContact } from "../users/contact";
 import { createHash } from "node:crypto";
 import { getFirestore, Timestamp, Firestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -114,8 +115,8 @@ export async function saveConfirmedAnswer(db: Firestore, uid: string, data: unkn
 
 export const updateUserAnswers = onCall(async request => {
   const uid = requireAuthenticatedUid(request.auth);
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError("permission-denied", "Verified email required.");
+  if (!verifiedContact(request.auth?.token)) {
+    throw new HttpsError("permission-denied", "Sign in with a verified account.");
   }
   return saveConfirmedAnswer(getFirestore(), uid, request.data);
 });

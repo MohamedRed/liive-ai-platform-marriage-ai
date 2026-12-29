@@ -1,3 +1,4 @@
+import { verifiedContact } from "../users/contact";
 import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { LEGACY_COLLECTIONS as collections } from "@livve-1/database-types";
@@ -14,8 +15,8 @@ const reviewRow = z.object({
 
 export const getReviewableAnswers = onCall(async request => {
   const uid = requireAuthenticatedUid(request.auth);
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError("permission-denied", "Verified email required.");
+  if (!verifiedContact(request.auth?.token)) {
+    throw new HttpsError("permission-denied", "Sign in with a verified account.");
   }
   if (!z.object({}).strict().safeParse(request.data).success) {
     throw new HttpsError("invalid-argument", "No account selector is allowed.");
