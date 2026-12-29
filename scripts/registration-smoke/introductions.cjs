@@ -93,6 +93,8 @@ async function introductions(db, a, b, wa, wb, probe) {
   assert.equal((await reviews(wa))[0].introduced, false);
   await denied(read(a));
   probe('deny', b, row.revision);
+  const { record } = require('../../functions-nodejs/lib/domains/outcomes/milestones');
+  await denied(record(db, { actor: a, other: b, revision: row.revision }, { type: 'introduced' }, Date.now()));
   await review(wb, b, a);
   probe('admit', b, row.revision);
   const decision = (await db.collection('MATCH_DECISIONS').where('revision', '==', row.revision).get()).docs[0];
@@ -132,7 +134,9 @@ async function introductions(db, a, b, wa, wb, probe) {
   assert.equal((await read(a)).messages[0].body, message.message);
   await denied(read(randomUUID(), a));
   await denied(read(wb, a));
+  const outcomeDenied = await require('./outcomes.cjs').checkOutcomes(db, a, b, row.revision, wa);
   const assertStale = async () => {
+    await outcomeDenied();
     probe('deny', b, row.revision);
     await denied(send());
     await denied(read(a));

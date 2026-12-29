@@ -93,6 +93,10 @@ async function verify() {
   await count(other, b);
   assert.equal((await signups(a)) + (await signups(b)), 1);
   assert.equal((await receiptFor(db, other).get()).exists, false);
+  for (const name of ["SANDBOX_SEARCHES", "SANDBOX_PAYMENT_RECEIPTS", "SANDBOX_OUTCOMES", "SANDBOX_FEEDBACK"]) {
+    await denied(name + "/fixture", "GET");
+    await denied(name + "/fixture", "PATCH");
+  }
   for (const ref of [campaign(a.campaignId), receiptFor(db, user.uid)]) {
     await denied(ref.path, "GET");
     await denied(ref.path, "PATCH");
