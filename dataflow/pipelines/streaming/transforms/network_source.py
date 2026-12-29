@@ -70,6 +70,31 @@ def verified_relationship(user, rows):
     return row
 
 
+def confirmed_questions(questions):
+    """Use only the metadata that the server transaction writes on explicit confirmation."""
+    if not isinstance(questions, dict):
+        raise ValueError("Invalid authoritative Q&A map")
+    result = {}
+    for key, row in questions.items():
+        if not isinstance(row, dict) or row.get("source") not in ("profile", "voice"):
+            continue
+        confirmed = row.get("confirmedAt")
+        if not isinstance(confirmed, datetime) or confirmed.tzinfo is None:
+            continue
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", key):
+            continue
+        if not all(isinstance(row.get(name), str) and row[name].strip()
+                   for name in ("answer", "question", "revision")):
+            continue
+        if not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", row["revision"], re.I):
+            continue
+        result[key] = {name: row[name] for name in (
+            "question", "answer", "section", "layer", "clarificationTag", "createdAt",
+            "updatedAt", "confirmedAt", "revision", "source",
+        ) if name in row}
+    return result
+
+
 def read_network_source(db, user, transaction, relations, *, now=None):
     def read(name, key):
         return db.collection(name).document(key).get(transaction=transaction)
@@ -84,9 +109,7 @@ def read_network_source(db, user, transaction, relations, *, now=None):
     qa_data = snapshot_data(qa_doc)
     if qa_doc.exists and qa_data.get("userId") != user:
         raise ValueError("Q&A owner mismatch")
-    questions = qa_data.get("questions", {})
-    if not isinstance(questions, dict):
-        raise ValueError("Invalid authoritative Q&A map")
+    questions = confirmed_questions(qa_data.get("questions", {}))
 
     relation = verified_relationship(user, relations.limit(2).get(transaction=transaction))
     wali = snapshot_data(relation) if relation else {}
@@ -125,7 +148,7 @@ def read_network_source(db, user, transaction, relations, *, now=None):
         bool(bounds), bool(bounds and bounds[0] != bounds[1]), bool(guardian)))
     versions.append(snapshot_version(account_doc) if account_doc else None)
     versions.append(snapshot_version(guardian_profile) if guardian_profile else None)
-    versions.append(snapshot_version(exclusions))
+    versions.extend(["confirmed-v1", snapshot_version(exclusions)])
     return {
         "user": user, "versions": versions, "questions": questions, "profile": profile,
         "identity": {"status": "verified"} if bounds else {},

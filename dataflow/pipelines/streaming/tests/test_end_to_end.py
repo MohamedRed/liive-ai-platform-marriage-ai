@@ -53,6 +53,36 @@ class LegacyRankingTest(TestCase):
         self.gate = final_eligibility.FinalMatchEligibilityGateDoFn("demo")
         self.gate.db = Mock()
 
+    def test_context_rechecks_both_people_and_strips_private_metadata(self):
+        from google.cloud import firestore
+        from ..utils import firestore_helpers as helpers
+        from ..transforms import full_answers
+        db = Mock()
+        self.people["a"]["questions"]["q"]["revision"] = "private"
+        matches = [{"id": "b", "internal": "private"}, {"id": "b"}]
+        with patch.object(firestore, "transactional", lambda func: func), patch.object(
+                helpers, "network_member", side_effect=lambda db, uid, tx: self.people[uid]):
+            context = helpers.context_for_matches(db, "a", matches)
+            self.assertNotIn("private", str(context))
+            self.assertEqual(context[2], [{"id": "b"}])
+            from ..transforms.next_question import Layer3CandidateDoFn
+            stage = SimpleNamespace(tokens_per_char=3, logger=Mock())
+            prompt, _ = Layer3CandidateDoFn._prepare_analysis_context(stage, "owner-id", *context)
+            self.assertNotIn("owner-id", prompt)
+            self.assertIsInstance(json.loads(prompt)["matched_users_qa"], list)
+            self.people["b"]["profile"]["pairExclusions"] = ["a"]
+            self.assertEqual(helpers.context_for_matches(db, "a", matches)[1:], ({}, []))
+            self.people["a"]["eligible"] = False
+            self.assertEqual(helpers.context_for_matches(db, "a", matches), ({}, {}, []))
+        for module, reader, element in (
+            (common, common.FetchUserHistoryDoFn, {"user_id": "a"}),
+            (full_answers, full_answers.FetchFullQAsDoFn, ("a", {})),
+        ):
+            stage = reader("demo", "QAS")
+            stage.db = db
+            with patch.object(module, "current_member", return_value=self.people["a"]):
+                self.assertEqual(list(stage.process(element)), [])
+
     def test_old_payload_and_replay_read_current_record_only(self):
         parser = common.ParseFirestoreTriggerEventDoFn()
         message = delivery()

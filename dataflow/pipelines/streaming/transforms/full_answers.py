@@ -1,11 +1,11 @@
 """Key and load authoritative answers for legacy profile summarization."""
 import logging
-import traceback
 from typing import Any, Dict, NamedTuple, Tuple
 
 import apache_beam as beam
 from apache_beam.metrics import Metrics
 from google.cloud import firestore
+from .network_source import current_member
 
 # --- Fetch Full Q&As for Summarization/Other Processing --- #
 FETCH_FULL_QAS_SUCCESS = 'FetchFullQAsSuccess'
@@ -72,72 +72,21 @@ class FetchFullQAsDoFn(beam.DoFn):
             self.logger.error(self.setup_error_message, exc_info=True)
 
     def process(self, element: Tuple[str, Dict[str, Any]]):
-        # Input element: (user_id, passthrough_data_dict)
-        # passthrough_data_dict is the original element we want to enrich, e.g., output of ProcessAndValidateProfile
-        # which is like {'user_id': ..., 'profile_data': actual_profile_from_user_info_coll, ...other_fields}
-        user_id, passthrough_data = element
-
-        if not self.db:
+        user_id, _ = element
+        if not user_id or not self.db:
             error_message = self.setup_error_message or "FetchFullQAsDoFn setup failed"
-            self.logger.error("FetchFullQAsDoFn: %s. Skipping Q&A fetch.", error_message)
             self.error_counter.inc()
-            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": error_message, "element": element})
+            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": error_message})
             return
-
-        if not user_id:
-            self.logger.warning(f"FetchFullQAsDoFn: Missing user_id in input element: {element}")
-            self.error_counter.inc()
-            # Decide if this should go to error tag or just be dropped
-            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": "Missing user_id in input", "element": element})
-            return
-
         try:
-            # self.logger.info(f"Fetching Q&As for user: {user_id} from {self.qa_collection_name}")
-            qas_doc_ref = self.db.collection(self.qa_collection_name).document(user_id)
-            qas_doc = qas_doc_ref.get()
-
-            questions_answers_map = {}
-            if qas_doc.exists:
-                qas_data = qas_doc.to_dict()
-                if qas_data and 'questions' in qas_data: # 'questions' is the map as per marriage.ts
-                    questions_answers_map = qas_data['questions']
-                    self.success_counter.inc()
-                else:
-                    self.logger.warning(f"Q&A document for user {user_id} exists but has no 'questions' field or is empty.")
-                    self.not_found_counter.inc() # Or a different counter for malformed data
-            else:
-                self.logger.warning(f"No Q&A document found for user {user_id} in {self.qa_collection_name}. Summary will be based on empty Q&As.")
-                self.not_found_counter.inc()
-
-            # Enrich the passthrough_data. If it contains 'profile_data', add to it.
-            # Otherwise, create a new structure.
-            # The goal is that the output element for GenerateProfileSummaryDoFn is (user_id, dict_containing_qas)
-
-            # The output of ProcessAndValidateProfile is a dict, not a tuple.
-            # Let's assume the input to this DoFn will be the direct output of ProcessAndValidateProfile
-            # which is: {'user_id': ..., 'profile_data': profile_from_user_info, ...other_fields}
-            # So, `element` here should be that dict, and we should key it by user_id before this DoFn if it's not already.
-            # For now, let's stick to the (user_id, passthrough_data) input assumption for this DoFn.
-
-            # Construct the output. The PTransform wrapper will handle input keying.
-            # We are creating a new dictionary that will be the second element of the output tuple.
-            # It includes the original profile data and the fetched Q&As.
-            output_profile_data_for_summary = passthrough_data.get('profile_data', {})
-            output_profile_data_for_summary['questions_answers'] = questions_answers_map
-
-            # Yield (user_id, enriched_profile_data_for_summary_input)
-            # where enriched_profile_data_for_summary_input is what GenerateProfileSummaryDoFn expects as its second tuple element.
-            yield (user_id, output_profile_data_for_summary)
-
-        except Exception as e:
-            self.logger.error(f"Error fetching Q&As for user {user_id}: {str(e)}\nTraceback: {traceback.format_exc()}", exc_info=True)
+            source = current_member(self.db, user_id)
+            if source["eligible"] and source["questions"]:
+                self.success_counter.inc()
+                yield user_id, {"questions_answers": source["questions"]}
+        except Exception:
             self.error_counter.inc()
-            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                "error_message": f"Failed to fetch Q&As for {user_id}: {str(e)}",
-                "user_id": user_id,
-                "original_passthrough_data": passthrough_data,
-                "traceback": traceback.format_exc()
-            })
+            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": "Summary snapshot failed"})
+
 
 @beam.ptransform_fn
 def FetchFullQAsForUser(pcoll: beam.PCollection[Dict[str,Any]],

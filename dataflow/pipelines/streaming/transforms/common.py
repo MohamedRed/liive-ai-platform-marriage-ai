@@ -8,6 +8,7 @@ from apache_beam.metrics import Metrics
 from apache_beam.io.filesystems import FileSystems
 from ..common.definitions import COLLECTIONS # Ensure COLLECTIONS is available
 from google.cloud import firestore
+from .network_source import current_member
 from typing import Dict, Any
 
 # Configure logging (can be configured once in the main script)
@@ -151,61 +152,17 @@ class FetchUserHistoryDoFn(beam.DoFn):
             self.logger.error(self.setup_error_message, exc_info=True)
 
     def process(self, element: Dict[str, Any]):
-        # Expected input element: Dict from ParseFirestoreTriggerEventDoFn, e.g., {'user_id': ..., 'qa_id': ...}
-        user_id = element.get('user_id')
-
-        if not user_id:
-            self.logger.warning(f"{self.__class__.__name__}: Missing user_id in input element: {element}")
-            self.missing_uid_counter.inc()
-            yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
-                "error_message": "Missing user_id in input element",
-                "element": element,
-                "traceback": traceback.format_exc() # Will show where get was called on None if that's the case
-            })
-            return
-
-        if not self.db:
+        user_id = element.get("user_id")
+        if not user_id or not self.db:
             error_message = self.setup_error_message or "FetchUserHistoryDoFn setup failed"
-            self.logger.error("%s. Cannot fetch history for %s.", error_message, user_id)
-            self.error_counter.inc() # Counts as a processing error
-            yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
-                "error_message": error_message,
-                "user_id": user_id,
-                "element": element
-            })
-            return
-
-        try:
-            # self.logger.info(f"{self.__class__.__name__}: Fetching Q&A history for user: {user_id} from collection: {self.qa_collection_name}")
-            qas_doc_ref = self.db.collection(self.qa_collection_name).document(user_id)
-            qas_doc = qas_doc_ref.get()
-
-            questions_answers_map = {}
-            if qas_doc.exists:
-                qas_data = qas_doc.to_dict()
-                if qas_data and 'questions' in qas_data and isinstance(qas_data['questions'], dict):
-                    questions_answers_map = qas_data['questions']
-                    self.success_counter.inc()
-                    # self.logger.info(f"{self.__class__.__name__}: Successfully fetched history for {user_id} with {len(questions_answers_map)} QAs.")
-                else:
-                    self.logger.warning(f"{self.__class__.__name__}: Q&A document for user {user_id} found, but 'questions' field is missing, empty, or not a dict.")
-                    self.not_found_counter.inc() # History technically not found in expected format
-                    # Yield empty map for this case, as user exists but history is malformed/empty
-            else:
-                self.logger.warning(f"{self.__class__.__name__}: No Q&A document found for user {user_id} in {self.qa_collection_name}. History will be empty.")
-                self.not_found_counter.inc()
-                # Yield empty map, user might be new or QAS doc not created yet
-
-            # Yield to main output: (user_id, questions_answers_map)
-            # This matches the expected structure for 'user_history_keyed' in streaming.py
-            yield (user_id, questions_answers_map)
-
-        except Exception as e:
-            self.logger.error(f"{self.__class__.__name__}: Error fetching Q&A history for user {user_id}: {str(e)}", exc_info=True)
             self.error_counter.inc()
-            yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
-                "error_message": f"Failed to fetch Q&A history for {user_id}: {str(e)}",
-                "user_id": user_id,
-                "element": element, # Original input element for context
-                "traceback": traceback.format_exc()
-            })
+            yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {"error_message": error_message})
+            return
+        try:
+            source = current_member(self.db, user_id)
+            if source["eligible"]:
+                self.success_counter.inc()
+                yield user_id, source["questions"]
+        except Exception:
+            self.error_counter.inc()
+            yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {"error_message": "History snapshot failed"})

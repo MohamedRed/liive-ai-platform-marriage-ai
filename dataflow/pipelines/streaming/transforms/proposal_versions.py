@@ -5,10 +5,10 @@ from hashlib import sha256
 
 
 def member_stamp(user, versions):
-    # The first nine entries identify Q&A, profile, participant proof,
-    # relationship, wali proof, clock state and wali account. A separate exclusion of a
+    # The first ten entries identify Q&A, profile, participant proof,
+    # relationship, wali proof, clock state and wali accounts plus the input policy. Excluding a
     # different pair must not revoke existing supervised introductions.
-    encoded = json.dumps([user, versions[:9]], ensure_ascii=False, separators=(",", ":"))
+    encoded = json.dumps([user, versions[:10]], ensure_ascii=False, separators=(",", ":"))
     return sha256(encoded.encode()).hexdigest()
 
 

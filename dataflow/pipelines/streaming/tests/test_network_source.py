@@ -78,6 +78,21 @@ class NetworkSourceTests(TestCase):
         self.assertFalse(revoked["eligible"])
         self.assertNotEqual(after["versions"], revoked["versions"])
 
+    def test_matching_uses_only_explicit_server_confirmations(self):
+        from uuid import uuid4
+        valid = {"question": "Fictional question", "answer": "Fictional answer",
+                 "revision": str(uuid4()), "confirmedAt": datetime.now(timezone.utc),
+                 "source": "voice", "extra": "never-forward"}
+        rows = {"confirmed": valid, "edit": {**valid, "source": "profile"}}
+        for field, value in (("confirmedAt", True), ("source", "worker"), ("revision", "legacy"),
+                             ("answer", "  "), ("question", None)):
+            rows[field] = {**valid, field: value}
+        rows["legacy"] = {"question": "Q", "answer": "A"}
+        self.docs["QAS", "a"]["questions"] = rows
+        questions = self.source()["questions"]
+        self.assertEqual(set(questions), {"confirmed", "edit"})
+        self.assertNotIn("extra", questions["confirmed"])
+
     def test_conflicting_role_and_deleted_wali_profile_are_not_eligible(self):
         self.docs["WALI_INFO", "a"] = {"waliId": "a"}
         self.assertFalse(self.source()["eligible"])

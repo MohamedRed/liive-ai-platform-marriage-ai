@@ -58,7 +58,7 @@ export async function member(db: Firestore, tx: Transaction, uid: string): Promi
   const firstDay = Math.floor(identity.get("ageProof.checkedAt").toMillis() / 86400000);
   const clock = firstDay === Math.floor(now / 86400000) ? "age-v1:1:0:1" : "age-v1:1:1:1";
   const versions = [version(qa), version(profile), version(identity), digest(relation.id),
-    version(relation), version(guardian), clock, version(account), version(guardianProfile)];
+    version(relation), version(guardian), clock, version(account), version(guardianProfile), "confirmed-v1"];
   return { uid, wali, excluded, stamp: digest(JSON.stringify([uid, versions])) };
 }
 
