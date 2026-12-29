@@ -9,7 +9,10 @@ import { proposalCopy } from './proposals/copy';
 import { ProposalDialog } from './proposals/dialog';
 import { decide, percentage, useProposals } from './proposals/service';
 
-function Decision({ uid, row, language, multiple }: {
+export type VideoRequest = { uid: string; revision: string; language: Language };
+type VideoAction = { onVideo?: (request: VideoRequest) => void };
+
+function Decision({ uid, row, language, multiple, onVideo }: VideoAction & {
   uid: string; row: Proposal | Review; language: Language; multiple: boolean;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -41,6 +44,8 @@ function Decision({ uid, row, language, multiple }: {
         {(multiple || review) && <small dir="ltr"> #{row.revision.slice(0, 6).toUpperCase()}</small>}
       </h2>
       {recorded && <p>{status}</p>}
+      {row.introduced && onVideo && !pending && !confirming && !error &&
+        <button onClick={() => onVideo({ uid, revision: row.revision, language })}>{text.video}</button>}
       {error && <p role="alert">{text.error}</p>}
       {confirming && <p>{text.confirm}</p>}
       <footer className={confirming ? 'jm-end' : ''}>
@@ -55,7 +60,7 @@ function Decision({ uid, row, language, multiple }: {
   );
 }
 
-function Proposals({ language }: { language: Language }) {
+function Proposals({ language, onVideo }: VideoAction & { language: Language }) {
   const proposals = useProposals('getMatchOverview');
   const reviews = useProposals('getWaliReviews');
   const text = proposalCopy[language];
@@ -72,16 +77,16 @@ function Proposals({ language }: { language: Language }) {
     <>
       {proposals.data.length > 0 && <p>{text.note}</p>}
       {!rows.length && <p>{text.empty}</p>}
-      {rows.map(row => <Decision key={row.revision} uid={uid} row={row} language={language} multiple={rows.length > 1} />)}
+      {rows.map(row => <Decision key={row.revision} uid={uid} row={row} language={language} onVideo={onVideo} multiple={rows.length > 1} />)}
     </>
   );
 }
 
-export function MatchMaking({ isOpen, onClose }: DialogProps) {
+export function MatchMaking({ isOpen, onClose, onVideo }: DialogProps & VideoAction) {
   if (!isOpen) return null;
   return (
     <ProposalDialog title="title" onClose={onClose}>
-      {language => <Proposals language={language} />}
+      {language => <Proposals language={language} onVideo={onVideo} />}
     </ProposalDialog>
   );
 }

@@ -8,6 +8,7 @@ import { StrictMode, useContext } from 'react';
 import { AuthContext } from '../../src/auth/context/auth-context';
 import Participation from '../../src/sections/auth/firebase/registration/participation';
 import { createRoot } from 'react-dom/client';
+import { ChatVideo } from '../../src/sections/assistant/chat-video';
 import { MatchMaking } from '../../src/sections/assistant/match-making';
 import { UserStatistics } from '../../src/sections/assistant/user-statistics';
 import { connectAuthEmulator, signInWithEmailAndPassword } from 'firebase/auth';
@@ -43,6 +44,13 @@ Object.assign(window, {
 
 function SmokeRoute() {
   const session = useContext(AuthContext);
+  if (location.pathname === '/video') {
+    if (!session?.authenticated || !AUTH.currentUser) return null;
+    return <ChatVideo request={{
+      uid: AUTH.currentUser.uid, revision: 'a'.repeat(64),
+      language: location.search === '?ar' ? 'ar' : 'en',
+    }} onClose={() => history.back()} />;
+  }
   if (location.pathname === '/proposals' || location.pathname === '/progress') {
     if (!session?.authenticated) return null;
     const Panel = location.pathname === '/progress' ? UserStatistics : MatchMaking;

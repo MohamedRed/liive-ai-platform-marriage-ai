@@ -52,7 +52,7 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
   await recordReferral.run({ auth: caller(invited), data: { code: link.code, consent: true } });
   assert.equal((await campaign.get()).get('signups'), before + 1);
 
-  const probe = (state, other = invited) => execFileSync('python3', [join(__dirname, 'network.py'), state, direct, other], {
+  const probe = (state, other = invited, revision = '') => execFileSync('python3', [join(__dirname, 'network.py'), state, direct, other, revision], {
     stdio: 'inherit', env: { ...process.env, JM_IDENTITY_ENVIRONMENT: 'sandbox', PYTHONPATH: process.cwd() },
   });
   probe('registered');

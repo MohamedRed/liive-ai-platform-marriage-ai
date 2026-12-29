@@ -8,6 +8,7 @@
       "react": ["scripts/registration-smoke/node_modules/@types/react"],
       "react/*": ["scripts/registration-smoke/node_modules/@types/react/*"],
       "firebase/*": ["scripts/registration-smoke/node_modules/firebase/*"],
+      "livekit-client": ["scripts/registration-smoke/node_modules/livekit-client"],
       "axios": ["scripts/registration-smoke/node_modules/axios"]
     }
   },

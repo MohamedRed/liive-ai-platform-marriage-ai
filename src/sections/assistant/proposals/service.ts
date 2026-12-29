@@ -11,7 +11,7 @@ export type Proposal = {
   accepted: boolean;
   introduced: boolean;
 };
-export type Review = { userId: string; matchedUserId: string; revision: string; approved: boolean };
+export type Review = { userId: string; matchedUserId: string; revision: string; approved: boolean; introduced: boolean };
 type Summary = { answered: number; proposals: number; compatibility: number | null };
 
 type Queries = {

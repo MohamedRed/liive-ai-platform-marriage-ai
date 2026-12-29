@@ -1,6 +1,7 @@
 """Exercise the active Python store on documents written by the Node handlers."""
 import os
 import sys
+from pathlib import Path
 
 from google.cloud import firestore
 
@@ -13,8 +14,26 @@ from dataflow.pipelines.streaming.transforms.live_refresh_records import Superse
 if os.environ.get("FIRESTORE_EMULATOR_HOST") != "127.0.0.1:8876" or not __debug__:
     raise RuntimeError("This check requires the local Firestore emulator and enabled assertions")
 
-state, direct, invited = sys.argv[1:]
+state, direct, invited = sys.argv[1:4]
 db = firestore.Client(project="demo-just-married")
+if state in ("admit", "deny"):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "functions-python"))
+    from video_authorization import MatchVideoAuthorizationError, authorize_supervised_video_room, digest
+    revision = sys.argv[4]
+    record = db.collection("MATCH_DECISIONS").document(digest(sorted([direct, invited]))).get().to_dict()
+    rooms = set()
+    for caller in record["members"] + record["walis"] + ["outsider", None]:
+        try:
+            grant = authorize_supervised_video_room(db, revision, caller)
+        except MatchVideoAuthorizationError:
+            assert state == "deny" or caller == "outsider"
+        else:
+            assert state == "admit" and caller != "outsider"
+            if caller is not None:
+                rooms.add(grant.room)
+    assert len(rooms) == (4 if state == "admit" else 0)
+    sys.exit(0)
+
 store = RefreshStore(db)
 left, right = store.source(direct), store.source(invited)
 

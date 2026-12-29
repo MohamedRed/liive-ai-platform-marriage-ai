@@ -83,40 +83,22 @@ class PackagingChecks:
         self.assertNotIn("auth.PhoneAuthProvider", source)
         self.assertNotIn("const userCredential =", source)
 
-    def test_python_livekit_callable_requires_auth_and_only_reads_livekit_secrets(self):
+    def test_python_livekit_callable_requires_both_current_approvals_and_isolation(self):
         source = read("functions-python/main.py")
-        auth_source = read("functions-python/video_authorization.py")
-
-        self.assertIn("if req.auth is None:", source)
-        self.assertIn("https_fn.HttpsError", source)
+        guard = read("functions-python/video_authorization.py")
+        token = read("functions-python/video_token.py")
+        self.assertIn("if req.auth is None", source)
         self.assertIn("FunctionsErrorCode.UNAUTHENTICATED", source)
-        self.assertLess(source.index("if req.auth is None:"), source.index("uid = req.auth.uid"))
         self.assertIn("parse_supervised_video_request(req.data)", source)
-        self.assertIn("firestore_client = firestore.client()", source)
-        self.assertIn("firestore_client.collection(MATCHES_COLLECTION).document(uid).get()", source)
-        self.assertIn("resolve_supervised_video_counterpart(uid, match_id, match_document)", source)
-        self.assertIn("firestore_client.collection(MATCHES_COLLECTION).document(counterpart.matched_user_id).get()", source)
-        self.assertIn("authorize_supervised_video_room(uid, match_id, match_document, matched_user_document)", source)
-        self.assertLess(source.index("authorize_supervised_video_room"), source.index("secretmanager.SecretManagerServiceClient()"))
-        self.assertIn("room_name = authorization.room", source)
-        self.assertNotIn("room_name = f\"room_{uid}\"", source)
-        self.assertIn('"matchId": authorization.match_id', source)
-        self.assertIn('"matchedUserId": authorization.matched_user_id', source)
-        self.assertIn('"waliId": authorization.wali_id', source)
-        self.assertIn('"matchedUserWaliId": authorization.matched_user_wali_id', source)
-        self.assertIn("LIVEKIT_API_KEY", source)
-        self.assertIn("LIVEKIT_API_SECRET", source)
-        self.assertIn("LIVEKIT_WEBSOCKET_URL", source)
-        self.assertNotIn("OPENAI_API_KEY", source)
-        self.assertNotIn("openai_api_key", source)
-        self.assertIn("class MatchVideoAuthorizationError", auth_source)
-        self.assertIn("def resolve_supervised_video_counterpart", auth_source)
-        self.assertIn("def authorize_supervised_video_room", auth_source)
-        self.assertIn("Reciprocal match document is unavailable", auth_source)
-        self.assertIn("Missing reciprocal accepted match", auth_source)
-        self.assertIn("Missing reciprocal wali authorization", auth_source)
-        self.assertIn("Match must be accepted before supervised video starts", auth_source)
-        self.assertIn("Accepted match is missing wali authorization", auth_source)
+        self.assertLess(source.index("authorization = authorize_supervised_video_room"),
+                        source.index("sign_admission(authorization"))
+        for term in ("MATCH_DECISIONS", "acceptedBy", "approvedBy", "member_stamp", "MATCH_EXCLUSIONS"):
+            self.assertIn(term, guard)
+        self.assertNotIn("MATCHES", guard + source)
+        for term in ("max_participants=2", "room=authorization.room", "can_publish_data=False",
+                     "can_update_own_metadata=False", "RoomAgentDispatch", "timedelta(seconds=60)"):
+            self.assertIn(term, token)
+        self.assertNotIn("OPENAI_API_KEY", source + token)
 
     def test_root_toast_hook_has_self_contained_build_types(self):
         source = read("src/hooks/use-toast.ts")

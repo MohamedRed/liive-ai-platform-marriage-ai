@@ -1,5 +1,6 @@
 export const proposalCopy = {
   en: {
+    video: 'Supervised video',
     title: 'Introductions', stats: 'Your progress', answered: 'Confirmed answers', count: 'Current proposals',
     best: 'Highest compatibility estimate', estimate: 'Estimated compatibility',
     note: 'Your preferences match both ways. If you both accept, each wali reviews the introduction before you can talk.',
@@ -10,6 +11,7 @@ export const proposalCopy = {
     close: 'Close', retry: 'Refresh', error: 'We couldn’t verify the latest information. Refresh to try again.',
   },
   sv: {
+    video: 'Övervakat videosamtal',
     title: 'Introduktioner', stats: 'Dina framsteg', answered: 'Bekräftade svar', count: 'Aktuella förslag',
     best: 'Högsta uppskattade kompatibilitet', estimate: 'Uppskattad kompatibilitet',
     note: 'Era önskemål stämmer åt båda håll. Om ni båda tackar ja behöver era båda wali godkänna introduktionen innan ni får prata.',
@@ -21,6 +23,7 @@ export const proposalCopy = {
     close: 'Stäng', retry: 'Uppdatera', error: 'Vi kunde inte verifiera uppgifterna. Uppdatera för att försöka igen.',
   },
   fr: {
+    video: 'Appel vidéo supervisé',
     title: 'Présentations', stats: 'Votre progression', answered: 'Réponses confirmées', count: 'Propositions en cours',
     best: 'Meilleure compatibilité estimée', estimate: 'Compatibilité estimée',
     note: 'Vos préférences sont réciproques. Si vous acceptez tous les deux, vos deux walis devront donner leur accord avant tout échange.',
@@ -32,6 +35,7 @@ export const proposalCopy = {
     close: 'Fermer', retry: 'Actualiser', error: 'Impossible de vérifier les dernières informations. Actualisez pour réessayer.',
   },
   ar: {
+    video: 'مكالمة فيديو بإشراف الوليّين',
     title: 'طلبات التعارف', stats: 'تقدّمك', answered: 'الإجابات المؤكدة', count: 'الاقتراحات الحالية',
     best: 'أعلى تقدير للتوافق', estimate: 'نسبة التوافق التقديرية',
     note: 'تتوافق تفضيلات كل منكما مع الآخر. بعد موافقتكما، لا يبدأ التواصل إلا بعد موافقة كل من الوليّين.',

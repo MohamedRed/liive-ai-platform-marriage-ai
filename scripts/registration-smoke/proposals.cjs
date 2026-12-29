@@ -54,6 +54,24 @@ async function checkProposals({ db, auth, browser, url, direct, other }) {
     await page.goto(new URL('/proposals', url).href);
     await dialog.getByText('You have no current proposals.').waitFor();
     assert.deepEqual(await overview(other), []);
+    let admissions = 0;
+    page.on('request', request => { if (request.url().endsWith('/livekitToken')) admissions++; });
+    for (const [width, lang] of [[1440, 'en'], [360, 'ar']]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(new URL('/video?' + lang, url).href);
+      await dialog.getByRole('status').waitFor();
+      assert.equal(await dialog.getAttribute('dir'), lang === 'ar' ? 'rtl' : 'ltr');
+      assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+      if (process.env.CAPTURE_DIR) {
+        await dialog.screenshot({ path: process.env.CAPTURE_DIR + '/video-' + lang + '.png' });
+      }
+      assert.equal(admissions, lang === 'en' ? 0 : 1);
+      await dialog.getByRole('button').first().click();
+      await dialog.getByRole('alert').waitFor();
+      assert.equal(await dialog.locator('video,audio').count(), 0);
+      assert.equal(admissions, lang === 'en' ? 1 : 2);
+    }
+    console.log('Explicit video admission and invalid grant rejection passed.');
     console.log('Proposal screens, explicit acceptance, block and pending delivery suppression passed.');
   } finally {
     await page.close();

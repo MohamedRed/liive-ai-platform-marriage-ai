@@ -78,6 +78,15 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Verify isolated supervised video without provider access
+        run: |
+          python3 -m venv "$RUNNER_TEMP/jm-bridge"
+          bridge="$RUNNER_TEMP/jm-bridge/bin/python"
+          "$bridge" -m pip install -r functions-python/requirements-bridge.txt
+          "$bridge" -m pip check
+          "$bridge" functions-python/check_bridge.py
+          "$bridge" functions-python/video_bridge.py start --help
+
       - name: Install Dataflow dependencies
         run: python -m pip install wheel setuptools -r dataflow/pipelines/streaming/requirements.txt
 

@@ -8,3 +8,7 @@
 .jm-summary > div { display: flex; align-items: baseline; gap: 14px; justify-content: space-between; }
 .jm-summary dt { line-height: 1.4; }
 .jm-summary dd { margin: 0; font: 600 1.15rem/1.4 system-ui, sans-serif; white-space: nowrap; }
+.jm-video { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.jm-video:not(:empty) { margin-bottom: 18px; }
+.jm-video video { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #121a15; border-radius: 8px; }
+.jm-video audio { display: none; }

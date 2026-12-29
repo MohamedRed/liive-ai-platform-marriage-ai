@@ -83,7 +83,8 @@ export const getWaliReviews = onCall(async request => {
         if (!mutual(pair) || ![pair.a.wali, pair.b.wali].includes(uid)) continue;
         const [own, other] = pair.a.wali === uid ? [left, right] : [right, left];
         reviews.push({ userId: own, matchedUserId: other, revision: pair.revision,
-          approved: pair.decision?.approvedBy.includes(uid) === true });
+          approved: pair.decision?.approvedBy.includes(uid) === true,
+          introduced: [pair.a.wali, pair.b.wali].every(wali => pair.decision?.approvedBy.includes(wali)) });
       } catch (error) {
         if (!(error instanceof HttpsError) || error.code !== "failed-precondition") throw error;
       }

@@ -17,7 +17,7 @@ import {DashboardContent} from 'src/layouts/dashboard';
 
 import {Layout} from '../layout';
 import {ChatVideo} from "../chat-video";
-import {MatchMaking} from "../match-making";
+import {MatchMaking, type VideoRequest} from "../match-making";
 import {UserProfile} from "../user-profile";
 import {WaliCreateView} from "../wali-create-view";
 import {LivekitRoomContent} from "../livekit-room-content";
@@ -28,7 +28,6 @@ import { UserSettings } from '../user-settings';
 
 // ----------------------------------------------------------------------
 
-export type LikekitTokenResponse = Pick<InterviewSession, "accessToken" | "url">;
 
 export function AssistantView() {
   const [session, setSession] = useState<InterviewSession | null>(null);
@@ -38,7 +37,7 @@ export function AssistantView() {
 
   const [openMatchMakingModal, setOpenMatchMakingModal] = useState(false);
   const [openMyProfileModal, setOpenMyProfileModal] = useState(false);
-  const [openChatVideoModal, setOpenChatVideoModal] = useState(false);
+  const [video, setVideo] = useState<VideoRequest>();
   const [questionId, setQuestionId] = useState<string>();
   const [openWaliCreateView, setOpenWaliCreateView] = useState(false);
   const [openUserStatistics, setOpenUserStatistics] = useState(false);
@@ -51,14 +50,6 @@ export function AssistantView() {
 
   const handleCloseMatchMaking = useCallback(() => {
     setOpenMatchMakingModal(false)
-  }, [])
-
-  const handleOpenChatVideo = useCallback(() => {
-    setOpenChatVideoModal(true)
-  }, [])
-
-  const handleCloseChatVideo = useCallback(() => {
-    setOpenChatVideoModal(false)
   }, [])
 
   const handleOpenMyProfile = useCallback((id?: string) => {
@@ -160,7 +151,7 @@ export function AssistantView() {
                   failed={failed}
                   onOpenMatchMaking={handleOpenMatchMaking}
                   onOpenMyProfile={handleOpenMyProfile}
-                  onOpenChatVideo={handleOpenChatVideo}
+                  onOpenChatVideo={handleOpenMatchMaking}
                   onOpenWaliCreateView={handleOpenWaliCreateView}
                   onOpenUserStatistics={handleOpenUserStatistics}
                   onOpenUserSettings={handleOpenUserSettings}
@@ -182,8 +173,12 @@ export function AssistantView() {
         />
       </LiveKitRoom>
       <Box sx={{ width: '50%', maxWidth: { sm: 600 }, mx: 'auto'}}>
-        {openChatVideoModal && <ChatVideo isOpen onClose={handleCloseChatVideo} />}
-        <MatchMaking isOpen={openMatchMakingModal} onClose={handleCloseMatchMaking}/>
+        {video && <ChatVideo request={video} onClose={() => setVideo(undefined)} />}
+        <MatchMaking isOpen={openMatchMakingModal} onClose={handleCloseMatchMaking}
+          onVideo={session || starting || import.meta.env.VITE_JM_SUPERVISED_VIDEO !== 'sandbox' ? undefined : request => {
+            setOpenMatchMakingModal(false);
+            setVideo(request);
+          }} />
         <UserProfile questionId={questionId} isOpen={openMyProfileModal} onClose={handleCloseMyProfile}/>
         <WaliCreateView isOpen={openWaliCreateView} onClose={handleCloseWaliCreateView}/>
         <UserStatistics isOpen={openUserStatistics} onClose={handleCloseUserStatistics}/>

@@ -17,6 +17,9 @@
       "source": "functions-python",
       "codebase": "python",
       "ignore": [
+        "video_bridge.py",
+        "check_bridge.py",
+        "requirements-bridge.txt",
         ".git",
         "firebase-debug.log",
         "firebase-debug.*.log"

@@ -30,7 +30,7 @@ async function start() {
   const { outputFiles } = await build({
     entryPoints: [join(__dirname, 'entry.tsx')],
     outdir: 'build', bundle: true, write: false, jsx: 'automatic',
-    alias: Object.fromEntries(['react', 'react-dom', 'react-router-dom', 'firebase', 'axios'].map((name) =>
+    alias: Object.fromEntries(['react', 'react-dom', 'react-router-dom', 'firebase', 'axios', 'livekit-client'].map((name) =>
       [name, realpathSync(join(__dirname, 'node_modules', name))])),
     tsconfig: join(__dirname, '../../tsconfig.json'),
     define: {
@@ -58,6 +58,7 @@ async function start() {
       if (request.method === 'POST') {
         const name = request.url.split('/').at(-1);
         const handlers = {
+          livekitToken: { run: () => ({ room: 'invalid-admission' }) },
           ...Object.fromEntries(['getReviewableAnswers', 'getMatchOverview', 'getMatchSummary', 'getWaliReviews', 'acceptMatch',
             'declineMatch', 'unmatch', 'reviewIntroduction'].map(key => ['marriageFunctions-' + key, marriage[key]])),
           'marriageFunctions-startVoiceInterview': marriage.startVoiceInterview,

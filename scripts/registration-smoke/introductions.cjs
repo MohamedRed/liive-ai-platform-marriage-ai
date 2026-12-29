@@ -59,8 +59,13 @@ async function introductions(db, a, b, wa, wb, probe) {
   await review(wa, a, b);
   await review(wa, a, b);
   await denied(send());
+  assert.equal((await reviews(wa))[0].introduced, false);
   await denied(read(a));
+  probe('deny', b, row.revision);
   await review(wb, b, a);
+  probe('admit', b, row.revision);
+  assert.equal((await reviews(wa))[0].introduced, true);
+  assert.equal((await reviews(wb))[0].introduced, true);
   assert.equal((await overview(a))[0].introduced, true);
   await db.doc('MATCHES/' + a).set({ matches: [] });
   assert.deepEqual(await overview(a), [{ ...row, compatibility: null, accepted: true, introduced: true }]);
@@ -75,6 +80,7 @@ async function introductions(db, a, b, wa, wb, probe) {
   await denied(read(randomUUID(), a));
   await denied(read(wb, a));
   const assertStale = async () => {
+    probe('deny', b, row.revision);
     await denied(send());
     await denied(read(a));
     assert.deepEqual(await overview(a), []);
