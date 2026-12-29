@@ -82,15 +82,12 @@ async function clearInvalidWaliFcmToken(settings: firestore.DocumentSnapshot, re
   }
 }
 
-function getWaliFcmToken(settings: unknown): string | undefined {
-  if (!settings || typeof settings !== "object") {
-    return undefined;
-  }
-  const notification = (settings as { notification?: unknown }).notification;
-  if (!notification || typeof notification !== "object") {
-    return undefined;
-  }
-  return stringField((notification as { fcmToken?: unknown }).fcmToken);
+function getWaliFcmToken(settings: firestore.DocumentData | undefined, waliId: string): string | undefined {
+  const notification = settings?.notification;
+  const preferences = notification?.preferences;
+  if (settings?.userId !== waliId || notification?.enabled !== true || preferences?.enabled !== true ||
+      (preferences.matchAccepted !== undefined && preferences.matchAccepted !== true)) return undefined;
+  return stringField(notification.fcmToken);
 }
 
 function parseNotificationEvent(data: MatchAcceptanceNotificationEvent): {
@@ -139,14 +136,14 @@ export async function deliverMatchAcceptanceNotification(
   }
 
   const settingsDoc = await db.collection(LEGACY_COLLECTIONS.USER_SETTINGS).doc(event.waliId).get();
-  const fcmToken = settingsDoc.exists ? getWaliFcmToken(settingsDoc.data()) : undefined;
+  const fcmToken = settingsDoc.exists ? getWaliFcmToken(settingsDoc.data(), event.waliId) : undefined;
 
   if (!fcmToken) {
-    await markNotificationSkipped(delivery, "Wali FCM token is missing");
+    await markNotificationSkipped(delivery, "Notification device unavailable");
     return "skipped";
   }
 
-  if (!event.revision || !await reviewPending(db, doc.ref, lease, event)) {
+  if (!event.revision || !await reviewPending(db, doc.ref, lease, event, settingsDoc)) {
     await markNotificationSkipped(delivery, "Review unavailable");
     return "skipped";
   }

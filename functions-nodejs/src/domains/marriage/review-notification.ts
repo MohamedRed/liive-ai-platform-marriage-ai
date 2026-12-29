@@ -1,4 +1,4 @@
-import { DocumentReference, Firestore, QueryDocumentSnapshot, Timestamp } from "firebase-admin/firestore";
+import { DocumentReference, DocumentSnapshot, Firestore, QueryDocumentSnapshot, Timestamp } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import { currentPair, mutual } from "./pair-evidence";
 
@@ -20,10 +20,11 @@ export async function claimNotification(doc: QueryDocumentSnapshot) {
 }
 
 export async function reviewPending(db: Firestore, ref: DocumentReference, lease: Timestamp,
-  event: { userId: string; matchedUserId: string; waliId: string; revision: string }) {
+  event: { userId: string; matchedUserId: string; waliId: string; revision: string }, settings: DocumentSnapshot) {
   try {
     return await db.runTransaction(async tx => {
-      const doc = await tx.get(ref);
+      const [doc, current] = await tx.getAll(ref, settings.ref);
+      if (!settings.updateTime || !current.updateTime?.isEqual(settings.updateTime)) return false;
       if (!["pending", "delivery_failed"].includes(doc.get("status")) ||
           !doc.updateTime?.isEqual(lease) || doc.get("leaseUntil").toMillis() <= Date.now() ||
           doc.get("revision") !== event.revision) return false;

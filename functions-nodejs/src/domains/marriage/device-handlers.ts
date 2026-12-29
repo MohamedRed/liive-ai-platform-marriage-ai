@@ -4,6 +4,7 @@ import * as admin from 'firebase-admin';
 import { firestore } from "firebase-admin";
 import { LEGACY_COLLECTIONS } from '@livve-1/database-types';
 import { buildNotificationDeviceRegistrationWrite, parseRegisterNotificationDevicePayload } from "./notification-settings";
+import { verifiedContact } from "../users/contact";
 import { requireAuthenticatedUid } from "./request-validation";
 
 export const registerNotificationDevice = onCall(async (request) => {
@@ -18,13 +19,17 @@ export const registerNotificationDevice = onCall(async (request) => {
       const [settingsDoc, profile] = await transaction.getAll(
         settingsRef, db.collection(LEGACY_COLLECTIONS.USER_INFO).doc(userID),
       );
-      if (profile.get("userMetadata.isDeleted") === true) {
+      if (profile.get("userId") !== userID || profile.get("userMetadata.isDeleted") === true ||
+          settingsDoc.get("userId") !== userID) {
         throw new HttpsError("failed-precondition", "Account unavailable.");
+      }
+      if (!verifiedContact(request.auth?.token)) {
+        throw new HttpsError("permission-denied", "Verify your sign-in method first.");
       }
       const notificationWrite = buildNotificationDeviceRegistrationWrite({
         userId: userID,
         payload,
-        existingSettings: settingsDoc.exists ? settingsDoc.data() : undefined,
+        existingSettings: settingsDoc.data(),
         timestamp,
       });
       const auditRef = db.collection(LEGACY_COLLECTIONS.AUDIT_LOGS).doc();

@@ -76,6 +76,10 @@ export function parseRegisterNotificationDevicePayload(data: unknown): RegisterN
   }
 
   const payload = data as Record<string, unknown>;
+  const allowed = new Set(["fcmToken", "platform", "deviceId", "appVersion"]);
+  if (Object.keys(payload).some(key => !allowed.has(key))) {
+    throw new HttpsError("invalid-argument", "Unexpected device registration fields.");
+  }
   const fcmToken = trimRequiredString(payload.fcmToken, "fcmToken");
   if (fcmToken.length > 4096) {
     throw new HttpsError("invalid-argument", "fcmToken must be at most 4096 characters.");
@@ -101,7 +105,7 @@ export function buildNotificationDeviceRegistrationWrite(
     ...(input.payload.platform ? { platform: input.payload.platform } : {}),
     ...(input.payload.deviceId ? { deviceId: input.payload.deviceId } : {}),
     ...(input.payload.appVersion ? { appVersion: input.payload.appVersion } : {}),
-    enabled: true,
+    enabled: notification.enabled === undefined || notification.enabled === true,
   };
 
   return {

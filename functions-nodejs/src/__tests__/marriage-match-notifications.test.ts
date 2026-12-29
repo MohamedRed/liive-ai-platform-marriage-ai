@@ -44,7 +44,11 @@ describe("match acceptance notification delivery", () => {
     };
   }
 
-  function fakeDb(settingsData: Record<string, unknown> | null = { notification: { fcmToken: "fcm-token" } }) {
+  const registered = {
+    userId: "wali-1",
+    notification: { fcmToken: "fcm-token", enabled: true, preferences: { enabled: true } },
+  };
+  function fakeDb(settingsData: Record<string, unknown> | null = registered) {
     const settingsSet = jest.fn().mockResolvedValue(undefined);
     return {
       outboxSet,
@@ -87,8 +91,24 @@ describe("match acceptance notification delivery", () => {
     }), { lastUpdateTime: "lease" });
   });
 
+  it.each([
+    { ...registered, userId: "other" },
+    { notification: registered.notification },
+    { ...registered, notification: { ...registered.notification, enabled: false } },
+    { ...registered, notification: { ...registered.notification, preferences: {} } },
+    { ...registered, notification: { ...registered.notification, preferences: { enabled: false } } },
+    { ...registered, notification: { ...registered.notification, preferences: { enabled: true, matchAccepted: false } } },
+    { ...registered, notification: { ...registered.notification, preferences: { enabled: "true" } } },
+  ])("suppresses review notifications without current owner and enabled preferences", async settings => {
+    const messaging = { send: jest.fn() };
+    const db = fakeDb(settings);
+    await expect(deliverMatchAcceptanceNotification(db as any, messaging as any, fakeDoc(baseEvent) as any))
+      .resolves.toBe("skipped");
+    expect(messaging.send).not.toHaveBeenCalled();
+  });
+
   it("skips delivery when the wali has no FCM token", async () => {
-    const db = fakeDb({ notification: { fcmToken: null } });
+    const db = fakeDb({ ...registered, notification: { ...registered.notification, fcmToken: null } });
     const messaging = { send: jest.fn() };
 
     await expect(deliverMatchAcceptanceNotification(db as any, messaging as any, fakeDoc(baseEvent) as any)).resolves.toBe("skipped");
@@ -96,7 +116,7 @@ describe("match acceptance notification delivery", () => {
     expect(messaging.send).not.toHaveBeenCalled();
     expect(db.outboxSet).toHaveBeenCalledWith(expect.objectContaining({
       status: "skipped",
-      lastError: "Wali FCM token is missing",
+      lastError: "Notification device unavailable",
     }), { lastUpdateTime: "lease" });
   });
 

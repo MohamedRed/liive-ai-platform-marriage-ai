@@ -41,8 +41,36 @@ async function introductions(db, a, b, wa, wb, probe) {
   const pending = await notifications.get();
   assert.equal(pending.size, 2);
   const [delivery, staleDelivery] = pending.docs;
-  await db.doc('USER_SETTINGS/' + staleDelivery.get('waliId')).set({ notification: { fcmToken: 'fixture' } });
-  await db.doc('USER_SETTINGS/' + delivery.get('waliId')).set({ notification: { fcmToken: 'fixture' } });
+  const { updateUserSettings } = require('../../functions-nodejs/lib/domains/users');
+  const recipient = delivery.get('waliId');
+  const auth = { uid: recipient, token: { email_verified: true } };
+  const enable = enabled => updateUserSettings.run({ auth, data: { notification: { preferences: { enabled } } } });
+  const device = uid => api.registerNotificationDevice.run({
+    auth: { ...auth, uid }, data: { fcmToken: 'fixture-' + uid, platform: 'ios' },
+  });
+  await assert.rejects(invoke('registerNotificationDevice', recipient, { fcmToken: 'unverified' }),
+    { code: 'permission-denied' });
+  await assert.rejects(updateUserSettings.run({ auth, data: { notification: { fcmToken: 'direct' } } }),
+    { code: 'invalid-argument' });
+  await assert.rejects(updateUserSettings.run({ auth: { uid: recipient, token: {
+    firebase: { sign_in_provider: 'anonymous' },
+  } }, data: { notification: { preferences: { enabled: true } } } }), { code: 'unauthenticated' });
+  await enable(false);
+  await device(recipient);
+  const suppressed = delivery.ref.parent.doc();
+  await suppressed.create(delivery.data());
+  try {
+    let attempted = false;
+    const result = await deliverMatchAcceptanceNotification(db, {
+      send: async () => { attempted = true; return 'unexpected'; },
+    }, await suppressed.get());
+    assert.equal(result, 'skipped');
+    assert.equal(attempted, false);
+  } finally {
+    await suppressed.delete();
+  }
+  await enable(true);
+  await device(staleDelivery.get('waliId'));
   const sends = [];
   const deliver = () => deliverMatchAcceptanceNotification(db, {
     send: async payload => { sends.push(payload); return 'local-receipt'; },
@@ -51,6 +79,7 @@ async function introductions(db, a, b, wa, wb, probe) {
   assert.equal(await deliver(), 'skipped');
   assert.equal((await delivery.ref.get()).get('status'), 'sent');
   assert.equal(sends.length, 1);
+  assert.equal(sends[0].token, 'fixture-' + recipient);
   assert.deepEqual(sends[0].data, { type: 'account_update' });
   assert.equal((await reviews(wa))[0].revision, row.revision);
   assert.equal((await reviews(wb))[0].matchedUserId, a);

@@ -5,6 +5,7 @@ import * as admin from 'firebase-admin';
 import { firestore } from "firebase-admin";
 import { UserRecord } from "firebase-admin/auth";
 import { initializeRegistration, profileChanges } from "./registration";
+import { notificationChanges } from "./notification-preferences";
 import { closeDeletedAccount } from "./deletion";
 
 export { initializePhoneAccount } from "./contact";
@@ -80,12 +81,11 @@ export const updateUserProfile = onCall(async (request) => {
  * Update user notification settings
  */
 export const updateUserSettings = onCall(async (request) => {
-  if (!request.auth) {
-    throw new Error("Unauthorized. You must be logged in to update your settings.");
+  if (!request.auth?.uid || request.auth.token.firebase?.sign_in_provider === "anonymous") {
+    throw new HttpsError("unauthenticated", "Sign in to change notification preferences.");
   }
 
   const userID = request.auth.uid;
-  const settings = request.data;
   const timestamp = firestore.Timestamp.now();
 
   try {
@@ -93,13 +93,13 @@ export const updateUserSettings = onCall(async (request) => {
     const db = admin.firestore();
     
     await db.runTransaction(async tx => {
-      const profile = await tx.get(db.collection(LEGACY_COLLECTIONS.USER_INFO).doc(userID));
-      if (profile.get("userMetadata.isDeleted") === true) {
+      const ref = db.collection(LEGACY_COLLECTIONS.USER_SETTINGS).doc(userID);
+      const [profile, settings] = await tx.getAll(db.collection(LEGACY_COLLECTIONS.USER_INFO).doc(userID), ref);
+      if (profile.get("userId") !== userID || profile.get("userMetadata.isDeleted") === true ||
+          settings.get("userId") !== userID) {
         throw new HttpsError("failed-precondition", "Account unavailable.");
       }
-      tx.set(db.collection(LEGACY_COLLECTIONS.USER_SETTINGS).doc(userID), {
-        ...settings, updatedAt: timestamp,
-      }, { merge: true });
+      tx.set(ref, { ...notificationChanges(request.data), updatedAt: timestamp }, { merge: true });
     });
     return { success: true };
   } catch (error) {

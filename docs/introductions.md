@@ -23,7 +23,11 @@ Use the Firebase callable prefix `marriageFunctions-`. The service derives the c
 - `getWaliReviews` returns only the caller’s verified assignments after mutual acceptance. `reviewIntroduction` requires the assigned `userId`, `matchedUserId`, `revision` and boolean `approve`.
 - `sendSupervisedChatMessage` checks both acceptances and both approvals in the write transaction. A retry with the same `idempotencyKey` returns the original receipt. `getSupervisedChatMessages` checks the same evidence. A wali passes the assigned participant as `userId` and has read access only. Messages are scoped to one pair revision.
 
-The delivery worker claims a pending notification by document version and checks the current assignment and decision before sending a generic account update. An expired lease permits recovery. External delivery cannot be made atomic with Firestore and a crash after sending may cause a duplicate. No live delivery was exercised.
+## Wali notification settings
+
+The signed-in owner can change `notification.preferences.enabled` and `notification.preferences.matchAccepted` through `userFunctions-updateUserSettings`. The endpoint accepts only notification preferences. Device registration requires a verified sign-in method and matching account and settings ownership. Registering a device preserves an existing opt-out. Binding a device token to its actual installation still requires provider evidence in staging.
+
+The delivery worker requires the assigned wali’s settings record, a registered enabled device and enabled notifications. Missing or malformed permission flags and a disabled review preference prevent a send. The worker claims a pending notification by document version and verifies that the settings version, assignment and decision are still current before sending a generic account update. An expired lease permits recovery. External delivery cannot be made atomic with Firestore and a crash after sending may cause a duplicate. No live delivery was exercised.
 
 The local registration smoke suite uses synthetic accounts, the Auth and Firestore emulators, a Python ranking fixture and the real Node handlers. It tests concurrent retries, independent approvals, refreshes, stale actions, permission checks, withdrawal, blocking and suppression. It does not establish continuous supervision of live video or production readiness.
 
