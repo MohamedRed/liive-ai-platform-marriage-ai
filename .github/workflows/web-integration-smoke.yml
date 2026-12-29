@@ -9,6 +9,9 @@ on:
       - 'src/**'
       - 'public/jm-alerts/**'
       - 'index.html'
+      - 'public/manifest.json'
+      - 'public/icons/jm-*.png'
+      - 'vite.config.ts'
       - 'functions-nodejs/**'
       - 'functions-python/video_authorization.py'
       - 'functions-python/video_token.py'
@@ -31,6 +34,9 @@ on:
       - 'src/**'
       - 'public/jm-alerts/**'
       - 'index.html'
+      - 'public/manifest.json'
+      - 'public/icons/jm-*.png'
+      - 'vite.config.ts'
       - 'functions-nodejs/**'
       - 'functions-python/video_authorization.py'
       - 'functions-python/video_token.py'
@@ -95,6 +101,8 @@ jobs:
           npm --prefix functions-nodejs install --legacy-peer-deps --ignore-scripts --no-audit --no-fund
           npm --prefix functions-nodejs run build
           scripts/registration-smoke/node_modules/.bin/tsc -p scripts/registration-smoke/tsconfig.json
+      - name: Check installation metadata and mobile zoom
+        run: node scripts/registration-smoke/install.cjs
       - name: Check offline story in four languages
         run: node scripts/registration-smoke/story.cjs
       - name: Check signup, phone, identity, voice confirmation and matching in Chrome

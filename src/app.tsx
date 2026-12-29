@@ -26,8 +26,6 @@ import {AuthProvider as AmplifyAuthProvider} from 'src/auth/context/amplify';
 import {AuthProvider as SupabaseAuthProvider} from 'src/auth/context/supabase';
 import {AuthProvider as FirebaseAuthProvider} from 'src/auth/context/firebase';
 
-import {ConnectionProvider} from "src/hooks/use-connection";
-import {PlaygroundStateProvider} from "src/hooks/use-playground-state";
 // ----------------------------------------------------------------------
 
 const AuthProvider =
@@ -46,21 +44,17 @@ export default function App() {
         <AuthProvider>
           <FirebaseAppProvider firebaseConfig={CONFIG.firebase}>
             <SettingsProvider settings={defaultSettings}>
-              <PlaygroundStateProvider>
-                <ConnectionProvider>
-                  <ThemeProvider>
-                    <MotionLazy>
-                      <CheckoutProvider>
-                        <Snackbar/>
-                        <ProgressBar/>
-                        <SettingsDrawer/>
-                        <PWAUpdateNotification />
-                        <Router/>
-                      </CheckoutProvider>
-                    </MotionLazy>
-                  </ThemeProvider>
-                </ConnectionProvider>
-              </PlaygroundStateProvider>
+              <ThemeProvider>
+                <MotionLazy>
+                  <CheckoutProvider>
+                    <Snackbar/>
+                    <ProgressBar/>
+                    <SettingsDrawer/>
+                    <PWAUpdateNotification />
+                    <Router/>
+                  </CheckoutProvider>
+                </MotionLazy>
+              </ThemeProvider>
             </SettingsProvider>
           </FirebaseAppProvider>
         </AuthProvider>
