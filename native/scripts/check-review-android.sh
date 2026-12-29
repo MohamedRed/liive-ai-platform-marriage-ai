@@ -11,5 +11,5 @@ test "${#libs[@]}" -eq 1 && test -d "${libs[0]}" || { echo "Run the Android wrap
 stdlib=("${libs[0]}"/kotlin-stdlib-[0-9]*.jar)
 java -cp "${libs[0]}/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect \
   -classpath "${stdlib[0]}" -d "$out" \
-  android/app/src/main/java/com/justmarriage/app/{AnswerReview,VoiceAccess,Participation}.kt tests/ReviewTest.kt
+  android/app/src/main/java/com/justmarriage/app/{AnswerReview,VoiceAccess,Participation,PartnerPreferences}.kt tests/ReviewTest.kt
 java -cp "$out:${stdlib[0]}" com.justmarriage.app.ReviewTestKt

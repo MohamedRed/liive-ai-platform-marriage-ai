@@ -55,7 +55,8 @@ import Foundation
         precondition(participating.accepts(withdrawn))
         precondition(rejoin["expectedRevision"] as? String == withdrawn.revision?.uuidString.lowercased())
         try voiceAccess()
-        print("Swift review and voice access passed")
+        try preferences()
+        print("Swift review, voice, participation and preferences passed")
     }
 }
 
@@ -110,4 +111,41 @@ private func voiceAccess() throws {
     precondition(confirmed.sessionId == "session" && confirmed.answer == "Edited")
     gate.close()
     precondition(!allowed() && gate.take(payload.replacingOccurrences(of: request, with: UUID().uuidString.lowercased())) == nil)
+}
+
+private func preferences() throws {
+    var draft = PreferenceDraft()
+    draft.youngest = "١٨"
+    draft.oldest = "119"
+    draft.distance = "٠"
+    precondition(draft.prepare() == nil)
+    draft.home = .stockholm
+    draft.relocate = true
+    draft.incoming = true
+    let first = draft.prepare()!
+    let input = try JSONSerialization.jsonObject(with: JSONEncoder().encode(first)) as! NSDictionary
+    precondition(input["expectedRevision"] is NSNull && input["requestId"] as? String == first.updated.revision)
+    precondition(input["ageRange"] as? [String: Int] == ["min": 18, "max": 119])
+    let geography = input["geography"] as! NSDictionary
+    precondition(geography == ["home": "stockholm", "maxDistanceKm": 0,
+                                "relocateTo": ["uppsala"], "acceptIncoming": true])
+    draft = PreferenceDraft(first.updated)
+    draft.home = .stockholm
+    precondition(draft.incoming && draft.relocate)
+    draft.home = .uppsala
+    draft.distance = "1000"
+    precondition(!draft.incoming && !draft.relocate)
+    let next = draft.prepare()!
+    precondition(next.expectedRevision == first.updated.revision && next.updated.revision != first.updated.revision)
+    precondition(next.updated.geography.relocateTo.isEmpty)
+    for distance in ["", "-1", "1.5", "1001", "+1", " 28"] {
+        draft.distance = distance
+        precondition(draft.prepare() == nil)
+    }
+    draft.distance = "64"
+    for (low, high) in [("17", "34"), ("18", "120"), ("29", "28")] {
+        draft.youngest = low
+        draft.oldest = high
+        precondition(draft.prepare() == nil)
+    }
 }

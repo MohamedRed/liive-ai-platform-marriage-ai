@@ -35,9 +35,11 @@ struct ParticipationView: View {
                     Text(copy.networkBuild)
                 } else if account == nil {
                     login
-                } else {
+                } else if let account {
                     choices
                     Button(copy.signOut, action: close)
+                    PreferencePanel(copy: copy, client: client, account: account)
+                        .id(account.localId)
                 }
                 if work != nil { ProgressView() }
             }

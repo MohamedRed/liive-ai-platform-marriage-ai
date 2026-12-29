@@ -7,7 +7,7 @@ const { join } = require('node:path');
 const backend = createRequire(join(__dirname, '../../functions-nodejs/package.json'));
 const { connectWali } = require('./wali.cjs');
 const { initializeRegistration } = backend('./lib/domains/users/registration');
-const { recordReferral, setPartnerPreferences, setNetworkParticipation } = backend('./lib/domains/users');
+const { recordReferral, getPartnerPreferences, setPartnerPreferences, setNetworkParticipation } = backend('./lib/domains/users');
 
 const caller = (uid) => ({ uid, token: { firebase: { sign_in_provider: 'password' } } });
 
@@ -27,7 +27,12 @@ async function seedParticipant(db, auth, provider, gender, lookingFor) {
     geography: { home: gender === 'male' ? 'stockholm' : 'uppsala', maxDistanceKm: 64,
       relocateTo: [], acceptIncoming: false },
   };
+  const read = data => getPartnerPreferences.run({ auth: caller(uid), data });
+  assert.deepEqual(await read({}), { preferences: null });
+  await assert.rejects(read({ uid: wali }), { code: 'invalid-argument' });
   await setPartnerPreferences.run({ auth: caller(uid), data: preferences });
+  assert.deepEqual(await read({}), { preferences: { revision: preferences.requestId,
+    ageRange: preferences.ageRange, geography: preferences.geography } });
   const [first, second] = await Promise.all([provider.start(uid), provider.start(uid)]);
   assert.equal(first.url, second.url);
   assert.equal((await provider.start(uid)).url, first.url);

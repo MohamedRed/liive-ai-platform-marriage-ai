@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { initializeRegistration } = require('../../functions-nodejs/lib/domains/users/registration');
-const { setNetworkParticipation } = require('../../functions-nodejs/lib/domains/users');
+const { getNetworkParticipation, getPartnerPreferences, setNetworkParticipation } = require('../../functions-nodejs/lib/domains/users');
 const { invoke } = require('./introductions.cjs');
 
 const run = (uid, action, fields) => invoke('manageWali', uid, { action, ...fields });
@@ -59,6 +59,9 @@ async function checkWali(fixture) {
   assert.equal((await db.doc('WALI_INFO/' + other).get()).exists, false);
   assert.deepEqual((await db.doc('IDENTITY_STATUS/' + wali).get()).data(), { role: 'waliId', status: 'start' });
   await denied(optIn(wali));
+  for (const handler of [getNetworkParticipation, getPartnerPreferences]) {
+    await denied(handler.run({ auth: { uid: wali, token: {} }, data: {} }));
+  }
   const [claimed] = await list(wali);
   assert.equal(claimed.stage, 'claimed');
   assert.deepEqual(Object.keys(claimed).sort(), ['reference', 'relationship', 'stage']);

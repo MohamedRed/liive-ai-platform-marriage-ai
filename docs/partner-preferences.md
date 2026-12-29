@@ -1,6 +1,8 @@
 # Matching preferences in the Swedish sandbox
 
-Saving preferences never changes registration, attribution or consent. The signed-in participant calls `userFunctions-setPartnerPreferences` with a fresh UUID as `requestId`, the last saved `preferences.revision` as `expectedRevision` (null on first save), and the following two objects.
+Saving preferences never changes registration, attribution or consent. Open Matching preferences on the web or Settings on a configured native build. Android and iOS use `userFunctions-getPartnerPreferences` with an empty object to read only the signed-in participant’s age range, geography and revision. Before the first save the response contains `preferences: null`. Changing home city clears both relocation choices. Failed native saves preserve the exact request for retry until the participant explicitly reloads. A stale revision requires a reload and a new review.
+
+The signed-in participant calls `userFunctions-setPartnerPreferences` with a fresh UUID as `requestId`, the last saved `preferences.revision` as `expectedRevision` (null on first save), and the following two objects.
 
 ```json
 {

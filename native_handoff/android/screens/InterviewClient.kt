@@ -56,6 +56,29 @@ class InterviewClient(private val project: String, private val webKey: String) {
         return current
     }
 
+    suspend fun preferences(token: String): PreferenceDraft {
+        val response = call(token, "getPartnerPreferences", JSONObject(), "userFunctions")
+        if (response.get("preferences") == JSONObject.NULL) return PreferenceDraft()
+        val saved = response.getJSONObject("preferences")
+        val ages = saved.getJSONObject("ageRange")
+        val area = saved.getJSONObject("geography")
+        val home = PilotCity.valueOf(area.getString("home"))
+        val moves = area.getJSONArray("relocateTo")
+        check(moves.length() == 0 || moves.length() == 1 && moves.getString(0) == home.other.name)
+        return PreferenceDraft(saved.getString("revision"), ages.getInt("min").toString(),
+            ages.getInt("max").toString(), area.getInt("maxDistanceKm").toString(), home,
+            moves.length() == 1, area.getBoolean("acceptIncoming")).also { check(it.valid) }
+    }
+
+    suspend fun savePreferences(token: String, change: PreferenceChange) {
+        val data = JSONObject().put("requestId", change.requestId)
+            .put("expectedRevision", change.expectedRevision ?: JSONObject.NULL)
+            .put("ageRange", JSONObject(change.ageRange))
+            .put("geography", JSONObject(change.geography))
+        val result = call(token, "setPartnerPreferences", data, "userFunctions")
+        check(result.getString("revision") == change.requestId)
+    }
+
     suspend fun start(token: String, language: String): InterviewTicket {
         val reply = call(token, "startVoiceInterview", JSONObject().put("language", language))
         return InterviewTicket(reply.getString("url"), reply.getString("accessToken"),

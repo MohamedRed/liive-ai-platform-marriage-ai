@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import { Firestore, getFirestore, Timestamp } from "firebase-admin/firestore";
-import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { Firestore, getFirestore, Timestamp, Transaction } from "firebase-admin/firestore";
+import { CallableRequest, HttpsError, onCall } from "firebase-functions/v2/https";
 import { LEGACY_COLLECTIONS } from "@livve-1/database-types";
 import { z } from "zod";
 import { requestRefresh } from "./refresh";
@@ -25,14 +25,45 @@ export function parsePreferences(input: unknown) {
   return parsed.data;
 }
 
+function owner(auth: CallableRequest["auth"]) {
+  if (!auth?.uid || auth.token.firebase?.sign_in_provider === "anonymous") {
+    throw new HttpsError("unauthenticated", "Sign in to manage preferences.");
+  }
+  return auth.uid;
+}
+
+async function readOwner(tx: Transaction, db: Firestore, uid: string) {
+  const profile = db.collection(LEGACY_COLLECTIONS.USER_INFO).doc(uid);
+  const [current, wali] = await tx.getAll(profile, db.collection(LEGACY_COLLECTIONS.WALI_INFO).doc(uid));
+  if (wali.exists || current.get("userId") !== uid || current.get("userMetadata.isDeleted") === true) {
+    throw new HttpsError("failed-precondition", "Profile unavailable.");
+  }
+  return current;
+}
+
+const savedPreferences = z.object({
+  revision: change.shape.requestId, ageRange: change.shape.ageRange, geography: change.shape.geography,
+});
+
+export const getPartnerPreferences = onCall(async ({ auth, data }) => {
+  const uid = owner(auth);
+  if (!z.object({}).strict().safeParse(data).success) {
+    throw new HttpsError("invalid-argument", "No account selector is allowed.");
+  }
+  const db = getFirestore();
+  return db.runTransaction(async tx => {
+    const saved = (await readOwner(tx, db, uid)).get("preferences");
+    if (saved?.revision == null) return { preferences: null };
+    const parsed = savedPreferences.safeParse(saved);
+    if (!parsed.success) throw new HttpsError("failed-precondition", "Invalid saved preferences.");
+    return { preferences: parsed.data };
+  }, { readOnly: true });
+});
+
 export async function savePreferences(db: Firestore, uid: string, input: unknown) {
   const { requestId, expectedRevision, ageRange, geography } = parsePreferences(input);
-  const profile = db.collection(LEGACY_COLLECTIONS.USER_INFO).doc(uid);
   await db.runTransaction(async tx => {
-    const [current, wali] = await tx.getAll(profile, db.collection(LEGACY_COLLECTIONS.WALI_INFO).doc(uid));
-    if (wali.exists || current.get("userId") !== uid || current.get("userMetadata.isDeleted") === true) {
-      throw new HttpsError("failed-precondition", "Profile unavailable.");
-    }
+    const current = await readOwner(tx, db, uid);
     const previous = current.get("preferences");
     const revision = previous?.revision ?? null;
     if (revision === requestId && isDeepStrictEqual(previous.ageRange, ageRange) &&
@@ -41,7 +72,7 @@ export async function savePreferences(db: Firestore, uid: string, input: unknown
       throw new HttpsError("aborted", "Preferences changed. Review the current settings.");
     }
     const now = Timestamp.now();
-    tx.update(profile, {
+    tx.update(current.ref, {
       "preferences.ageRange": ageRange, "preferences.geography": geography,
       "preferences.revision": requestId, updatedAt: now,
     });
@@ -51,8 +82,6 @@ export async function savePreferences(db: Firestore, uid: string, input: unknown
 }
 
 export const setPartnerPreferences = onCall(async ({ auth, data }) => {
-  if (!auth?.uid || auth.token.firebase?.sign_in_provider === "anonymous") {
-    throw new HttpsError("unauthenticated", "Sign in to change preferences.");
-  }
-  return savePreferences(getFirestore(), auth.uid, data);
+  const uid = owner(auth);
+  return savePreferences(getFirestore(), uid, data);
 });

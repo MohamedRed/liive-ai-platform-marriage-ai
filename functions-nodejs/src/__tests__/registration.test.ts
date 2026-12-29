@@ -1,4 +1,5 @@
 import { parseAttribution, recordReferral, issueCampaign } from "../domains/users/referrals";
+import { getPartnerPreferences, setPartnerPreferences } from "../domains/users/partner-preferences";
 import { getNetworkParticipation, setNetworkParticipation } from "../domains/users/participation";
 import { profileChanges } from "../domains/users/registration";
 
@@ -16,6 +17,9 @@ describe("participant registration", () => {
 
   it("rejects anonymous and unauthenticated calls before DB access", async () => {
     for (const auth of [undefined, { uid: "one", token: { firebase: { sign_in_provider: "anonymous" } } }]) {
+      for (const handler of [getPartnerPreferences, setPartnerPreferences]) {
+        await expect(handler.run({ auth, data: {} } as any)).rejects.toHaveProperty("code", "unauthenticated");
+      }
       await expect(getNetworkParticipation.run({ auth, data: {} } as any))
         .rejects.toHaveProperty("code", "unauthenticated");
       await expect(setNetworkParticipation.run({ auth, data: { enabled: false } } as any))

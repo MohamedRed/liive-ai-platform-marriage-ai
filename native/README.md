@@ -5,7 +5,7 @@ This folder turns the `native_handoff` design system into standalone native app 
 - `android/` — Jetpack Compose Android app using `RootScreen()`
 - `ios/` — SwiftUI iOS app using `RootView()` with an XcodeGen project spec
 
-The counselor’s Review tab can read and confirm existing answers in a configured sandbox. See [native answer review](docs/ANSWER_REVIEW.md). The other screens remain previews, including the simulated voice visual states. Android and iOS now expose explicit `AuthService`, `VerificationService`, `ProfileService`, `MatchingService`, `WaliService`, `ChatService`, and `NotificationService` contracts so production integrations can replace preview blockers without scattering fake success states through screens.
+In a configured sandbox, Talk and Review support [voice sessions and answer confirmation](docs/ANSWER_REVIEW.md). Settings supports [matching participation and withdrawal](../docs/referrals.md#matching-participation) and [partner preferences](../docs/partner-preferences.md) through separate actions. The native previews remain available for visual checks. They do not establish identity, matching, payment or introduction status.
 
 Production backend requirements are captured in `docs/SERVICE_CONTRACTS.md`; it maps the Android/iOS service interfaces to the API semantics required before preview blockers can become real user flows.
 

@@ -10,7 +10,7 @@ import { closeDeletedAccount } from "./deletion";
 export { initializePhoneAccount } from "./contact";
 export { recordReferral } from "./referrals";
 export { getNetworkParticipation, setNetworkParticipation } from "./participation";
-export { setPartnerPreferences } from "./partner-preferences";
+export { getPartnerPreferences, setPartnerPreferences } from "./partner-preferences";
 
 import { 
   UserInfo,

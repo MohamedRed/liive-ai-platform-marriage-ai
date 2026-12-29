@@ -43,7 +43,8 @@ fun main() {
     val withdrawn = Participation(false, java.util.UUID.randomUUID().toString())
     check(participating.accepts(withdrawn) && withdrawn.change()["expectedRevision"] == withdrawn.revision)
     voiceAccess()
-    println("Kotlin review and voice access passed")
+    preferences()
+    println("Kotlin review, voice, participation and preferences passed")
 }
 
 private fun voiceAccess() {
@@ -81,4 +82,26 @@ private fun voiceAccess() {
     check(confirmed.fields["sessionId"] == "session" && confirmed.fields["answer"] == "Edited")
     gate.close()
     check(!allowed() && gate.take(fields + ("requestId" to java.util.UUID.randomUUID().toString())) == null)
+}
+
+private fun preferences() {
+    var current = PreferenceDraft(youngest = "١٨", oldest = "119", distance = "٠")
+    check(current.prepare() == null)
+    current = current.select(PilotCity.stockholm).copy(relocate = true, incoming = true)
+    val first = checkNotNull(current.prepare())
+    check(first.expectedRevision == null && first.ageRange == mapOf("min" to 18, "max" to 119))
+    check(first.geography == mapOf("home" to "stockholm", "maxDistanceKm" to 0,
+        "relocateTo" to listOf("uppsala"), "acceptIncoming" to true))
+    check(current.select(PilotCity.stockholm) == current)
+    val moved = current.select(PilotCity.uppsala).copy(revision = first.requestId, distance = "1000")
+    check(!moved.incoming && !moved.relocate)
+    val next = checkNotNull(moved.prepare())
+    check(next.expectedRevision == first.requestId && next.requestId != first.requestId)
+    check(next.geography["relocateTo"] == emptyList<String>())
+    for (distance in listOf("", "-1", "1.5", "1001", "+1", " 28")) {
+        check(current.copy(distance = distance).prepare() == null)
+    }
+    check(current.copy(youngest = "17").prepare() == null)
+    check(current.copy(oldest = "120").prepare() == null)
+    check(current.copy(youngest = "29", oldest = "28").prepare() == null)
 }

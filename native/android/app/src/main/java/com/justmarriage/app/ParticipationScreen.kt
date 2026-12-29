@@ -131,6 +131,7 @@ fun ParticipationScreen(modifier: Modifier) {
                         }
                         TextButton(onClick = { request() }, enabled = available) { Text(copy.networkReload) }
                         TextButton(onClick = ::close) { Text(copy.signOut) }
+                        account?.let { auth -> key(auth.uid) { PreferencePanel(copy, client, auth) } }
                     }
                 }
                 if (!available) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())

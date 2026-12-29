@@ -76,6 +76,23 @@ struct InterviewClient {
         return try await call("getNetworkParticipation", [String: String](), token: token, group: "userFunctions")
     }
 
+    private struct PreferenceResult: Decodable { let preferences: PartnerPreferences? }
+    private struct PreferenceReceipt: Decodable { let revision: String }
+
+    func preferences(token: String) async throws -> PreferenceDraft {
+        let result: PreferenceResult = try await call("getPartnerPreferences", [String: String](),
+                                                       token: token, group: "userFunctions")
+        let draft = PreferenceDraft(result.preferences)
+        guard result.preferences == nil || draft.valid else { throw URLError(.badServerResponse) }
+        return draft
+    }
+
+    func savePreferences(token: String, change: PreferenceChange) async throws {
+        let result: PreferenceReceipt = try await call("setPartnerPreferences", change,
+                                                        token: token, group: "userFunctions")
+        guard result.revision == change.updated.revision else { throw URLError(.badServerResponse) }
+    }
+
     func start(token: String, language: String) async throws -> InterviewTicket {
         try await call("startVoiceInterview", ["language": language], token: token)
     }
