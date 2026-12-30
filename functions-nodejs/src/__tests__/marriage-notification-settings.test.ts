@@ -45,6 +45,7 @@ describe("marriage notification device registration", () => {
       null,
       {},
       { fcmToken: "" },
+      { fcmToken: "token with spaces" },
       { fcmToken: "fixture", userId: "other" },
       { fcmToken: "fixture", preferences: { enabled: true } },
       { fcmToken: "x".repeat(4097) },

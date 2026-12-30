@@ -1,4 +1,5 @@
-import { withinHours } from "./review-alerts";
+import { validId } from "./pair-evidence";
+import { withinHours, reviewDevice } from "./review-alerts";
 import { claimNotification, reviewPending } from "./review-notification";
 import { logger } from "firebase-functions";
 import * as admin from "firebase-admin";
@@ -41,14 +42,6 @@ function isPermanentFcmTokenError(error: unknown): boolean {
   ].includes(errorCode(error) ?? "");
 }
 
-function stringField(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed || undefined;
-}
-
 type Delivery = { ref: firestore.DocumentReference; lease: firestore.Timestamp };
 
 async function finish(delivery: Delivery, data: firestore.UpdateData<firestore.DocumentData>) {
@@ -83,37 +76,15 @@ async function clearInvalidWaliFcmToken(settings: firestore.DocumentSnapshot, re
   }
 }
 
-function getWaliFcmToken(settings: firestore.DocumentData | undefined, waliId: string): string | undefined {
-  const notification = settings?.notification;
-  const preferences = notification?.preferences;
-  if (settings?.userId !== waliId || notification?.enabled !== true || preferences?.enabled !== true ||
-      !withinHours(notification.reviewHours, new Date()) ||
-      (preferences.matchAccepted !== undefined && preferences.matchAccepted !== true)) return undefined;
-  return stringField(notification.fcmToken);
-}
-
-function parseNotificationEvent(data: MatchAcceptanceNotificationEvent): {
-  attempts: number;
-  userId: string;
-  matchedUserId: string;
-  waliId: string;
-  revision: string;
-} {
-  const userId = stringField(data.userId);
-  const matchedUserId = stringField(data.matchedUserId);
-  const waliId = stringField(data.waliId);
-
-  if (data.type !== "wali_match_acceptance_requested" || !userId || !matchedUserId || !waliId) {
+function parseNotificationEvent(data: MatchAcceptanceNotificationEvent) {
+  const { userId, matchedUserId, waliId, revision, attempts } = data;
+  if (data.type !== "wali_match_acceptance_requested" || !validId(userId) || !validId(matchedUserId) ||
+      !validId(waliId) || new Set([userId, matchedUserId, waliId]).size !== 3 ||
+      typeof revision !== "string" || !/^[0-9a-f]{64}$/.test(revision) ||
+      typeof attempts !== "number" || !Number.isSafeInteger(attempts) || attempts < 0) {
     throw new Error("Invalid match acceptance notification outbox payload");
   }
-
-  return {
-    revision: stringField(data.revision) ?? "",
-    attempts: typeof data.attempts === "number" ? data.attempts : 0,
-    userId,
-    matchedUserId,
-    waliId,
-  };
+  return { userId, matchedUserId, waliId, revision, attempts };
 }
 
 export async function deliverMatchAcceptanceNotification(
@@ -138,14 +109,15 @@ export async function deliverMatchAcceptanceNotification(
   }
 
   const settingsDoc = await db.collection(LEGACY_COLLECTIONS.USER_SETTINGS).doc(event.waliId).get();
-  const fcmToken = settingsDoc.exists ? getWaliFcmToken(settingsDoc.data(), event.waliId) : undefined;
+  const settings = settingsDoc.data();
+  const fcmToken = reviewDevice(settings, event.waliId);
 
-  if (!fcmToken) {
+  if (!fcmToken || !withinHours(settings?.notification?.reviewHours, new Date())) {
     await markNotificationSkipped(delivery, "Notification device unavailable");
     return "skipped";
   }
 
-  if (!event.revision || !await reviewPending(db, doc.ref, lease, event, settingsDoc)) {
+  if (!await reviewPending(db, doc.ref, lease, event, settingsDoc, fcmToken)) {
     await markNotificationSkipped(delivery, "Review unavailable");
     return "skipped";
   }

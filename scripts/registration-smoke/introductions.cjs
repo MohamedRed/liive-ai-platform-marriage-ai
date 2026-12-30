@@ -72,7 +72,20 @@ async function introductions(db, a, b, wa, wb, probe) {
   }
   await enable(true);
   await device(staleDelivery.get('waliId'));
+  const collision = db.collection('USER_SETTINGS').doc();
+  const duplicate = delivery.ref.parent.doc();
+  await collision.create({ userId: collision.id, notification: { fcmToken: 'fixture-' + recipient } });
+  await duplicate.create(delivery.data());
   const sends = [];
+  try {
+    const blocked = await deliverMatchAcceptanceNotification(db, {
+      send: async payload => { sends.push(payload); return 'unexpected'; },
+    }, await duplicate.get());
+    assert.equal(blocked, 'skipped');
+    assert.equal(sends.length, 0);
+  } finally {
+    await Promise.all([collision.delete(), duplicate.delete()]);
+  }
   const deliver = () => deliverMatchAcceptanceNotification(db, {
     send: async payload => { sends.push(payload); return 'local-receipt'; },
   }, delivery);

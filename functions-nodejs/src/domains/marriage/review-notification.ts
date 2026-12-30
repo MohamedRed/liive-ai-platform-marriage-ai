@@ -20,7 +20,8 @@ export async function claimNotification(doc: QueryDocumentSnapshot) {
 }
 
 export async function reviewPending(db: Firestore, ref: DocumentReference, lease: Timestamp,
-  event: { userId: string; matchedUserId: string; waliId: string; revision: string }, settings: DocumentSnapshot) {
+  event: { userId: string; matchedUserId: string; waliId: string; revision: string }, settings: DocumentSnapshot,
+  token: string) {
   try {
     return await db.runTransaction(async tx => {
       const [doc, current] = await tx.getAll(ref, settings.ref);
@@ -28,6 +29,9 @@ export async function reviewPending(db: Firestore, ref: DocumentReference, lease
       if (!["pending", "delivery_failed"].includes(doc.get("status")) ||
           !doc.updateTime?.isEqual(lease) || doc.get("leaseUntil").toMillis() <= Date.now() ||
           doc.get("revision") !== event.revision) return false;
+      // Registration cannot establish that historical or reassigned devices are unique at send time.
+      const owners = await tx.get(settings.ref.parent.where("notification.fcmToken", "==", token).select().limit(2));
+      if (owners.size !== 1 || owners.docs[0].id !== event.waliId) return false;
       const pair = await currentPair(db, tx, event.userId, event.matchedUserId);
       return pair.revision === event.revision && pair.a.wali === event.waliId && mutual(pair) &&
         pair.decision?.notify.includes(event.userId) === true &&

@@ -4,6 +4,7 @@ import * as admin from 'firebase-admin';
 import { firestore } from "firebase-admin";
 import { LEGACY_COLLECTIONS } from '@livve-1/database-types';
 import { buildNotificationDeviceRegistrationWrite, parseRegisterNotificationDevicePayload } from "./notification-settings";
+import { inactive } from "./profile-visibility";
 import { verifiedContact } from "../users/contact";
 import { requireAuthenticatedUid } from "./request-validation";
 
@@ -19,7 +20,7 @@ export const registerNotificationDevice = onCall(async (request) => {
       const [settingsDoc, profile] = await transaction.getAll(
         settingsRef, db.collection(LEGACY_COLLECTIONS.USER_INFO).doc(userID),
       );
-      if (profile.get("userId") !== userID || profile.get("userMetadata.isDeleted") === true ||
+      if (profile.get("userId") !== userID || inactive(profile) ||
           settingsDoc.get("userId") !== userID) {
         throw new HttpsError("failed-precondition", "Account unavailable.");
       }

@@ -14,10 +14,11 @@ const period = z.object({
   days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
 }).strict().refine(value => value.start !== value.end && new Set(value.days).size === value.days.length);
 const schedule = z.array(period).max(7);
+const device = z.string().min(1).max(4096).regex(/^[!-~]+$/);
 const change = z.discriminatedUnion("enabled", [
   z.object({ enabled: z.literal(false), revision }).strict(),
   z.object({ enabled: z.literal(true), revision, hours: schedule,
-    fcmToken: z.string().min(1).max(4096).regex(/^[!-~]+$/), platform: z.enum(["web", "ios", "android"]) }).strict(),
+    fcmToken: device, platform: z.enum(["web", "ios", "android"]) }).strict(),
 ]);
 
 function version(settings: DocumentSnapshot) {
@@ -47,6 +48,15 @@ export function withinHours(raw: unknown, now: Date) {
     : (days.includes(day) && hour >= start) || (days.includes((day + 6) % 7) && hour < end));
 }
 
+export function reviewDevice(settings: FirebaseFirestore.DocumentData | undefined, uid: string) {
+  const n = settings?.notification;
+  const token = device.safeParse(n?.fcmToken);
+  if (!token.success || settings?.userId !== uid || n?.enabled !== true ||
+      n.preferences?.enabled !== true || (n.preferences.matchAccepted !== undefined &&
+      n.preferences.matchAccepted !== true)) return undefined;
+  return token.data;
+}
+
 function settingsFor(uid: string) {
   return getFirestore().collection(LEGACY_COLLECTIONS.USER_SETTINGS).doc(uid);
 }
@@ -57,13 +67,15 @@ export const getReviewAlerts = onCall(async request => {
   if (!z.object({}).strict().safeParse(request.data).success) {
     throw new HttpsError("invalid-argument", "No account argument allowed.");
   }
-  const settings = await settingsFor(uid).get();
-  if (settings.get("userId") !== uid) throw new HttpsError("failed-precondition", "Settings unavailable.");
+  const db = getFirestore();
+  const [settings, profile] = await db.getAll(settingsFor(uid), db.collection(LEGACY_COLLECTIONS.USER_INFO).doc(uid));
+  if (settings.get("userId") !== uid || profile.get("userId") !== uid || profile.get("userMetadata.isDeleted") === true) {
+    throw new HttpsError("failed-precondition", "Settings unavailable.");
+  }
   const n = settings.get("notification");
   const hours = schedule.safeParse(n?.reviewHours === undefined ? [] : n.reviewHours);
   return {
-    enabled: n?.enabled === true && n?.preferences?.enabled === true &&
-      (n.preferences.matchAccepted === undefined || n.preferences.matchAccepted === true) && !!n.fcmToken,
+    enabled: !!reviewDevice(settings.data(), uid),
     revision: version(settings), hours: hours.success ? hours.data : null,
     verified: verifiedContact(request.auth?.token),
   };

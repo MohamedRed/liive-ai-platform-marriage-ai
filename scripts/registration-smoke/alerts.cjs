@@ -22,6 +22,13 @@ async function checkAlerts({ db, browser, url, auth }) {
   const change = (user, revision, extra = {}, verified = true) => setReviewAlerts.run({
     auth: session(user, verified), data: { enabled: true, revision, hours: [], fcmToken: fake, platform: 'web', ...extra },
   });
+  const profile = db.doc('USER_INFO/' + second.uid);
+  const registered = (await profile.get()).data();
+  await profile.update({ userId: owner.uid });
+  await assert.rejects(read(second), { code: 'failed-precondition' });
+  await profile.delete();
+  await assert.rejects(read(second), { code: 'failed-precondition' });
+  await profile.set(registered);
   const initial = await read(owner);
   assert.equal(initial.enabled, false);
   assert.deepEqual(Object.keys(initial).sort(), ['enabled', 'hours', 'revision', 'verified']);

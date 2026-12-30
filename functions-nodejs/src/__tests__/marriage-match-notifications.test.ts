@@ -19,7 +19,7 @@ import {
 
 describe("match acceptance notification delivery", () => {
   const baseEvent = {
-    revision: "synthetic",
+    revision: "e".repeat(64),
     status: "pending",
     attempts: 0,
     userId: "user-1",
@@ -92,6 +92,8 @@ describe("match acceptance notification delivery", () => {
   });
 
   it.each([
+    { ...registered, notification: { ...registered.notification, fcmToken: " device " } },
+    { ...registered, notification: { ...registered.notification, fcmToken: "two devices" } },
     { ...registered, userId: "other" },
     { notification: registered.notification },
     { ...registered, notification: { ...registered.notification, enabled: false } },
@@ -118,6 +120,18 @@ describe("match acceptance notification delivery", () => {
       status: "skipped",
       lastError: "Notification device unavailable",
     }), { lastUpdateTime: "lease" });
+  });
+
+  it.each([
+    { revision: "" }, { revision: "late" }, { attempts: -1 }, { attempts: 0.1 }, { attempts: "3" },
+    { waliId: "wali/path/other" }, { waliId: " wali-1" }, { matchedUserId: "user-1" },
+  ])("quarantines malformed events before looking up any device", async patch => {
+    const db = fakeDb();
+    const messaging = { send: jest.fn() };
+    await expect(deliverMatchAcceptanceNotification(db as any, messaging as any,
+      fakeDoc({ ...baseEvent, ...patch }) as any)).resolves.toBe("dead_letter");
+    expect(db.collection).not.toHaveBeenCalled();
+    expect(messaging.send).not.toHaveBeenCalled();
   });
 
   it("dead-letters poison notifications after bounded attempts", async () => {

@@ -81,8 +81,8 @@ export function parseRegisterNotificationDevicePayload(data: unknown): RegisterN
     throw new HttpsError("invalid-argument", "Unexpected device registration fields.");
   }
   const fcmToken = trimRequiredString(payload.fcmToken, "fcmToken");
-  if (fcmToken.length > 4096) {
-    throw new HttpsError("invalid-argument", "fcmToken must be at most 4096 characters.");
+  if (fcmToken.length > 4096 || !/^[!-~]+$/.test(fcmToken)) {
+    throw new HttpsError("invalid-argument", "Invalid notification token.");
   }
 
   return {
