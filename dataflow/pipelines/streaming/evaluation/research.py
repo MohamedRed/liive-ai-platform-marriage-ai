@@ -3,6 +3,7 @@ from collections import Counter
 from dataclasses import dataclass
 from math import isfinite
 from statistics import fmean
+import re
 
 
 @dataclass(frozen=True)
@@ -17,9 +18,20 @@ class Protocol:
 
 
 @dataclass(frozen=True)
+class Grant:
+    subject: str
+    receipt: str
+    version: str
+    granted_at: int
+    expires_at: int
+    revoked_at: int | None
+
+
+@dataclass(frozen=True)
 class Observation:
     subjects: tuple[str, str]
     consent_versions: tuple[str, str]
+    grant_receipts: tuple[str, str]
     provenance: str
     stratum: str
     predicted_at: int
@@ -39,7 +51,7 @@ def _positive(value):
 
 def _reference(protocol):
     shares = dict(protocol.reference_shares)
-    if (not isinstance(protocol.consent_version, str) or not protocol.consent_version.startswith("research-v")
+    if (not isinstance(protocol.consent_version, str) or not re.fullmatch(r"research-v[1-9][0-9]*", protocol.consent_version)
             or not all(map(_positive, (protocol.cutoff, protocol.as_of, protocol.min_pairs_per_split,
                                        protocol.min_per_outcome)))
             or protocol.cutoff >= protocol.as_of or not _number(protocol.allowed_deviation)
@@ -61,7 +73,27 @@ def _split(row, protocol):
     raise ValueError("Observation crosses the time boundary")
 
 
-def _audit_split(rows, subjects, grants, protocol, shares):
+def _check_consent(row, grants, protocol, checked_at, subjects, receipts):
+    if (row.consent_versions != (protocol.consent_version,) * 2
+            or not isinstance(row.grant_receipts, tuple) or len(row.grant_receipts) != 2):
+        raise ValueError("Missing separate research consent")
+    if not isinstance(row.subjects, tuple) or len(row.subjects) != 2:
+        raise ValueError("Missing pair")
+    for subject, receipt in zip(row.subjects, row.grant_receipts):
+        if (not isinstance(subject, str) or not subject or subject.strip() != subject or subject in subjects
+                or not isinstance(receipt, str) or not receipt or receipt.strip() != receipt or receipt in receipts):
+            raise ValueError("Invalid or repeated participant or receipt")
+        grant = grants.get(subject)
+        if (not isinstance(grant, Grant) or grant.subject != subject or grant.receipt != receipt
+                or grant.version != protocol.consent_version or grant.revoked_at is not None
+                or not _positive(grant.granted_at) or not _positive(grant.expires_at)
+                or not grant.granted_at <= row.predicted_at < checked_at < grant.expires_at):
+            raise ValueError("Missing, replaced, expired or withdrawn research grant")
+        subjects.add(subject)
+        receipts.add(receipt)
+
+
+def _audit_split(rows, protocol, shares):
     counts = Counter(row.stratum for row in rows)
     if not rows or set(counts) != set(shares) or any(
             abs(counts[key] / len(rows) - share) > protocol.allowed_deviation for key, share in shares.items()):
@@ -73,15 +105,6 @@ def _audit_split(rows, subjects, grants, protocol, shares):
         if row.provenance != "verified-mutual-report" or row.reports not in (
                 ("married", "married"), ("ended", "ended")):
             raise ValueError("Outcome lacks two concordant first-party reports")
-        if row.consent_versions != (protocol.consent_version,) * 2:
-            raise ValueError("Missing separate research consent")
-        if not isinstance(row.subjects, tuple) or len(row.subjects) != 2:
-            raise ValueError("Missing pair")
-        for key in row.subjects:
-            if (not isinstance(key, str) or not key or key != key.strip() or key in subjects
-                    or grants.get(key) != protocol.consent_version):
-                raise ValueError("Repeated participant or withdrawn consent")
-            subjects.add(key)
         if not _number(row.simple_probability) or not _number(row.incumbent_probability):
             raise ValueError("Missing frozen baseline prediction")
         labels.append(int(row.reports[0] == "married"))
@@ -95,12 +118,15 @@ def _audit_split(rows, subjects, grants, protocol, shares):
             "incumbent_brier": brier("incumbent_probability")}
 
 
-def audit(protocol, observations, current_research_grants):
+def audit(protocol, observations, current_research_grants, *, checked_at):
     """Check both time splits against a predeclared protocol. Always require independent review."""
     shares = _reference(protocol)
+    if not _positive(checked_at) or checked_at < protocol.as_of:
+        raise ValueError("Audit predates the observation period")
+    subjects, receipts = set(), set()
     split = {"development": [], "holdout": []}
     for row in observations:
-        split[_split(row, protocol)].append(row)
-    subjects = set()
-    return {name: _audit_split(rows, subjects, current_research_grants, protocol, shares)
-            for name, rows in split.items()}
+        name = _split(row, protocol)
+        _check_consent(row, current_research_grants, protocol, checked_at, subjects, receipts)
+        split[name].append(row)
+    return {name: _audit_split(rows, protocol, shares) for name, rows in split.items()}

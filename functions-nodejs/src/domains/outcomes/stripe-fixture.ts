@@ -1,4 +1,5 @@
 import Stripe from "stripe";
+import { paymentFixture } from "./payment-delivery";
 import { amount, check, currency } from "./ledger";
 import { Receipt, RefundPort } from "./reconcile";
 
@@ -48,5 +49,5 @@ export function fixture(respond: (method: string, path: string, params: URLSearc
       return toReceipt(result);
     },
   };
-  return { checkout, port };
+  return { checkout, port, ...paymentFixture(stripe) };
 }

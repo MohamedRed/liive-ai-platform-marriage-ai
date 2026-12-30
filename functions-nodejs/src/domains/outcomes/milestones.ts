@@ -30,7 +30,8 @@ export async function record(db: Firestore, pair: Pair, event: Event, at: number
     const slot = members.indexOf(actor);
     if (account) {
       check(members.includes(account.get("owner")) && ["paid", "confirmed"].includes(account.get("state")) &&
-        at >= instant(account.get("paidAt")) && account.get("due") === deadline(account.get("paidAt")));
+        at >= instant(account.get("settledAt")) && account.get("settledAt") >= instant(account.get("paidAt")) &&
+        account.get("due") === deadline(account.get("paidAt")));
     }
     if (event.type === "introduced") {
       if (existing.exists) return;

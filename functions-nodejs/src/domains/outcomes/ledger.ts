@@ -36,12 +36,12 @@ export function searchRef(db: Firestore, search: string) {
   return db.collection("SANDBOX_SEARCHES").doc(search);
 }
 
-type Binding = {
+export type Binding = {
   id: string; livemode: boolean; mode: string; client_reference_id: string | null;
   amount_total: number | null; currency: string | null;
 };
 
-function matches(session: Binding, search: string) {
+export function matches(session: Binding, search: string) {
   check(session.livemode === false && session.mode === "payment" && /^cs_test_[a-zA-Z0-9]+$/.test(session.id) &&
     session.client_reference_id === search && session.amount_total === amount && session.currency === currency);
 }
@@ -58,38 +58,5 @@ export async function bindCheckout(db: Firestore, owner: string, search: string,
       return;
     }
     tx.create(ref, { owner, session: session.id, state: "checkout" });
-  });
-}
-
-export type Payment = {
-  type: string; livemode: boolean; created: number;
-  data: { object: {
-    id: string; livemode: boolean; status: string; amount_received: number; currency: string;
-    metadata: { search?: string };
-  }};
-};
-
-export async function settle(db: Firestore, search: string,
-  session: Binding & { payment_status: string; payment_intent: string }, event: Payment) {
-  const ref = searchRef(db, search);
-  matches(session, search);
-  const payment = event.data.object;
-  check(session.payment_status === "paid" && session.payment_intent === payment.id &&
-    event.livemode === false && event.type === "payment_intent.succeeded" &&
-    payment.livemode === false && payment.status === "succeeded" && /^pi_[a-zA-Z0-9]+$/.test(payment.id) &&
-    payment.metadata.search === search && payment.amount_received === amount && payment.currency === currency &&
-    Number.isSafeInteger(event.created));
-  const paidAt = instant(event.created * 1000);
-  const receipt = db.collection("SANDBOX_PAYMENT_RECEIPTS").doc(payment.id);
-  return db.runTransaction(async tx => {
-    const [record, prior] = await tx.getAll(ref, receipt);
-    check(record.get("session") === session.id);
-    if (prior.exists) {
-      check(prior.get("search") === search && record.get("intent") === payment.id && record.get("paidAt") === paidAt);
-      return;
-    }
-    check(record.get("state") === "checkout");
-    tx.create(receipt, { search });
-    tx.update(ref, { paidAt, due: deadline(paidAt), intent: payment.id, state: "paid" });
   });
 }
