@@ -1,7 +1,7 @@
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { LEGACY_COLLECTIONS as collections } from "@livve-1/database-types";
-import { requireAuthenticatedUid } from "./request-validation";
+import { requireVerifiedUid } from "./request-validation";
 import { approvedPair, digest, unavailable } from "./pair-evidence";
 import {
   authorizeSupervisedChatAccess, buildSupervisedChatMessageWrite, parseGetSupervisedChatMessagesPayload,
@@ -10,7 +10,7 @@ import {
 } from "./supervised-chat";
 
 export const sendSupervisedChatMessage = onCall(async request => {
-  const senderUserId = requireAuthenticatedUid(request.auth);
+  const senderUserId = requireVerifiedUid(request.auth);
   const { matchedUserId, revision, message, idempotencyKey } = parseSendSupervisedChatMessagePayload(request.data);
   const db = getFirestore();
   return db.runTransaction(async transaction => {
@@ -39,7 +39,7 @@ export const sendSupervisedChatMessage = onCall(async request => {
 });
 
 export const getSupervisedChatMessages = onCall(async request => {
-  const uid = requireAuthenticatedUid(request.auth);
+  const uid = requireVerifiedUid(request.auth);
   const { matchedUserId, revision, limit, userId = uid } = parseGetSupervisedChatMessagesPayload(request.data);
   const db = getFirestore();
   return db.runTransaction(async transaction => {

@@ -4,7 +4,10 @@ const { randomUUID } = require('node:crypto');
 const api = require('../../functions-nodejs/lib/domains/marriage');
 const { deliverMatchAcceptanceNotification } = require('../../functions-nodejs/lib/domains/marriage/match-notifications');
 
-const invoke = (method, uid, data = {}) => api[method].run({ auth: { uid, token: {} }, data });
+const invoke = (method, uid, data = {}, token = { email_verified: true }) =>
+  api[method].run({ auth: { uid, token }, data });
+const contactDenied = (name, uid, data = {}) =>
+  assert.rejects(invoke(name, uid, data, {}), { code: 'permission-denied' });
 const overview = uid => invoke('getMatchOverview', uid);
 const reviews = uid => invoke('getWaliReviews', uid);
 const denied = action => assert.rejects(action, { code: 'failed-precondition' });
@@ -12,12 +15,19 @@ const denied = action => assert.rejects(action, { code: 'failed-precondition' })
 async function introductions(db, a, b, wa, wb, probe) {
   assert.equal(db.projectId, 'demo-just-married');
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8876');
-  for (const name of ['getMatchOverview', 'getWaliReviews', 'getSupervisedChatMessages', 'reviewIntroduction',
+  for (const name of ['getMatchOverview', 'getMatchSummary', 'getWaliReviews', 'getSupervisedChatMessages',
+    'reviewIntroduction', 'acceptMatch', 'sendSupervisedChatMessage',
     'blockMarriageUser', 'blockAndReportMarriageUser', 'reportMarriageUser']) {
     const auth = { uid: a, token: { firebase: { sign_in_provider: 'anonymous' } } };
     await assert.rejects(api[name].run({ auth, data: {} }), { code: 'unauthenticated' });
   }
+  for (const name of ['getMatchOverview', 'getMatchSummary', 'getWaliReviews']) {
+    await contactDenied(name, a);
+    await assert.rejects(invoke(name, a, { uid: b }), { code: 'invalid-argument' });
+  }
   const [row] = await overview(a);
+  const phone = { firebase: { sign_in_provider: 'phone' }, phone_number: '+12025550123' };
+  assert.deepEqual(await invoke('getMatchOverview', a, {}, phone), [row]);
   assert.ok(row && row.id === b && !row.accepted && !row.introduced);
   assert.equal(row.revision, (await overview(b))[0].revision);
   assert.deepEqual(Object.keys(row).sort(), ['accepted', 'compatibility', 'id', 'introduced', 'revision']);
@@ -32,6 +42,8 @@ async function introductions(db, a, b, wa, wb, probe) {
   await denied(send());
   await denied(invoke('unmatch', a, { matchedUserId: b, revision: row.revision }));
   await denied(invoke('declineMatch', a, { matchedUserId: b, revision: '0'.repeat(64) }));
+  await contactDenied('acceptMatch', a, { matchedUserId: b, revision: row.revision });
+  assert.equal((await overview(a))[0].accepted, false);
   const audit = db.collection('AUDIT_LOGS').where('actorUserId', '==', a);
   const acceptances = async () => (await audit.get()).docs.filter(item => item.get('type') === 'match_acceptance').length;
   const previousCount = await acceptances();
@@ -54,8 +66,7 @@ async function introductions(db, a, b, wa, wb, probe) {
   const device = uid => api.registerNotificationDevice.run({
     auth: { ...auth, uid }, data: { fcmToken: 'fixture-' + uid, platform: 'ios' },
   });
-  await assert.rejects(invoke('registerNotificationDevice', recipient, { fcmToken: 'unverified' }),
-    { code: 'permission-denied' });
+  await contactDenied('registerNotificationDevice', recipient, { fcmToken: 'unverified' });
   await assert.rejects(updateUserSettings.run({ auth, data: { notification: { fcmToken: 'direct' } } }),
     { code: 'invalid-argument' });
   await assert.rejects(updateUserSettings.run({ auth: { uid: recipient, token: {
@@ -102,6 +113,9 @@ async function introductions(db, a, b, wa, wb, probe) {
   assert.deepEqual(sends[0].data, { type: 'account_update' });
   assert.equal((await reviews(wa))[0].revision, row.revision);
   assert.equal((await reviews(wb))[0].matchedUserId, a);
+  await contactDenied('getWaliReviews', wa);
+  await contactDenied('reviewIntroduction', wa, { userId: a, matchedUserId: b, revision: row.revision, approve: true });
+  assert.equal((await reviews(wa))[0].approved, false);
   await denied(review(wa, b, a));
   await denied(review(a, a, b));
   await denied(send());
@@ -139,6 +153,8 @@ async function introductions(db, a, b, wa, wb, probe) {
   await denied(invoke('getSupervisedChatMessages', a, { matchedUserId: b, revision: old }));
   await denied(invoke('sendSupervisedChatMessage', wa, message));
   await assert.rejects(invoke('sendSupervisedChatMessage', wa, { ...message, userId: a }), { code: 'invalid-argument' });
+  await contactDenied('sendSupervisedChatMessage', a, message);
+  assert.deepEqual((await read(a)).messages, []);
   const [receipt, concurrent] = await raceRequests('Supervised message', [send(), send()]);
   assert.deepEqual(receipt, concurrent);
   assert.deepEqual(await send(), receipt);
@@ -148,6 +164,11 @@ async function introductions(db, a, b, wa, wb, probe) {
   await assert.rejects(invoke('sendSupervisedChatMessage', a, { ...message, message: 'different' }),
     { code: 'already-exists' });
   const own = { id: receipt.messageId, fromParticipant: true, body: message.message };
+  for (const uid of [a, wa]) {
+    const data = { userId: a, matchedUserId: b, revision: row.revision };
+    await contactDenied('getSupervisedChatMessages', uid, data);
+    assert.deepEqual((await invoke('getSupervisedChatMessages', uid, data, phone)).messages, [own]);
+  }
   assert.deepEqual((await read(wa, a)).messages, [own]);
   for (const uid of [b, wb]) {
     const opposite = await invoke('getSupervisedChatMessages', uid, { revision: row.revision, userId: b, matchedUserId: a });

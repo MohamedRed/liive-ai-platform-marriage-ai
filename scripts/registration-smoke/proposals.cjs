@@ -60,7 +60,7 @@ async function checkProposals({ db, auth, browser, url, direct, other }) {
     const blocks = db.collection('USER_SAFETY_BLOCKS').where('actorUserId', '==', direct);
     assert.equal((await blocks.get()).size, 0);
     const plain = { targetUserId: randomUUID() };
-    const block = () => invoke('blockMarriageUser', direct, plain);
+    const block = () => invoke('blockMarriageUser', direct, plain, {});
     await Promise.all([block(), block()]);
     assert.equal((await blocks.get()).size, 1);
     assert.equal((await reports.get()).size, 0);
@@ -72,7 +72,7 @@ async function checkProposals({ db, auth, browser, url, direct, other }) {
     await button('Block and report').click();
     await dialog.getByText('You have no current proposals.').waitFor();
     assert.equal((await reports.get()).size, 1);
-    const report = () => invoke('blockAndReportMarriageUser', direct, { targetUserId: other });
+    const report = () => invoke('blockAndReportMarriageUser', direct, { targetUserId: other }, {});
     await Promise.all([report(), report()]);
     assert.equal((await blocks.get()).size, 2);
     assert.equal((await reports.get()).size, 1);
@@ -87,7 +87,7 @@ async function checkProposals({ db, auth, browser, url, direct, other }) {
     await assert.rejects(invoke('reviewMarriageReport', direct, { reportId: concern.id, status: 'resolved' }),
       { code: 'permission-denied' });
     const data = { targetUserId: other, category: 'other', idempotencyKey: randomUUID(), description: 'fictional detail' };
-    await Promise.all([invoke('reportMarriageUser', direct, data), invoke('reportMarriageUser', direct, data)]);
+    await Promise.all([invoke('reportMarriageUser', direct, data, {}), invoke('reportMarriageUser', direct, data, {})]);
     await assert.rejects(invoke('reportMarriageUser', direct, { ...data, description: 'changed' }),
       { code: 'already-exists' });
     assert.equal((await reports.get()).size, 2);

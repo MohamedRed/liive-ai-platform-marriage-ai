@@ -44,7 +44,7 @@ async function verifyClosure(db, users, revision, closer, action) {
   }
 }
 
-function coordinate({ db, provider, denyOutsider }, users, closer, action) {
+function coordinate({ db, provider, denyOutsider, denyUnverified }, users, closer, action) {
   const steps = ['invited', 'claimed', 'attested', 'linked', 'firstAccepted', 'private',
     'mutual', 'firstReviewed', 'isolated', 'approved', 'sent', 'replied', 'checked', 'closed', 'done'];
   const waiting = new Map();
@@ -64,7 +64,10 @@ function coordinate({ db, provider, denyOutsider }, users, closer, action) {
         for (const wali of [users.waliA, users.waliB]) await verify(provider, wali, 52);
       }
       if (step === 'linked') revision = await propose(db, users);
-      if (step === 'approved') await denyOutsider(revision);
+      if (step === 'approved') {
+        await denyOutsider(revision);
+        await denyUnverified(users, revision);
+      }
       if (step === 'done') await verifyClosure(db, users, revision, closer, action);
       steps.shift();
       for (const [name, pending] of waiting) {

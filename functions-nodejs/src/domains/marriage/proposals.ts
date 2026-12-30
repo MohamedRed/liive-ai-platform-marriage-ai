@@ -1,9 +1,11 @@
 import { Firestore, getFirestore, Transaction } from "firebase-admin/firestore";
-import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { CallableRequest, HttpsError, onCall } from "firebase-functions/v2/https";
+import { z } from "zod";
 import { LEGACY_COLLECTIONS as collections } from "@livve-1/database-types";
 import { currentPair, decisions, mutual, member, pairRef, pairVersion, validDecision, validId } from "./pair-evidence";
-import { validatedAnswers } from "./account-handlers";
-import { requireAuthenticatedUid } from "./request-validation";
+import { reviewableRows } from "./account-handlers";
+import { verifiedParticipant } from "./interview-access";
+import { requireVerifiedUid } from "./request-validation";
 
 type Proposal = { participantStamp: string; candidateStamp: string; ai_score: number };
 
@@ -72,14 +74,20 @@ export async function overview(db: Firestore, tx: Transaction, uid: string) {
   return visible;
 }
 
+function reader(request: CallableRequest) {
+  const uid = requireVerifiedUid(request.auth);
+  if (!z.object({}).strict().safeParse(request.data).success) {
+    throw new HttpsError("invalid-argument", "No account selector is allowed.");
+  }
+  return uid;
+}
+
 export const getMatchSummary = onCall(async request => {
-  const uid = requireAuthenticatedUid(request.auth);
+  const uid = reader(request);
   const db = getFirestore();
   return db.runTransaction(async tx => {
-    const qa = await tx.get(db.collection(collections.QUESTIONS_ANSWERS).doc(uid));
-    const questions = qa.get("userId") === uid ? qa.get("questions") : null;
-    const answered = questions && typeof questions === "object" && !Array.isArray(questions)
-      ? validatedAnswers(questions).filter(row => row.confirmed).length : 0;
+    await verifiedParticipant(tx, db, uid);
+    const answered = (await reviewableRows(tx, db, uid)).filter(row => row.confirmed).length;
     const matches = await overview(db, tx, uid);
     const scores = matches.flatMap(row => row.compatibility === null ? [] : [row.compatibility]);
     return { answered, proposals: matches.length, compatibility: scores.length ? Math.max(...scores) : null };
@@ -87,13 +95,13 @@ export const getMatchSummary = onCall(async request => {
 });
 
 export const getMatchOverview = onCall(async request => {
-  const uid = requireAuthenticatedUid(request.auth);
+  const uid = reader(request);
   const db = getFirestore();
   return db.runTransaction(tx => overview(db, tx, uid), { readOnly: true });
 });
 
 export const getWaliReviews = onCall(async request => {
-  const uid = requireAuthenticatedUid(request.auth);
+  const uid = reader(request);
   const db = getFirestore();
   return db.runTransaction(async tx => {
     const records = await tx.get(db.collection(decisions).where("walis", "array-contains", uid));

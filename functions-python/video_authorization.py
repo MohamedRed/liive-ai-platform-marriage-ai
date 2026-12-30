@@ -16,6 +16,19 @@ def require(condition):
         raise MatchVideoAuthorizationError()
 
 
+def verified_contact(claims):
+    """Match the email and phone session claims used by the introduction handlers."""
+    if not isinstance(claims, dict) or not isinstance(claims.get("firebase", {}), dict):
+        return False
+    provider = claims.get("firebase", {}).get("sign_in_provider")
+    if provider == "anonymous":
+        return False
+    phone = claims.get("phone_number")
+    return claims.get("email_verified") is True or (
+        provider == "phone" and isinstance(phone, str) and re.fullmatch(r"\+[1-9][0-9]{7,14}", phone) is not None
+    )
+
+
 def parse_supervised_video_request(data):
     require(isinstance(data, dict) and set(data) == {"revision"})
     revision = data["revision"]

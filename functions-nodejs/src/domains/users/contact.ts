@@ -11,7 +11,9 @@ function phoneSession(token?: Claims) {
 }
 
 export function verifiedContact(token?: Claims) {
-  return token?.firebase?.sign_in_provider !== "anonymous" &&
+  const firebase = token?.firebase;
+  if (firebase !== undefined && (!firebase || typeof firebase !== "object" || Array.isArray(firebase))) return false;
+  return firebase?.sign_in_provider !== "anonymous" &&
     (token?.email_verified === true || phoneSession(token));
 }
 

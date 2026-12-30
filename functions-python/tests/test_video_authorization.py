@@ -5,6 +5,7 @@ from unittest import TestCase
 from supervision import PresenceGate
 from video_authorization import (
     MatchVideoAuthorizationError, approval_roles, current_day, member_stamp, parse_supervised_video_request, room_name,
+    verified_contact,
 )
 
 
@@ -15,6 +16,20 @@ class SupervisedVideoAuthorizationTests(TestCase):
             "members": ["a", "b"], "walis": ["c", "d"], "revision": self.revision,
             "acceptedBy": ["b", "a"], "approvedBy": ["c", "d"], "notify": [],
         }
+
+    def test_verified_contact_matches_email_and_phone_introduction_rules(self):
+        phone = {"firebase": {"sign_in_provider": "phone"}, "phone_number": "+12025550123"}
+        self.assertTrue(verified_contact(phone))
+        self.assertTrue(verified_contact({"email_verified": True}))
+        for invalid in (
+            None, {}, [], {"email_verified": "true"}, {"email_verified": 1},
+            {"firebase": None, "email_verified": True},
+            {"firebase": {"sign_in_provider": "anonymous"}, "email_verified": True},
+            {**phone, "firebase": {"sign_in_provider": "password"}}, {"phone_number": phone["phone_number"]},
+        ):
+            self.assertFalse(verified_contact(invalid))
+        for bad in (None, 42, "12025550123", "+00000000", "+1234567", "+1234567890123456", "+1٢٣٤٥٦٧٨", "+12025550123\n"):
+            self.assertFalse(verified_contact({**phone, "phone_number": bad}))
 
     def test_only_revision_allowed(self):
         self.assertEqual(parse_supervised_video_request({"revision": self.revision}), self.revision)

@@ -2,7 +2,7 @@ import { getFirestore, Timestamp, FieldValue, Transaction, Firestore } from "fir
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { LEGACY_COLLECTIONS as collections } from "@livve-1/database-types";
 import { requestRefresh } from "../users/refresh";
-import { requireAuthenticatedUid } from "./request-validation";
+import { requireAuthenticatedUid, requireVerifiedUid } from "./request-validation";
 import { currentPair, mutual, pairRef, pairWithProposals, unavailable } from "./pair-evidence";
 import { proposalFor } from "./proposals";
 import {
@@ -11,7 +11,7 @@ import {
 } from "./match-acceptance";
 
 export const acceptMatch = onCall(async request => {
-  const uid = requireAuthenticatedUid(request.auth);
+  const uid = requireVerifiedUid(request.auth);
   const { matchedUserId: other, notifyWali, revision } = parseAcceptMatchPayload(request.data);
   const db = getFirestore();
   await db.runTransaction(async tx => {
@@ -89,8 +89,8 @@ export const unmatch = onCall(async request => {
 });
 
 export const reviewIntroduction = onCall(async request => {
-  const wali = requireAuthenticatedUid(request.auth);
   const { userId, matchedUserId, revision, approve } = request.data ?? {};
+  const wali = approve === true ? requireVerifiedUid(request.auth) : requireAuthenticatedUid(request.auth);
   if (typeof approve !== "boolean" || !revision) throw new HttpsError("invalid-argument", "Review required.");
   const db = getFirestore();
   await db.runTransaction(async tx => {

@@ -174,8 +174,8 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
   await withdrawn.assertStale();
   await assert.rejects(invoke('unmatch', direct, { matchedUserId: invited, revision: stale.revision }),
     { code: 'failed-precondition' });
-  await invoke('unmatch', direct, { matchedUserId: invited, revision: withdrawn.revision });
-  await invoke('unmatch', direct, { matchedUserId: invited, revision: withdrawn.revision });
+  await invoke('unmatch', direct, { matchedUserId: invited, revision: withdrawn.revision }, {});
+  await invoke('unmatch', direct, { matchedUserId: invited, revision: withdrawn.revision }, {});
   await setNetworkParticipation.run({
     auth: caller(invited),
     data: { enabled: true, consentVersion: 'unified-network-v1', expectedRevision: withdrawal.revision },
@@ -185,6 +185,7 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
 
   const expired = new Date(Date.now() - 365 * 86400000);
   await proof.update({ 'ageProof.checkedAt': expired });
+  await assert.rejects(invoke('getMatchSummary', invited), { code: 'permission-denied' });
   const { getIdentityStatus } = backend('./lib/domains/identity-verification/status');
   assert.deepEqual(await getIdentityStatus.run({
     auth: { uid: proof.id, token: { email_verified: true } }, data: {},

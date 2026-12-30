@@ -175,6 +175,28 @@ async function outsider(fixture) {
   };
 }
 
+async function unverifiedContact(fixture, users, revision) {
+  for (const [user, method] of [[users.memberA, 'getMatchOverview'], [users.waliA, 'getWaliReviews']]) {
+    const body = { email: user.email, password: user.password, returnSecureToken: true };
+    await fixture.auth.updateUser(user.uid, { emailVerified: false });
+    let signed;
+    try {
+      signed = await dispatch({ url: 'https://' + signIn, body }, { ...fixture, user });
+    } finally {
+      await fixture.auth.updateUser(user.uid, { emailVerified: true });
+    }
+    const token = await fixture.auth.verifyIdToken(signed.body.idToken);
+    assert.ok(token.uid === user.uid && token.email_verified === false);
+    await assert.rejects(fixture.functions.marriageFunctions[method].run({
+      auth: { uid: user.uid, token }, data: {},
+    }), { code: 'permission-denied' });
+    const reply = await fixture.video({ auth: 'Bearer ' + signed.body.idToken, body: { data: { revision } } });
+    assert.equal(reply.status, 403);
+    assert.equal(reply.body.error.status, 'PERMISSION_DENIED');
+    assert.ok(!reply.body.result);
+  }
+}
+
 async function withVideo(check) {
   const py = spawn('python3', ['-u', join(__dirname, 'native_video.py')], { stdio: ['pipe', 'pipe', 'pipe'] });
   const status = new Promise(resolve => {
@@ -232,7 +254,8 @@ async function main() {
     const { checkIntroductions } = require('./native-introductions.cjs');
     await withVideo(async video => {
       const denyOutsider = await outsider({ ...fixture, video });
-      await checkIntroductions({ ...fixture, video, denyOutsider }, launch, serve);
+      const denyUnverified = (users, revision) => unverifiedContact({ ...fixture, video }, users, revision);
+      await checkIntroductions({ ...fixture, video, denyOutsider, denyUnverified }, launch, serve);
     });
   } finally {
     await db.terminate();

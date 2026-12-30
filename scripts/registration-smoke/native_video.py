@@ -62,6 +62,8 @@ def serve():
                 agents = [(agent.agent_name, json.loads(agent.metadata)) for agent in claims.room_config.agents]
                 bridge = ("jm-supervised-bridge", {"revision": grant["revision"]})
                 check(agents == ([bridge] if claims.identity == "seat-0" else []))
+            elif response.status_code == 403:
+                check("result" not in body and body["error"]["status"] == "PERMISSION_DENIED")
             else:
                 check(response.status_code == 400 and body["error"]["status"] == "FAILED_PRECONDITION")
             # Only the private test pipe receives callable payloads.

@@ -8,6 +8,8 @@ const action = 'identityVerificationFunctions-createIdentityVerificationSession'
 
 async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   const { url, calls, db, provider } = fixture;
+  const { getMatchSummary } = require('../../functions-nodejs/lib/domains/marriage');
+  const summary = (token = { email_verified: true }) => getMatchSummary.run({ auth: { uid, token }, data: {} });
   const readStatus = (data = {}, token = { email_verified: true }) =>
     getIdentityStatus.run({ auth: { uid, token }, data });
   await assert.rejects(readStatus({ uid }), { code: 'invalid-argument' });
@@ -67,6 +69,7 @@ async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   await provider.finish(uid, desktop ? 29 : 17);
   assert.deepEqual(await readStatus(), { status: desktop ? 'verified' : 'underage' });
   if (!desktop) {
+    await assert.rejects(summary(), { code: 'permission-denied' });
     await page.getByText('You must be 18 to join').waitFor();
     assert.equal(await page.getByText('Continue to my account').count(), 0);
     assert.equal((await db.doc('ID_VERIFICATIONS/' + uid).get()).get('ageProof'), undefined);
@@ -78,6 +81,8 @@ async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   assert.equal(new URL(page.url()).pathname, '/dashboard/assistant');
   assert.deepEqual(calls, []);
   await checkInterview(page, fixture, uid, endpoint, headers);
+  assert.ok((await summary()).answered > 0);
+  await assert.rejects(summary({}), { code: 'permission-denied' });
   const { sessionId } = await startVoiceInterview.run({
     auth: { uid, token: { email_verified: true } }, data: { language: 'sv' },
   });
@@ -106,6 +111,7 @@ async function checkIdentity(page, fixture, uid, headers, endpoint, desktop) {
   await status.update({ validUntil });
   await page.getByText('Continue to my account').waitFor();
   await provider.deliver(session, 'redacted');
+  await assert.rejects(summary(), { code: 'permission-denied' });
   assert.deepEqual(await readStatus(), { status: 'redacted' });
   await page.getByText('Your verification was removed').waitFor();
   await assert.rejects(probe(sessionId), { code: 'permission-denied' });
