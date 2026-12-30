@@ -31,6 +31,27 @@ One-direction scoring reached forward precision 1.00 but reverse precision 0.50 
 
 The bounded cache and uncached structured control produced identical ordered lists. The cache recorded 3,860 hits per split, including repeated authored wording. Timing varies by machine. Provider cost was zero. These results cannot predict live latency, cache lifetime or savings. Topic selection found the 16 scripted clarification targets per split with no duplicates. That measures topic targeting only. Human review of usefulness, wording, sensitivity and fatigue is still required.
 
+## Relocation in free text
+
+Run `python3 -m dataflow.pipelines.streaming.evaluation.relocation` in the matching environment. This separate diagnostic asks whether a fictional participant has clearly said they can move from Uppsala to Stockholm. Each split adds 16 authored cases to the long interview context, with four cases per language. Eight have a clear answer and eight require clarification. The cases include conflicting current answers, corrections, quotations, conditions and changes of language. Each distinct confirmed answer keeps its highest revision before selection. Conflicting copies of one revision invalidate the input.
+
+The table reports development and holdout counts as D / H. A false yes includes misreading an uncertain statement as willingness. A complete context retains every answer marked as necessary by the author. The report distinguishes abstentions that retain this evidence from abstentions caused by missing context.
+
+| Input and decoder | Correct clear answers out of 8 | False yes | Complete contexts out of 16 | Holdout bytes selected |
+| --- | ---: | ---: | ---: | ---: |
+| Any mention means yes | 4 / 4 | 12 / 12 | 16 / 16 | 49,626 |
+| Last eight answers | 1 / 1 | 1 / 1 | 2 / 2 | 10,406 |
+| Highest topic count | 7 / 4 | 2 / 2 | 10 / 7 | 1,192 |
+| Two highest topic counts | 7 / 4 | 2 / 1 | 10 / 8 | 2,614 |
+| Two answers prioritizing explicit statements | 8 / 5 | 0 / 0 | 16 / 14 | 2,221 |
+| All current answers | 8 / 5 | 0 / 0 | 16 / 16 | 49,626 |
+
+The small phrase-based decoder abstains when it detects conflicting or conditional statements or lacks a recognized first-person assertion. It missed three clear holdout answers even with full context. All eight ambiguous cases in each split received a clarification decision with full context. These counts measure a proposed next action. No questions were delivered or judged for usefulness.
+
+The statement-priority arm was added after examining the public holdout. Its results are exploratory. Both topic selectors and the statement selector inspect the whole interview before selecting. The byte counts measure only the selected UTF-8 text. They cannot establish token savings, model quality or latency. The bounded in-memory cache and uncached runs produced identical decisions.
+
+None of these methods can authorize relocation, fill in a preference or relax a hard requirement. Only confirmed structured choices enter the reciprocal eligibility gate. The labels and translations still need independent review. There is no production import or provider call.
+
 ## Next evidence
 
 Compare the current production parser, embedding spaces and rerankers only after approval for provider access and cost. Use independently authored long interviews, idioms and mixed-language edits. Label explicit requirements, flexible preferences, conflicting evidence and uncertainty separately. Review context omission, calibration, question usefulness and failure rates on both splits. Hold eligibility and consent gates fixed. Keep human judgments distinct from consented outcomes.
