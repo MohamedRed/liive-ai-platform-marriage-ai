@@ -65,6 +65,28 @@ async function checkRules(db) {
       await other.expect(ref.path, 403);
       for (const method of ["PATCH", "DELETE"]) await owner.expect(ref.path, 403, method);
     }
+    await status.delete();
+    await owner.expect(status.path, 404);
+    for (const role of ["userId", "waliId"]) {
+      for (const state of ["start", "requires_input", "processing", "redacted", "incomplete", "canceled", "underage"]) {
+        await status.set({ role, status: state });
+        await owner.expect(status.path, 200);
+      }
+      // A legacy verification without an expiry is shown as expired by the client.
+      await status.set({ role, status: "verified" });
+      await owner.expect(status.path, 200);
+      await status.update({ validUntil: Date.now() });
+      await owner.expect(status.path, 200);
+      for (const fields of [
+        { sessionId: "private" }, { ageProof: { years: 31 } }, { status: "other" },
+        { role: "other" }, { validUntil: "private" }, { validUntil: -1 }, { validUntil: 5.5 },
+        { validUntil: { private: true } }, { status: "processing" },
+      ]) {
+        await status.set({ role, status: "verified", validUntil: Date.now(), ...fields });
+        await owner.expect(status.path, 403);
+      }
+    }
+    await status.set({ status: "start", role: "userId" });
     await version.update({ answer: "must never be visible" });
     await owner.expect(version.path, 403);
     await version.set({ updatedAt: new Date() });

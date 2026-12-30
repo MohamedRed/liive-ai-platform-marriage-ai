@@ -102,7 +102,16 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
   await connectWali(provider, invited, wali);
   assert.notEqual(minor.id, adult.id);
   const proof = db.doc('ID_VERIFICATIONS/' + invited);
-  const verified = (await proof.get()).data();
+  const originalProof = await proof.get();
+  const verified = originalProof.data();
+  const publicStatus = (await projection.get()).data();
+  assert.ok(Number.isSafeInteger(publicStatus.validUntil));
+  for (const fields of [{ sessionId: 'private' }, { role: 'waliId' }, { status: 'processing' }]) {
+    await projection.set({ ...publicStatus, ...fields });
+    assert.deepEqual(await provider.start(invited), { status: 'verified' });
+    assert.deepEqual((await projection.get()).data(), publicStatus);
+    assert.ok((await proof.get()).updateTime.isEqual(originalProof.updateTime));
+  }
   assert.deepEqual(Object.keys(verified.ageProof).sort(), ['checkedAt', 'sessionId', 'years']);
   assert.equal(verified.ageProof.years, 28);
   assert.equal(verified.verificationMetadata.attempts, 3);

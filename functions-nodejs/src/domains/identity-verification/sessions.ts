@@ -29,7 +29,7 @@ export async function startVerification(db: Firestore, api: Sessions, uid: strin
     const status = current.get("status");
     if (status === "processing") return { status };
     if (currentAdult(current, role)) {
-      // Upgrade a projection issued before expiry was exposed, without extending the proof.
+      // Repair only the displayed status fields, without extending or rewriting the proof.
       const projection = db.collection("IDENTITY_STATUS").doc(uid);
       await db.runTransaction(async tx => {
         const [proof, view] = await tx.getAll(current.ref, projection);
@@ -37,7 +37,10 @@ export async function startVerification(db: Firestore, api: Sessions, uid: strin
           throw new HttpsError("aborted", "Verification changed.");
         }
         const validUntil = expiresAt(proof.get("ageProof.checkedAt").toDate());
-        if (view.get("validUntil") !== validUntil) tx.set(projection, { status, role, validUntil });
+        if (view.get("validUntil") !== validUntil || view.get("role") !== role ||
+            view.get("status") !== status || Object.keys(view.data() ?? {}).length !== 3) {
+          tx.set(projection, { status, role, validUntil });
+        }
       });
       return { status };
     }

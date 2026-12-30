@@ -96,8 +96,19 @@ service cloud.firestore {
     match /ID_SESSION_OWNERS/{document=**} {
       allow read, write: if false;
     }
+    function validIdentityStatus(data) {
+      // A projection predating the expiry field can only prompt re-verification.
+      return data.keys().hasOnly(['status', 'role', 'validUntil']) &&
+        data.role in ['userId', 'waliId'] &&
+        data.status in ['start', 'requires_input', 'processing', 'underage', 'incomplete',
+                        'redacted', 'canceled', 'verified'] &&
+        (!('validUntil' in data) ||
+          (data.status == 'verified' && data.validUntil is int &&
+           data.validUntil > 0 && data.validUntil <= 9007199254740991));
+    }
+
     match /IDENTITY_STATUS/{subjectId} {
-      allow get: if isOwner(subjectId);
+      allow get: if isOwner(subjectId) && (resource == null || validIdentityStatus(resource.data));
       allow write: if false;
     }
 
