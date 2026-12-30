@@ -13,9 +13,10 @@ const reviewRow = z.object({
   revision: z.string().uuid().optional(),
 });
 
-const voiceFields = z.object({
-  section: z.string().trim().min(1).max(80),
-  confirmedAt: z.instanceof(Timestamp).optional(),
+const sectionName = z.string().trim().min(1).max(80);
+const confirmation = z.object({
+  source: z.enum(["voice", "profile"]),
+  confirmedAt: z.instanceof(Timestamp),
 });
 
 export async function reviewableRows(tx: Transaction, db: Firestore, uid: string) {
@@ -24,13 +25,19 @@ export async function reviewableRows(tx: Transaction, db: Firestore, uid: string
   if (owner.get("userId") !== uid || !questions || typeof questions !== "object" || Array.isArray(questions)) {
     throw new HttpsError("failed-precondition", "Interview unavailable.");
   }
+  return validatedAnswers(questions);
+}
+
+export function validatedAnswers(questions: Record<string, unknown>) {
   return Object.entries(questions).flatMap(([questionId, value]) => {
     const row = reviewRow.safeParse(value);
     if (!row.success || !/^[A-Za-z0-9_-]{1,128}$/.test(questionId) || questionId in Object.prototype) return [];
-    const voice = voiceFields.safeParse(value);
+    const section = sectionName.safeParse(value && typeof value === "object" && "section" in value && value.section);
     const createdAt = value && typeof value === "object" && "createdAt" in value ? value.createdAt : undefined;
+    const confirmed = !!row.data.revision && !!row.data.answer.trim() && row.data.answer.length <= 2000 &&
+      confirmation.safeParse(value).success;
     return [{
-      questionId, ...row.data, ...(voice.success && voice.data),
+      questionId, ...row.data, confirmed, ...(section.success && { section: section.data }),
       ...(createdAt instanceof Timestamp && { createdAt: { seconds: createdAt.seconds } }),
     }];
   });

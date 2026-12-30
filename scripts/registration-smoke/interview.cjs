@@ -3,7 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { join } = require('node:path');
 const { TokenVerifier } = require('../../functions-nodejs/node_modules/livekit-server-sdk');
-const { checkInterviewIdentity, startVoiceInterview, updateUserAnswers, getUserQA, getReviewableAnswers } = require('../../functions-nodejs/lib/domains/marriage');
+const { checkInterviewIdentity, startVoiceInterview, updateUserAnswers, getMatchSummary, getUserQA, getReviewableAnswers } = require('../../functions-nodejs/lib/domains/marriage');
 
 async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   const auth = { uid, token: { email_verified: true } };
@@ -186,14 +186,24 @@ async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   assert.ok(Buffer.byteLength(context.profile) <= 14000);
   await assert.rejects(read({ sessionId }), { code: 'failed-precondition' });
   const originalQuestions = (await profile.get()).get('questions');
-  const extras = { legacy: { question: 'Old?', answer: 'Excluded', section: 'family', layer: 3 },
+  const extras = {
+    alteredSource: { ...stored, source: 'other', answer: 'Excluded' },
+    badTime: { ...stored, confirmedAt: true, answer: 'Excluded' },
+    invalidLayer: { ...stored, layer: 6, answer: 'Excluded' },
+    blank: { ...stored, answer: ' ' },
+    long: { ...stored, answer: '𝕒'.repeat(1001) },
+    legacy: { question: 'Old?', answer: 'Excluded', section: 'family', layer: 3 },
     missingConfirmation: { question: 'Other?', answer: 'Excluded', section: 'family', layer: 3, revision: randomUUID() } };
   for (let i = 0; i < 6; i++) {
     extras['z' + i] = { ...stored, revision: randomUUID(), answer: 'ب'.repeat(2000) };
   }
   try {
     await profile.update({ questions: { ...originalQuestions, ...extras } });
-    const bounded = (await voiceRead()).profile;
+    const projected = await voiceRead();
+    const bounded = projected.profile;
+    assert.ok(projected.answers.some(row => row.questionId === 'legacy'));
+    assert.equal((await getMatchSummary.run({ auth, data: {} })).answered, 7);
+    assert.ok(JSON.parse(bounded).every(row => row.id === fixture.questionId || /^z[0-5]$/.test(row.id)));
     assert.ok(Buffer.byteLength(bounded) <= 14000);
     assert.ok(!bounded.includes('Excluded'));
     assert.equal(JSON.parse(bounded).filter(item => item.id.startsWith('z')).length, 3);

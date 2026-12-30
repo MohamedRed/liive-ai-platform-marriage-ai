@@ -4,19 +4,11 @@ import { CallableRequest, HttpsError, onCall } from "firebase-functions/v2/https
 import { LEGACY_COLLECTIONS } from "@livve-1/database-types";
 import { z } from "zod";
 import { requestRefresh } from "./refresh";
+import { constraints } from "./partner-constraints";
 
-const city = z.enum(["uppsala", "stockholm"]);
-const years = z.number().int().min(18).max(119);
-const change = z.object({
+const change = constraints.extend({
   requestId: z.string().uuid(),
   expectedRevision: z.string().uuid().nullable(),
-  ageRange: z.object({ min: years, max: years }).strict().refine(age => age.min <= age.max),
-  geography: z.object({
-    home: city,
-    maxDistanceKm: z.number().int().min(0).max(1000),
-    relocateTo: z.array(city).max(1),
-    acceptIncoming: z.boolean(),
-  }).strict().refine(geo => !geo.relocateTo.includes(geo.home)),
 }).strict();
 
 export function parsePreferences(input: unknown) {

@@ -45,6 +45,23 @@ function networkProbe(direct, invited) {
   });
 }
 
+// Even a ranking with current version stamps must not override a private limit.
+async function incompatibleRows(db, left, right) {
+  const { member, digest } = backend('./lib/domains/marriage/pair-evidence');
+  const [a, b] = await db.runTransaction(tx => Promise.all([
+    member(db, tx, left), member(db, tx, right),
+  ]), { readOnly: true });
+  const revision = digest(JSON.stringify([a.stamp, b.stamp].sort()));
+  for (const [owner, other] of [[a, b], [b, a]]) {
+    await db.doc('MATCHES/' + owner.uid).set({ matches: [{
+      id: other.uid, participantStamp: owner.stamp, candidateStamp: other.stamp, ai_score: 100,
+    }] });
+    assert.deepEqual(await overview(owner.uid), []);
+    const request = { matchedUserId: other.uid, revision };
+    await assert.rejects(invoke('acceptMatch', owner.uid, request), { code: 'failed-precondition' });
+  }
+}
+
 async function checkNetwork({ db, auth, link, provider, browser, url }) {
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8876');
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9198');
@@ -132,6 +149,7 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
   await assert.rejects(edit({ ...change, requestId: randomUUID() }), { code: 'aborted' });
   await assert.rejects(edit({ ...change, ageRange: { min: 18, max: 30 } }), { code: 'aborted' });
   probe('preferenceEdit');
+  await incompatibleRows(db, direct, invited);
   await edit({ ...change, requestId: randomUUID(), expectedRevision: change.requestId, geography: original.geography });
   const guardian = await provider.sessionOf(wali);
   await provider.deliver(guardian, 'redacted');

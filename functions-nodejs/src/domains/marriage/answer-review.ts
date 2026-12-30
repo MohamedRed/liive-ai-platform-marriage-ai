@@ -27,7 +27,7 @@ export const getReviewableAnswers = onCall(async request => {
       const { questionId, question, answer, revision } = row;
       const section = sessionId && row.section;
       answers.push({ questionId, question, answer, revision: revision ?? "legacy", ...(section && { section }) });
-      if (!full && section && row.confirmedAt && revision) {
+      if (!full && section && row.confirmed) {
         const entry = { id: questionId, question, answer, section };
         if (Buffer.byteLength(JSON.stringify([...history, entry])) > 14000) full = true;
         else history.push(entry);

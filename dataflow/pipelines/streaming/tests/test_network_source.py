@@ -84,11 +84,16 @@ class NetworkSourceTests(TestCase):
         from uuid import uuid4
         valid = {"question": "Fictional question", "answer": "Fictional answer",
                  "revision": str(uuid4()), "confirmedAt": datetime.now(timezone.utc),
-                 "source": "voice", "extra": "never-forward"}
+                 "source": "voice", "layer": 3, "extra": "never-forward"}
         rows = {"confirmed": valid, "edit": {**valid, "source": "profile"}}
         for field, value in (("confirmedAt", True), ("source", "worker"), ("revision", "legacy"),
                              ("answer", "  "), ("question", None)):
             rows[field] = {**valid, field: value}
+        for key in ("__proto__", "constructor", "hasOwnProperty", "x.y"):
+            rows[key] = valid
+        for layer in (None, True, 0, 6, "3"):
+            rows[f"layer{layer}"] = {**valid, "layer": layer}
+        rows["oversize"] = {**valid, "answer": "𝕒" * 1001}
         rows["legacy"] = {"question": "Q", "answer": "A"}
         self.docs["QAS", "a"]["questions"] = rows
         questions = self.source()["questions"]

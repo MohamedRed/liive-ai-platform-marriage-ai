@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { DocumentSnapshot, Firestore, Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import { LEGACY_COLLECTIONS as collections } from "@livve-1/database-types";
+import { Constraints, participantConstraints, reciprocal } from "../users/partner-constraints";
 import { currentAdult } from "../identity-verification/freshness";
 import { proofFor } from "../identity-verification/store";
 
@@ -32,6 +33,12 @@ function version(doc: DocumentSnapshot) {
 
 export type Member = { uid: string; wali: string; stamp: string; excluded: string[] };
 
+type EligibleMember = Member & { constraints: Constraints };
+
+function role({ uid, wali, stamp, excluded }: Member): Member {
+  return { uid, wali, stamp, excluded };
+}
+
 function exclusionsFor(profile: DocumentSnapshot, exclusions: DocumentSnapshot) {
   const stored = exclusions.exists ? exclusions.get("excluded") : [];
   if (!Array.isArray(stored) || !stored.every(validId)) return null;
@@ -46,7 +53,7 @@ function exclusionsFor(profile: DocumentSnapshot, exclusions: DocumentSnapshot) 
   return [...excluded];
 }
 
-export async function member(db: Firestore, tx: Transaction, uid: string): Promise<Member | null> {
+export async function member(db: Firestore, tx: Transaction, uid: string): Promise<EligibleMember | null> {
   if (!validId(uid) || process.env.JM_IDENTITY_ENVIRONMENT !== "sandbox") return null;
   const [qa, profile, identity, exclusions, conflictingRole] = await tx.getAll(
     db.collection(collections.QUESTIONS_ANSWERS).doc(uid),
@@ -72,15 +79,19 @@ export async function member(db: Firestore, tx: Transaction, uid: string): Promi
       account.get("waliId") !== wali || inactive(account) ||
       !currentAdult(identity, "userId", now) || !currentAdult(guardian, "waliId", now)) return null;
   const firstDay = Math.floor(identity.get("ageProof.checkedAt").toMillis() / 86400000);
-  const clock = firstDay === Math.floor(now / 86400000) ? "age-v1:1:0:1" : "age-v1:1:1:1";
+  const afterMidnight = firstDay !== Math.floor(now / 86400000);
+  const constraints = participantConstraints(profile, identity.get("ageProof.years"), afterMidnight);
+  if (!constraints) return null;
+  const clock = afterMidnight ? "age-v1:1:1:1" : "age-v1:1:0:1";
   const versions = [version(qa), version(profile), version(identity), digest(relation.id),
     version(relation), version(guardian), clock, version(account), version(guardianProfile), "confirmed-v1"];
-  return { uid, wali, excluded, stamp: digest(JSON.stringify([uid, versions])) };
+  return { uid, wali, excluded, constraints, stamp: digest(JSON.stringify([uid, versions])) };
 }
 
-export function pairVersion(a: Member, b: Member) {
+export function pairVersion(a: EligibleMember, b: EligibleMember) {
   if (new Set([a.uid, a.wali, b.uid, b.wali]).size !== 4 ||
-      a.excluded.includes(b.uid) || b.excluded.includes(a.uid)) return null;
+      a.excluded.includes(b.uid) || b.excluded.includes(a.uid) ||
+      !reciprocal(a.constraints, b.constraints)) return null;
   return digest(JSON.stringify([a.stamp, b.stamp].sort()));
 }
 
@@ -112,7 +123,7 @@ export async function currentPair(db: Firestore, tx: Transaction, uid: string, o
   if (!revision) throw unavailable();
   const decision = snapshot.get("revision") === revision ? snapshot.data() : undefined;
   if (decision && !validDecision(decision, a, b)) throw unavailable();
-  return { a, b, revision, decision, ref };
+  return { a: role(a), b: role(b), revision, decision, ref };
 }
 
 export function mutual(pair: Awaited<ReturnType<typeof currentPair>>) {

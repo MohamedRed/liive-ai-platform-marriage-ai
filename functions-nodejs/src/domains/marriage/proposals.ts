@@ -2,10 +2,32 @@ import { Firestore, getFirestore, Transaction } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { LEGACY_COLLECTIONS as collections } from "@livve-1/database-types";
 import { currentPair, decisions, mutual, member, pairRef, pairVersion, validDecision, validId } from "./pair-evidence";
+import { validatedAnswers } from "./account-handlers";
 import { requireAuthenticatedUid } from "./request-validation";
 
+type Proposal = { participantStamp: string; candidateStamp: string; ai_score: number };
+
+function uniqueRows(rows: unknown) {
+  const seen = new Set<string>();
+  const scores = new Map<string, Proposal>();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!validId(row?.id)) continue;
+    if (seen.has(row.id)) {
+      scores.delete(row.id);
+      continue;
+    }
+    seen.add(row.id);
+    if (typeof row.ai_score !== "number" || !Number.isFinite(row.ai_score) ||
+        row.ai_score < 0 || row.ai_score > 100 || typeof row.participantStamp !== "string" ||
+        typeof row.candidateStamp !== "string" || !/^[a-f0-9]{64}$/.test(row.participantStamp) ||
+        !/^[a-f0-9]{64}$/.test(row.candidateStamp)) continue;
+    scores.set(row.id, row);
+  }
+  return scores;
+}
+
 export function proposalFor(rows: unknown, id: string) {
-  return Array.isArray(rows) ? rows.find(row => row?.id === id) : undefined;
+  return uniqueRows(rows).get(id);
 }
 
 export async function overview(db: Firestore, tx: Transaction, uid: string) {
@@ -16,12 +38,9 @@ export async function overview(db: Firestore, tx: Transaction, uid: string) {
   const rows = result.get("matches");
   const owner = await member(db, tx, uid);
   if (!owner) return [];
-  const scores = new Map<string, { stamp: string; score: number }>();
-  for (const row of Array.isArray(rows) ? rows : []) {
-    if (row?.participantStamp !== owner.stamp || !validId(row.id) || row.id === uid ||
-        typeof row.ai_score !== "number" || !Number.isFinite(row.ai_score) ||
-        row.ai_score < 0 || row.ai_score > 100) continue;
-    scores.set(row.id, { stamp: row.candidateStamp, score: row.ai_score });
+  const scores = uniqueRows(rows);
+  for (const [id, row] of scores) {
+    if (row.participantStamp !== owner.stamp || id === uid) scores.delete(id);
   }
   // A refresh may reorder or drop an accepted pair. Retain access to its
   // current decision independently, without reusing any superseded score.
@@ -44,7 +63,7 @@ export async function overview(db: Firestore, tx: Transaction, uid: string) {
     if (state && !validDecision(state, owner, other)) continue;
     const hasAccepted = state?.acceptedBy?.includes(uid) === true;
     const score = scores.get(id);
-    const compatibility = score?.stamp === other.stamp ? score.score : null;
+    const compatibility = score?.candidateStamp === other.stamp ? score.ai_score : null;
     if (compatibility === null && !hasAccepted) continue;
     visible.push({ id, revision, compatibility, accepted: hasAccepted,
       introduced: hasAccepted && state?.acceptedBy?.includes(id) === true &&
@@ -59,8 +78,8 @@ export const getMatchSummary = onCall(async request => {
   return db.runTransaction(async tx => {
     const qa = await tx.get(db.collection(collections.QUESTIONS_ANSWERS).doc(uid));
     const questions = qa.get("userId") === uid ? qa.get("questions") : null;
-    const answered = questions ? Object.values(questions).filter((entry: any) =>
-      entry?.confirmedAt && typeof entry.answer === "string" && entry.answer.trim()).length : 0;
+    const answered = questions && typeof questions === "object" && !Array.isArray(questions)
+      ? validatedAnswers(questions).filter(row => row.confirmed).length : 0;
     const matches = await overview(db, tx, uid);
     const scores = matches.flatMap(row => row.compatibility === null ? [] : [row.compatibility]);
     return { answered, proposals: matches.length, compatibility: scores.length ? Math.max(...scores) : null };

@@ -17,6 +17,12 @@ from ..common.definitions import COLLECTIONS
 
 MARRIAGE = COLLECTIONS["MARRIAGE"]
 CONSENT_VERSION = "unified-network-v1"
+# The confirmation handler reserves keys inherited by JavaScript objects.
+RESERVED_KEYS = {
+    "__proto__", "constructor", "toLocaleString", "toString", "valueOf", "hasOwnProperty",
+    "isPrototypeOf", "propertyIsEnumerable", "__defineGetter__", "__defineSetter__",
+    "__lookupGetter__", "__lookupSetter__",
+}
 
 
 def network_opted_in(profile):
@@ -81,10 +87,15 @@ def confirmed_questions(questions):
         confirmed = row.get("confirmedAt")
         if not isinstance(confirmed, datetime) or confirmed.tzinfo is None:
             continue
-        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", key):
+        if not isinstance(key, str) or key in RESERVED_KEYS or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", key):
+            continue
+        if type(row.get("layer")) is not int or not 1 <= row["layer"] <= 5:
             continue
         if not all(isinstance(row.get(name), str) and row[name].strip()
                    for name in ("answer", "question", "revision")):
+            continue
+        # The server validates the maximum in JavaScript UTF-16 code units.
+        if len(row["answer"].encode("utf-16-le")) > 4000:
             continue
         if not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", row["revision"], re.I):
             continue
