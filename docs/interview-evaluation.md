@@ -95,6 +95,47 @@ Each cell gives development / holdout. The grade gap is the mean absolute distan
 
 Two priority topics reduced disagreement with the complete interview in both splits. Their grade gap grew in both splits relative to two uniformly selected topics. One priority topic increased abstentions. These correlated, translated cases do not justify a change to question order or ranking. Human review of comprehension, uncertainty and usefulness is still needed.
 
+## Directional grade calibration
+
+Run `python3 -m dataflow.pipelines.streaming.evaluation.calibration` from the repository root. The script first checks eligibility both ways. For each eligible direction it divides the agreed preference weight by the resolved preference weight. Evidence coverage is reported separately and never changes the estimate.
+
+For each exact agreement fraction in development, count how often the author gave at least one point and how often the author gave two. Compare these two rates with the corresponding overall development rates. Score both methods on the same directions with the normalized ranked probability score, the mean squared error over the two thresholds. Lower is better. The script abstains when no evidence resolves or the fraction was unseen in development.
+
+| Authored judgments | Directions scored | Constant loss | Loss by agreement |
+| --- | ---: | ---: | ---: |
+| Development, overall | 112 / 112 | 0.2270 | 0.0556 |
+| Development, complete evidence | 96 / 96 | 0.2372 | 0.0144 |
+| Development, partial evidence | 16 / 16 | 0.1658 | 0.3025 |
+| Holdout, overall | 96 / 112 | 0.2372 | 0.0123 |
+| Holdout, complete evidence | 88 / 96 | 0.2243 | 0.0135 |
+| Holdout, partial evidence | 8 / 16 | 0.3801 | 0.0000 |
+
+Agreement improved the overall score in this scripted exercise. It did worse on partial development evidence. The two unseen fractions, 1/7 and 3/4, each excluded eight holdout directions. Half the partial holdout directions went unscored. The remaining cases repeat translated patterns. These estimates describe the author's fictional grades only. They provide no evidence for predicting relationship outcomes or changing production weights.
+
+## Blind ranking review
+
+Issue one standalone HTML file per independent reader. Use a new directory outside the repository. This example creates two Swedish copies.
+
+```sh
+review_dir="$(mktemp -d)"
+python3 -m dataflow.pipelines.streaming.evaluation.ranking_review sv --html > "$review_dir/one.html"
+python3 -m dataflow.pipelines.streaming.evaluation.ranking_review sv --html > "$review_dir/two.html"
+```
+
+Choose `en`, `sv`, `fr` or `ar` for one language. Append `-mixed` for that source language paired with all three others. Verify fluency and independence separately. Different copy IDs can detect accidental reuse of a form. They cannot establish who reviewed it. Keep the published labels and split names out of the review.
+
+Open each copy offline. It includes the complete fictional interviews for 14 eligible pairs, with the same questions side by side or stacked on narrow screens. Rate how B fits A's preferences, how A fits B's and how well the pair fits overall. Use unsuitable (0), plausible (1), strong (2) or unsure. Assess wording separately. Nothing is preselected. Save a draft before closing the page. A draft contains only copy and pair codes, position and selections. Reopen the same blank HTML copy to load it. After completing all pairs, enter the review date and download the review. The page has no upload or automatic storage.
+
+Compare the completed JSON files outside Git. Substitute their actual download paths.
+
+```sh
+python3 -m dataflow.pipelines.streaming.evaluation.ranking_review sv "$review_dir/first.json" "$review_dir/second.json"
+```
+
+Omit `--html` when issuing a blank JSON copy. Use an ISO date in `reviewed_on`, integers or `"unsure"` for each grade and a boolean in `wording_clear`. The comparison requires at least two distinct, current copies for one scope and checks every interview, rating and date. A disagreement, an unsure rating or a wording concern withholds scores for the entire affected pool. The report lists disputed fields and differences from the author by opaque code. Each resolved pool is evaluated with all eleven methods at two proposals. Calibration requires both pools to resolve. The comparison never changes the fixtures or selects a production setting.
+
+Run `node scripts/registration-smoke/ranking-review.cjs` with the smoke dependencies to check the four languages, keyboard navigation, draft recovery and two simulated exports. Independent grades and language review remain outstanding.
+
 ## Next evidence
 
 Compare the current production parser, embedding spaces and rerankers only after approval for provider access and cost. Use independently authored long interviews, idioms and mixed-language edits. Label explicit requirements, flexible preferences, conflicting evidence and uncertainty separately. Review context omission, calibration, question usefulness and failure rates on both splits. Hold eligibility and consent gates fixed. Keep human judgments distinct from consented outcomes.

@@ -30,7 +30,7 @@ on:
       - 'functions-python/video_bridge.py'
       - 'functions-python/main.py'
       - 'scripts/registration-smoke/**'
-      - 'dataflow/pipelines/streaming/evaluation/story/**'
+      - 'dataflow/pipelines/streaming/evaluation/**'
       - 'livekit-openai-agent/**'
       - 'dataflow/pipelines/streaming/transforms/**'
       - 'dataflow/pipelines/streaming/utils/**'
@@ -67,7 +67,7 @@ on:
       - 'functions-python/video_bridge.py'
       - 'functions-python/main.py'
       - 'scripts/registration-smoke/**'
-      - 'dataflow/pipelines/streaming/evaluation/story/**'
+      - 'dataflow/pipelines/streaming/evaluation/**'
       - 'livekit-openai-agent/**'
       - 'dataflow/pipelines/streaming/transforms/**'
       - 'dataflow/pipelines/streaming/utils/**'
@@ -169,6 +169,8 @@ jobs:
         run: node scripts/registration-smoke/install.cjs
       - name: Check offline story in four languages
         run: node scripts/registration-smoke/story.cjs
+      - name: Check offline interview ratings, draft recovery and export
+        run: node scripts/registration-smoke/ranking-review.cjs
       - name: Check signup, phone, identity, voice confirmation and matching in Chrome
         run: |
           set -o pipefail
