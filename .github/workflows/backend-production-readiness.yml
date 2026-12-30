@@ -111,6 +111,7 @@ jobs:
         run: |
           python3 -m unittest dataflow.pipelines.streaming.tests.test_matching_evaluation -v
           python3 -m unittest dataflow.pipelines.streaming.tests.test_long_interviews -v
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_uncertainty -v
           python3 -m unittest dataflow.pipelines.streaming.tests.test_relocation_experiment -v
           python3 -m unittest dataflow.pipelines.streaming.tests.test_knowledge -v
           python3 -m unittest dataflow.pipelines.streaming.tests.test_review_packets -v

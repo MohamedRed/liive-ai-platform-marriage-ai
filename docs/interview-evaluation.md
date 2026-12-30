@@ -52,6 +52,26 @@ The statement-priority arm was added after examining the public holdout. Its res
 
 None of these methods can authorize relocation, fill in a preference or relax a hard requirement. Only confirmed structured choices enter the reciprocal eligibility gate. The labels and translations still need independent review. There is no production import or provider call.
 
+## Evidence and disagreement
+
+Run `python3 -m dataflow.pipelines.streaming.evaluation.uncertainty` to mask optional replies in the same authored cases. Each split has 56 eligible pairs or 112 directions. Eligibility and declared requirements are fixed before any text is decoded. Compare each person's declared optional preferences with the other person's self descriptions. Masking a topic hides all its replies, including conflicting ones.
+
+Agreement is the share of **resolved** preference weight that agrees. Coverage is the share of **possible** preference weight resolved, separate from the interview answer count. An unanswered, uncertain or conflicting reply resolves no weight. When no weight is resolved, the exercise abstains. For example, a single agreement worth three units out of seven gives complete observed agreement but leaves its possible final value between 3/7 and 1. This range describes missing information, without a probability assumption.
+
+The uniform comparison averages over every subset of the specified size. Priority uses only preferences, selects the highest combined weight and averages over all ties. Each direction has equal weight across subsets. Comparisons among scored masks exclude abstentions and renormalize their remaining weight. These are existing fictional answers revealed during evaluation. No one was asked a new question.
+
+Each cell gives development / holdout. The grade gap is the mean absolute distance to an authored directional grade encoded as 0, 0.5 or 1. An opposite extreme means complete agreement for grade zero or no agreement for grade two. These grades are ordinal judgments about the exercise. They cannot calibrate a probability of marriage.
+
+| Visible topics | Weight resolved | Abstentions | Absolute change from full agreement | Grade gap | Opposite extremes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One uniform | 32.5% / 32.5% | 4.8% / 4.8% | 0.136 / 0.182 | 0.188 / 0.225 | 10.0% / 12.5% |
+| One prioritized | 42.1% / 42.1% | 7.1% / 7.1% | 0.126 / 0.120 | 0.192 / 0.173 | 11.5% / 7.7% |
+| Two uniform | 65.0% / 65.0% | 0% / 0% | 0.067 / 0.088 | 0.196 / 0.173 | 2.4% / 4.8% |
+| Two prioritized | 80.6% / 80.6% | 0% / 0% | 0.026 / 0.059 | 0.214 / 0.179 | 0% / 0% |
+| All | 93.9% / 93.9% | 0% / 0% | 0 / 0 | 0.199 / 0.161 | 0% / 0% |
+
+Two priority topics reduced disagreement with the complete interview in both splits. Their grade gap grew in both splits relative to two uniformly selected topics. One priority topic increased abstentions. These correlated, translated cases do not justify a change to question order or ranking. Human review of comprehension, uncertainty and usefulness is still needed.
+
 ## Next evidence
 
 Compare the current production parser, embedding spaces and rerankers only after approval for provider access and cost. Use independently authored long interviews, idioms and mixed-language edits. Label explicit requirements, flexible preferences, conflicting evidence and uncertainty separately. Review context omission, calibration, question usefulness and failure rates on both splits. Hold eligibility and consent gates fixed. Keep human judgments distinct from consented outcomes.
