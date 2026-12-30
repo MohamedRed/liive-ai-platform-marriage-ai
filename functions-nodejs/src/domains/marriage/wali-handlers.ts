@@ -6,7 +6,7 @@ import { z } from "zod";
 import { verifiedContact } from "../users/contact";
 import { currentAdult } from "../identity-verification/freshness";
 import { proofFor, subject } from "../identity-verification/store";
-import { requestRefresh } from "../users/refresh";
+import { refreshLinkedParticipants, requestRefresh } from "../users/refresh";
 import { requireAuthenticatedUid } from "./request-validation";
 import { digest, validId } from "./pair-evidence";
 import { buildVerifiedWaliRelationPayload, isRelationshipType } from "./wali-verification";
@@ -111,8 +111,8 @@ async function manage(db: Firestore, tx: Transaction, uid: string, data: Command
   if (data.action === "remove") {
     if (linked) {
       const now = Timestamp.now();
+      await refreshLinkedParticipants(tx, db, [row.get("userId")], now);
       tx.update(row.ref, { status: "revoked", updatedAt: now });
-      requestRefresh(tx, db, row.get("userId"), now);
     } else tx.delete(row.ref);
     return {};
   }

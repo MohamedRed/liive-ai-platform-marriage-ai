@@ -1,7 +1,7 @@
 import { Firestore, Query, Timestamp } from "firebase-admin/firestore";
 import { LEGACY_COLLECTIONS as tables } from "@livve-1/database-types";
 import { ownedEvidence, retireMatching } from "./matching-removal";
-import { requestRefresh } from "./refresh";
+import { refreshLinkedParticipants } from "./refresh";
 import { receiptFor } from "./referrals";
 
 const pageSize = 100;
@@ -27,9 +27,9 @@ async function revokeLinks(db: Firestore, uid: string, role: "userId" | "waliId"
       const participant = row.get("userId");
       if (role === "waliId" && typeof participant === "string" && participant && !participant.includes("/") &&
           row.id === participant + "_" + uid && participant !== uid) affected.add(participant);
-      tx.set(row.ref, { status: "revoked", updatedAt: now });
     }
-    for (const participant of affected) requestRefresh(tx, db, participant, now);
+    await refreshLinkedParticipants(tx, db, [...affected], now);
+    for (const row of page.docs) tx.set(row.ref, { status: "revoked", updatedAt: now });
     return page.size === pageSize;
   })) continue;
 }

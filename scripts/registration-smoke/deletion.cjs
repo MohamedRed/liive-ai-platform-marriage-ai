@@ -70,6 +70,33 @@ async function removeInBrowser(browser, url, auth, uid, email, password) {
   }
 }
 
+async function checkInterruptedRemoval({ auth, db, provider }) {
+  // Pause cleanup after its first transaction, before it revokes verified links.
+  for (const action of ['unlink', 'delete']) {
+    const { uid, wali } = await seedParticipant(db, auth, provider, 'male', 'female');
+    await provider.finish(uid, 28);
+    await connectWali(provider, uid, wali);
+    const queue = db.doc('MATCHING_REFRESH_QUEUE/' + uid);
+    const relation = db.doc('USER_WALI_RELATION_VERIFICATIONS/' + uid + '_' + wali);
+    const { assignments: [linked] } = await invoke('manageWali', wali, { action: 'list' });
+    assert.equal(linked.stage, 'linked');
+    assert.equal((await queue.get()).get('pending'), true);
+    await db.batch()
+      .set(db.doc('USER_INFO/' + uid), { userMetadata: { isDeleted: true }, revokedAt: new Date() })
+      .delete(queue).commit();
+    if (action === 'unlink') {
+      await invoke('manageWali', wali, { action: 'remove', reference: linked.reference });
+    } else {
+      const account = await auth.getUser(wali);
+      await auth.deleteUser(wali);
+      await users.deleteRegistrationReceipt.run(account, {});
+    }
+    assert.equal((await relation.get()).get('status'), 'revoked');
+    assert.equal((await queue.get()).exists, false, 'Late wali ' + action + ' recreated deleted work');
+  }
+  console.log('Late wali removal and deletion during participant cleanup passed.');
+}
+
 async function checkDeletion(fixture, browser) {
   const { db, auth, provider, link } = fixture;
   assert.equal(db.projectId, 'demo-just-married');
@@ -78,6 +105,7 @@ async function checkDeletion(fixture, browser) {
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9198');
   process.env.JM_IDENTITY_ENVIRONMENT = 'sandbox';
 
+  await checkInterruptedRemoval(fixture);
   for (const role of ['uid', 'wali']) {
     const { a, b, probe, approved } = await verifiedPair(fixture);
     const uid = b[role];
