@@ -5,6 +5,8 @@ from hashlib import sha256
 from ..transforms.network_source import network_opted_in
 from .topics import CHOICES, DETAIL, DEVELOPMENT, HOLDOUT, LANGUAGES, QUESTIONS
 
+SPLITS = ("development", "holdout")
+
 # Five scored topics per interview. Columns are own responses, partner preferences,
 # a second current answer if contradictory, then forward, reverse and mutual grades.
 # The two firm answers are explicit structured fields, always checked outside ranking.

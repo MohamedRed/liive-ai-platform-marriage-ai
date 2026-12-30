@@ -2,6 +2,23 @@
 
 Run `python3 -m dataflow.pipelines.streaming.evaluation.experiment` from the repository root. It uses only the Python standard library and local project modules. The JSON report contains aggregate metrics, elapsed times, cache counts and the number of provider requests. The experiment has no provider, credentials, network or promotion path. The worker build omits this directory.
 
+## Repeatable offline report
+
+From the repository root, use Python 3.11 to generate the aggregate JSON and a readable summary. The commands require only the standard library and local project modules.
+
+```sh
+out="$(mktemp -d)"
+python3 -S -m dataflow.pipelines.streaming.evaluation.report > "$out/metrics.json"
+python3 -S -m dataflow.pipelines.streaming.evaluation.report --markdown > "$out/summary.md"
+python3 -S -m dataflow.pipelines.streaming.evaluation.report --timings > "$out/timed.json"
+```
+
+Record the Git revision and Python version with the output. Compare the default JSON for the same checkout and interpreter. The backend workflow checks that two fresh processes with different hash seeds produce identical bytes. The optional timed run keeps machine-dependent durations under `local_timings`. These measure only local execution.
+
+The report combines reciprocal ranking, optional questions, grade calibration, relocation and the [fictional discovery exercise](marriage-discussions.md#fictional-discovery-comparison). Fingerprints cover generated interviews and grades, relocation turns and evidence, and the catalogue and discovery scenarios. A changed fingerprint means the exercise changed. Compare methods on the same fixtures. No interview text, subject IDs or individual answers appear in the report.
+
+The command stops if the ranking omits a direction, an eligibility violation count is missing or nonzero, or the coverage and calibration exercises disagree on how many directions were evaluated. This gives a repeatable fictional baseline for Gate B. Independent review, a fresh holdout and real evidence remain outstanding. The command cannot promote settings, authorize a pilot or train a model.
+
 ## Scope and labels
 
 Version 1 contains two sets of eight fictional source interviews. Each source has 17 candidates, giving 136 judgments per split. Each interview has 36 or 37 complete answers. Each language appears as a source in one same-language and one mixed-language case. The two splits use different topics, questions and IDs. They share a templated response grammar and repeat scenario patterns across languages. The 272 judgments are correlated. They cannot establish performance on real interviews.
