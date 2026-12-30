@@ -1,5 +1,7 @@
 """Validation shared by the fictional interview and editorial review tools."""
+import argparse
 from datetime import date
+from pathlib import Path
 import json
 import re
 
@@ -68,3 +70,22 @@ def evidence_ratings(item, values, choices):
             or len(set(evidence)) != len(evidence)):
         raise ValueError("Cite distinct current answers by number")
     return {**values, "evidence": frozenset(int(n) - 1 for n in evidence)}
+
+
+def review_cli(description, scopes, packet, compare):
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("scope", choices=scopes)
+    parser.add_argument("sheets", nargs="*", type=Path)
+    parser.add_argument("--html", action="store_true", help="Issue a new blank offline review form")
+    args = parser.parse_args()
+    if args.html and args.sheets:
+        parser.error("Use --html only to issue a blank copy.")
+    try:
+        if args.html:
+            from .ranking_form import render
+            print(render(packet(args.scope)))
+            return
+        result = compare(args.scope, (path.read_bytes() for path in args.sheets)) if args.sheets else packet(args.scope)
+    except (ValueError, OSError, RecursionError):
+        parser.error("Use two or more distinct, complete, current review packets with dates and ratings.")
+    print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))

@@ -171,6 +171,8 @@ jobs:
         run: node scripts/registration-smoke/story.cjs
       - name: Check offline interview ratings, draft recovery and export
         run: node scripts/registration-smoke/ranking-review.cjs
+      - name: Check offline discussion and evidence reviews
+        run: node scripts/registration-smoke/reading-review.cjs
       - name: Check signup, phone, identity, voice confirmation and matching in Chrome
         run: |
           set -o pipefail

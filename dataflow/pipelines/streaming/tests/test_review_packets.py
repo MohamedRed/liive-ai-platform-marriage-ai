@@ -1,10 +1,14 @@
 """Only fictional editorial decisions. No approvals are written to the catalogue."""
+from contextlib import redirect_stderr
 from datetime import date
+from io import StringIO
 import json
 from unittest import TestCase
 from unittest.mock import patch
 
-from ..evaluation import discovery
+from ..evaluation import discovery, preference_review, relocation_review, review
+from ..evaluation.preference import LABELS
+from ..evaluation.ranking_form import render
 from ..evaluation.knowledge import catalogue, LANGUAGES
 from ..evaluation.review import compare, packet
 
@@ -83,3 +87,47 @@ class EditorialReviewTests(TestCase):
         scenes = (("Updated scene", "Updated reply"), *discovery.SCENES[1:])
         with patch.object(discovery, "SCENES", scenes), self.assertRaises(ValueError):
             assess(a, b)
+
+
+class OfflineFormTests(TestCase):
+    def assert_form(self, sheet, language):
+        html = render(sheet)
+        self.assertIn(f'lang="{language}" dir="{"rtl" if language == "ar" else "ltr"}"', html)
+        self.assertIn("default-src 'none'", html)
+        self.assertNotIn("<script src=", html)
+        self.assertEqual(html.count("</script>"), 2)
+        data = json.loads(html.split('id="data">', 1)[1].split('</script>', 1)[0])
+        self.assertEqual(data["packet"], json.loads(json.dumps(sheet)))
+        copy = data["copy"]
+        for item in sheet["items"].values():
+            for field, value in item["ratings"].items():
+                self.assertTrue(copy[field].strip())
+                self.assertEqual(value, [] if field == "evidence" else None)
+        return copy
+
+    def test_blank_forms_cover_each_localized_choice_and_criterion(self):
+        for language in LANGUAGES:
+            self.assert_form(packet(language), language)
+            choices = self.assert_form(preference_review.packet(language), language)
+            self.assertEqual(tuple(choices["decisions"]), (*LABELS, "unsure"))
+            moves = self.assert_form(relocation_review.packet(language), language)
+            self.assertEqual(tuple(moves["decisions"]), ("yes", "no", "ask"))
+        self.assert_form(packet("discovery"), "en")
+
+    def test_reference_and_quote_remain_inert(self):
+        closing = "</script><script>window.unexpected = 1</script>"
+        for sheet in (packet("sv"), preference_review.packet("sv")):
+            item = next(iter(sheet["items"].values()))
+            if "answers" in item:
+                item["answers"][0]["text"] = closing
+            else:
+                item["url"] = closing
+            self.assertNotIn(closing, render(sheet))
+            self.assert_form(sheet, "sv")
+
+    def test_html_option_only_issues_new_blank_copies(self):
+        for tool in (review, preference_review, relocation_review):
+            with patch("sys.argv", ["review", "sv", "returned.json", "--html"]), redirect_stderr(StringIO()) as err:
+                with self.assertRaises(SystemExit):
+                    tool.main()
+            self.assertIn("only to issue a blank copy", err.getvalue())

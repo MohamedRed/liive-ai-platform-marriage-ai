@@ -4,22 +4,13 @@ const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { chromium } = require('playwright-core');
+const { openForm, download, loadDraft } = require('./review-browser.cjs');
 
 const moduleName = 'dataflow.pipelines.streaming.evaluation.ranking_review';
 const run = (...args) => execFileSync('python3', ['-S', '-m', moduleName, ...args], { encoding: 'utf8' });
 const fields = ['forward', 'reverse', 'mutual', 'wording_clear'];
 const problems = [];
-
-async function open(browser, html, width) {
-  const page = await browser.newPage({ offline: true, viewport: { width, height: 840 }, acceptDownloads: true });
-  page.setDefaultTimeout(5000);
-  page.on('pageerror', error => problems.push(error.name));
-  page.on('request', request => problems.push(request.resourceType()));
-  page.on('console', message => { if (message.type() === 'error') problems.push('console error'); });
-  await page.setContent(html);
-  await page.waitForSelector('#forward');
-  return page;
-}
+const open = (browser, html, width) => openForm(browser, html, width, problems);
 
 async function layout(page, scope) {
   const language = scope.split('-')[0];
@@ -45,16 +36,6 @@ async function layout(page, scope) {
   await page.click('#next');
   assert.equal(await page.inputValue('#pair'), '0');
   assert.ok(await page.isVisible('#notice'));
-}
-
-async function download(page, selector) {
-  const [file] = await Promise.all([page.waitForEvent('download'), page.click(selector)]);
-  return readFileSync(await file.path());
-}
-
-async function loadDraft(page, buffer) {
-  await page.locator('#file').setInputFiles({ name: 'draft.json', mimeType: 'application/json', buffer });
-  await page.waitForSelector('#notice:visible');
 }
 
 async function drafts(browser, html, page, scope) {

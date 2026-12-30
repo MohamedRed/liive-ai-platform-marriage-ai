@@ -14,7 +14,18 @@ A session needs explicit opt-in. Private and sensitive topics each require separ
 
 ## Review packets
 
-The [offline review tool](../dataflow/pipelines/streaming/evaluation/review.py) prints a blank JSON copy for a single language or for the blinded discovery exercise. Keep packets in a controlled directory outside Git. Generate a separate copy for each reviewer. For example, with `REVIEW_DIR` set to that directory, use these commands.
+The [offline review tool](../dataflow/pipelines/streaming/evaluation/review.py) issues a separate blank HTML or JSON copy per reviewer. Keep review files in a controlled directory outside Git. For browser review, set `REVIEW_DIR` to that directory and run the command once per person.
+
+```sh
+python3 -S -m dataflow.pipelines.streaming.evaluation.review sv --html > "${REVIEW_DIR:?}/sv-1.html"
+python3 -S -m dataflow.pipelines.streaming.evaluation.review sv --html > "${REVIEW_DIR:?}/sv-2.html"
+```
+
+Open each file offline. The question, follow-up, controls and guidance use the selected language. The reference details and editorial rationale retain the registered English wording. Source addresses appear as text. The form makes no requests. Check the original references separately before deciding. Choose `discovery` in place of the language for the English fictional household exercise.
+
+Rate each item independently. Leave uncertain fields blank and use **Save draft**. Reopen the original blank HTML copy and use **Open draft** to resume. Drafts contain the copy identifier, position, item identifiers and choices. Closing the page loses unsaved work. Once every field is complete, enter the actual review date and download the review. Compare those completed JSON downloads using their actual paths in the comparison command below. Reusing the same HTML file for two people produces duplicate copies that the comparison rejects.
+
+For reviewers who prefer to work directly in JSON, omit `--html`.
 
 ```sh
 python3 -m dataflow.pipelines.streaming.evaluation.review sv > "${REVIEW_DIR:?}/sv-1.json"

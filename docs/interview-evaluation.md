@@ -64,9 +64,28 @@ Each split contains 24 clear preferences, including eight firm ones, eight unres
 
 The second method missed the negation in English “never works nights” and treated French “sans l’imposer” as opposition to night work. The third method was written after inspecting these errors. It still missed an indirect expression of a strong preference in each language. The readers rely on a small vocabulary, assume one topic and cannot reliably interpret idioms, attribution or complex clauses. Evaluate fresh, independently authored excerpts before drawing conclusions. None of these methods can change profile fields, eligibility or ranking.
 
+### Offline evidence forms
+
+Both the preference and relocation exercises support an offline HTML form. The examples below issue a pair of French preference forms and a pair of Swedish relocation forms. Use a separate command for each reviewer to generate distinct copies.
+
+```sh
+review_dir="$(mktemp -d)"
+for reviewer in 1 2
+do
+  python3 -S -m dataflow.pipelines.streaming.evaluation.preference_review fr --html > "$review_dir/fr-$reviewer.html"
+  python3 -S -m dataflow.pipelines.streaming.evaluation.relocation_review sv --html > "$review_dir/sv-$reviewer.html"
+done
+```
+
+Each reviewer opens their own blank file. Select the numbered statements that support the decision, including both sides of any conflict. Every item requires at least one citation, a decision and a wording assessment. The browser never supplies the author's choice. The statement numbers always refer to the displayed current answers.
+
+Use **Save draft** before closing. Reopen the same blank HTML copy and use **Open draft** to resume. The browser keeps no automatic progress. A draft restores choices and citations only and cannot replace the exercise text. After all items have been rated, enter the review date and download the completed JSON file. Use the actual download paths in the corresponding comparison command below. Store files outside Git.
+
+The browser checks in `node scripts/registration-smoke/reading-review.cjs` exercise all four languages, keyboard controls, offline use, invalid citations and simulated disagreements. Independent language and content review remain outstanding.
+
 ### Independent preference review
 
-Issue each reviewer a separate file for the language they read. Use `en`, `sv`, `fr` or `ar`. Reviewers need to understand the second language in a mixed exchange or select `unsure`. Share only the blank sheet and the grading instructions below. Keep all copies outside the repository. Never substitute participant material.
+Issue each reviewer a separate file for the language they read. Use `en`, `sv`, `fr` or `ar`. Reviewers need to understand the second language in a mixed exchange or select `unsure`. Share only the blank sheet and the grading instructions below. Omit `--html` for direct JSON editing. Keep all copies outside the repository. Never substitute participant material.
 
 ```sh
 review_dir="$(mktemp -d)"
@@ -119,7 +138,7 @@ None of these methods can authorize relocation, fill in a preference or relax a 
 
 The [review tool](../dataflow/pipelines/streaming/evaluation/relocation_review.py) prepares eight fictional interviews per language. Each copy shows all current answers in order. It omits superseded answers, author decisions, selected evidence, split names and model predictions. A code derived from the visible question and answer text determines presentation order. The public fixtures remain accessible, so use reviewers who have not seen the labels. Some answers switch languages. Verify fluency in both languages and reviewer independence separately.
 
-Set `REVIEW_DIR` to a controlled directory outside Git. Issue each reviewer a separate copy. Use `en`, `sv`, `fr` or `ar`.
+Use the [offline evidence forms](#offline-evidence-forms) or issue blank JSON copies as shown below. Set `REVIEW_DIR` to a controlled directory outside Git. Issue each reviewer a separate copy. Use `en`, `sv`, `fr` or `ar`.
 
 ```sh
 python3 -m dataflow.pipelines.streaming.evaluation.relocation_review sv > "${REVIEW_DIR:?}/sv-move-1.json"

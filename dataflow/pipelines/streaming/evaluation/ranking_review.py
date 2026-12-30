@@ -1,16 +1,14 @@
 """Prepare or compare blind grades for complete fictional candidate pools."""
-import argparse
 from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
-from pathlib import Path
 from uuid import uuid4
 
 from . import calibration
 from .cases import Case, build_cases
 from .evidence import allowed
 from .experiment import ARMS, measure
-from .review_forms import read_reviews
+from .review_forms import read_reviews, review_cli
 from .topics import LANGUAGES
 
 DIRECTIONS = ("forward", "reverse", "mutual")
@@ -143,25 +141,7 @@ def compare(scope, sheets, *, today=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scope", choices=SCOPES)
-    parser.add_argument("sheets", nargs="*", type=Path)
-    parser.add_argument("--html", action="store_true", help="Print one new offline form instead of JSON")
-    args = parser.parse_args()
-    if args.html and args.sheets:
-        parser.error("Use --html only to issue a blank copy.")
-    try:
-        if args.html:
-            from .ranking_form import render
-            print(render(packet(args.scope)))
-            return
-        if args.sheets:
-            result = compare(args.scope, (path.read_bytes() for path in args.sheets))
-        else:
-            result = packet(args.scope)
-    except (ValueError, OSError, RecursionError):
-        parser.error("Use two or more distinct current copies with complete grades and wording assessments.")
-    print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
+    review_cli(__doc__, SCOPES, packet, compare)
 
 
 if __name__ == "__main__":

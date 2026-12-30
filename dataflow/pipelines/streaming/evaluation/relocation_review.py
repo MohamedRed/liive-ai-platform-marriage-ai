@@ -1,14 +1,12 @@
 """Blind review of fictional relocation answers. No participant or production inputs."""
-import argparse
 from dataclasses import replace
 from hashlib import sha256
 import json
-from pathlib import Path
 from uuid import uuid4
 
 from .relocation import ARMS, current, measure
 from .relocation_cases import samples
-from .review_forms import evidence_ratings, read_reviews
+from .review_forms import evidence_ratings, read_reviews, review_cli
 
 QUESTIONS = {
     "en": "Has the speaker clearly said they can move from Uppsala to Stockholm?",
@@ -107,18 +105,7 @@ def compare(language, sheets, *, today=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("language", choices=tuple(QUESTIONS))
-    parser.add_argument("sheets", nargs="*", type=Path)
-    args = parser.parse_args()
-    try:
-        if args.sheets:
-            result = compare(args.language, (path.read_bytes() for path in args.sheets))
-        else:
-            result = packet(args.language)
-    except (ValueError, OSError, RecursionError):
-        parser.error("Use two or more distinct current copies with dates, decisions, evidence and wording ratings.")
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    review_cli(__doc__, tuple(QUESTIONS), packet, compare)
 
 
 if __name__ == "__main__":

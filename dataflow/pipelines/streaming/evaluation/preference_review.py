@@ -1,15 +1,13 @@
 """Independent grading of the built-in preference excerpts, without showing proposed labels."""
-import argparse
 from dataclasses import replace
 import json
-from pathlib import Path
 from uuid import uuid4
 
 from .cases import SPLITS, opaque_id
 from .interview_turns import current
 from .preference import ARMS, LABELS, measure
 from .preference_cases import samples
-from .review_forms import evidence_ratings, read_reviews
+from .review_forms import evidence_ratings, read_reviews, review_cli
 from .topics import LANGUAGES
 
 
@@ -85,18 +83,7 @@ def compare(language, sheets, *, today=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("language", choices=LANGUAGES)
-    parser.add_argument("sheets", nargs="*", type=Path)
-    args = parser.parse_args()
-    try:
-        if args.sheets:
-            result = compare(args.language, (path.read_bytes() for path in args.sheets))
-        else:
-            result = packet(args.language)
-    except (ValueError, OSError, RecursionError):
-        parser.error("Use two or more distinct current copies with dates, decisions, evidence and wording ratings.")
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    review_cli(__doc__, LANGUAGES, packet, compare)
 
 
 if __name__ == "__main__":

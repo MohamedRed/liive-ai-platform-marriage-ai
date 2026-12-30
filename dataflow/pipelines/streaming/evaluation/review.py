@@ -1,11 +1,8 @@
 """Print offline review packets or compare completed copies against the exact current edition."""
-import argparse
-import json
-from pathlib import Path
 from uuid import uuid4
 
 from .discovery import exercise, report, review_sheet
-from .review_forms import read_reviews
+from .review_forms import read_reviews, review_cli
 from .knowledge import LANGUAGES, VERSION, catalogue
 
 CRITERIA = ("source_fit", "wording", "cultural_fit", "safety", "voluntary", "follow_up")
@@ -71,18 +68,7 @@ def compare(scope, sheets, *, today=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scope", choices=(*LANGUAGES, DISCOVERY))
-    parser.add_argument("sheets", nargs="*", type=Path)
-    args = parser.parse_args()
-    try:
-        if args.sheets:
-            result = compare(args.scope, (path.read_bytes() for path in args.sheets))
-        else:
-            result = packet(args.scope)
-    except (ValueError, OSError, RecursionError):
-        parser.error("Use two or more distinct, complete, current review packets with boolean ratings and dates.")
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    review_cli(__doc__, (*LANGUAGES, DISCOVERY), packet, compare)
 
 
 if __name__ == "__main__":
