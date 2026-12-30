@@ -1,0 +1,40 @@
+name: Matching infrastructure
+
+on:
+  pull_request:
+    branches: [before-release]
+    paths:
+      - '.github/workflows/matching-infrastructure.yml'
+      - 'infrastructure/terraform/matching/**'
+  push:
+    branches: [before-release, 'codex/**']
+    paths:
+      - '.github/workflows/matching-infrastructure.yml'
+      - 'infrastructure/terraform/matching/**'
+
+permissions:
+  contents: read
+
+jobs:
+  route:
+    name: Validate the matching topic with a mock provider
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infrastructure/terraform/matching
+    env:
+      CHECKPOINT_DISABLE: "1"
+      TF_IN_AUTOMATION: "true"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false -lockfile=readonly
+      - run: terraform validate
+      - run: terraform test
