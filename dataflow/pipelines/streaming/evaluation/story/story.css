@@ -6,7 +6,7 @@ header { justify-content: space-between; margin-block: 1.5rem 2rem }
 strong, h1 { font-family: Georgia, serif }
 strong { font-size: 1.375rem }
 h1 { font-size: clamp(2rem, 5vw, 3.35rem); line-height: 1.18; font-weight: 500; margin-block: 0 1rem }
-h2 { font-size: 1.25rem; line-height: 1.5; margin-block: 1.5rem .35rem }
+h2 { font-size: 1.25rem; line-height: 1.5; margin-block: 1.5rem .35rem; scroll-margin-block: 1.5rem }
 p { margin-block: 0 1rem }
 :lang(ar) { line-height: 1.85 }
 select,button { background: transparent; color: inherit; border: none; font: inherit; font-size: 1rem;
@@ -16,7 +16,11 @@ button:hover { background: #e7e7de }
 .primary { padding-inline: 1.4rem; background: #125451; color: white; font-weight: 600 }
 .primary:hover { background: #103f3d }
 :focus-visible { outline: 3px solid #985620; outline-offset: 3px }
-article:focus,h2:focus { outline: none }
+h1,h2,p,button,strong { overflow-wrap: anywhere }
+@media (forced-colors: active) {
+  button,select { border: 1px solid ButtonText }
+  :focus-visible { outline-color: Highlight }
+}
 figure { margin: 1.15rem 0 0; position: relative; overflow: hidden; border-radius: .65rem; aspect-ratio: 12/5 }
 figure img { display: block; width: 100%; position: absolute; inset: 0; }
 #train { width: 58%; top: 42%; left: 18% }

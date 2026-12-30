@@ -50,6 +50,8 @@ For cultural usefulness, give independent reviewers the same shuffled, blinded `
 
 This [offline story](../dataflow/pipelines/streaming/evaluation/story/index.html) has three scenes set in Uppsala. The reader considers a visit, learns of a cancellation and then hears about a night shift. The prompts invite reflection as each piece of context arrives. Readers can go back, skip the entire story or read again. No response is requested by the software, scored, saved or sent. This exercise is separate from participant interviews and matching.
 
-Text is the default. All four languages use the same original artwork and the same story across formats. Animation requires pressing play and can be paused or replayed. The silent train arrives in seven seconds. Switching formats or languages stops motion and keeps the current scene.
+Text is the default. All four languages use the same original artwork and the same story across formats. Animation requires pressing play and can be paused or replayed. The silent train arrives in seven seconds. Switching formats or languages stops motion and keeps the current scene. Motion pauses when the page is hidden or the system starts requesting reduced motion. Returning to the page never starts the train automatically.
+
+Scene changes move keyboard focus to the new heading. Tab reaches the next action. Skip moves focus to Read again without asking the closing question. The browser check exercises these paths with forced colors, reflow at 320 pixels with doubled text size, language changes and right-to-left layout. Screen reader announcements and comprehension still need human review.
 
 Run `node scripts/registration-smoke/story.cjs` with the smoke package installed. The check serves the local files through intercepted Chromium requests and tests English, Swedish, French and RTL Arabic. Use `JM_CHROMIUM` for an explicit Chromium binary. No account or server is needed.

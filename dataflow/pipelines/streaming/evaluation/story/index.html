@@ -14,10 +14,10 @@
 <header>
   <strong>Just Married</strong>
   <select id="language" dir="auto" aria-label="Language">
-    <option value="en">English</option>
-    <option value="sv">Svenska</option>
-    <option value="fr">Français</option>
-    <option value="ar">العربية</option>
+    <option value="en" lang="en">English</option>
+    <option value="sv" lang="sv">Svenska</option>
+    <option value="fr" lang="fr">Français</option>
+    <option value="ar" lang="ar">العربية</option>
   </select>
 </header>
 <main>
@@ -29,15 +29,15 @@
         <option value="art"></option>
         <option value="motion"></option>
       </select>
-      <button type="button" id="play" hidden></button>
+      <button type="button" id="play" aria-controls="illustration" hidden></button>
     </div>
-    <figure hidden>
+    <figure id="illustration" hidden>
       <img id="art" src="winter.svg" alt="">
       <img id="train" src="train.svg" alt="">
       <img id="table" src="tea.svg" alt="">
     </figure>
-    <article tabindex="-1" aria-live="polite" aria-atomic="true">
-      <h2 id="chapter"></h2>
+    <article aria-labelledby="chapter">
+      <h2 id="chapter" tabindex="-1"></h2>
       <p id="scene"></p>
       <p id="reflect"></p>
     </article>

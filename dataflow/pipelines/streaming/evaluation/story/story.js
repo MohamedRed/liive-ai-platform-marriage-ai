@@ -3,7 +3,6 @@
 const byId = id => document.getElementById(id);
 const { documentElement } = document;
 const figure = document.querySelector('figure');
-const article = document.querySelector('article');
 const mode = byId('mode');
 const language = byId('language');
 const play = byId('play');
@@ -42,7 +41,7 @@ function move(index) {
   finished = index === editions[language.value].pages.length;
   if (!finished) page = index;
   render();
-  (finished ? byId('done') : article).focus();
+  byId(finished ? 'done' : 'chapter').focus();
 }
 
 play.onclick = () => {
@@ -63,8 +62,16 @@ byId('train').onanimationend = () => {
   play.textContent = editions[language.value].replay;
 };
 
+function pause() {
+  if (figure.classList.contains('playing')) play.click();
+}
+
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && figure.classList.contains('playing')) play.click();
+  if (document.hidden) pause();
+});
+window.addEventListener('pagehide', pause);
+window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', event => {
+  if (event.matches) pause();
 });
 byId('back').onclick = () => move(page - 1);
 byId('next').onclick = () => move(page + 1);
