@@ -6,6 +6,7 @@ import {DashboardLayout} from 'src/layouts/dashboard';
 
 import {LoadingScreen} from 'src/components/loading-screen';
 
+import { participantRoutes } from './participants';
 import {AuthGuard} from 'src/auth/guard';
 import { OnboardingGuard } from 'src/auth/guard/onboarding-guard';
 
@@ -66,7 +67,6 @@ const ChatPage = lazy(() => import('src/pages/dashboard/chat'));
 const MailPage = lazy(() => import('src/pages/dashboard/mail'));
 const CalendarPage = lazy(() => import('src/pages/dashboard/calendar'));
 const KanbanPage = lazy(() => import('src/pages/dashboard/kanban'));
-const AssistantPage = lazy(() => import('src/pages/dashboard/assistant'));
 const BuilderPage = lazy(() => import('src/pages/builder/index'));
 // Test render page by role
 const PermissionDeniedPage = lazy(() => import('src/pages/dashboard/permission'));
@@ -77,8 +77,6 @@ const BlankPage = lazy(() => import('src/pages/dashboard/blank'));
 const TestNewsRoutePage = lazy(() => import('src/routes/test-news-route'));
 // Profile
 const ProfilePage = lazy(() => import('src/pages/dashboard/profile/profile'));
-// Onboarding
-const OnboardingPage = lazy(() => import('src/pages/dashboard/onboarding'));
 // Health
 const HealthPage = lazy(() => import('src/pages/dashboard/health'));
 // Meal Planning
@@ -114,28 +112,7 @@ const layoutContent = (
 );
 
 export const dashboardRoutes = [
-  {
-    path: 'dashboard/assistant',
-    element: (
-      <AuthGuard>
-        <OnboardingGuard pending={<LoadingScreen />}>
-          <Suspense fallback={<LoadingScreen />}>
-            <AssistantPage />
-          </Suspense>
-        </OnboardingGuard>
-      </AuthGuard>
-    ),
-  },
-  {
-    path: 'dashboard/onboarding',
-    element: (
-      <AuthGuard>
-        <Suspense fallback={<LoadingScreen />}>
-          <OnboardingPage />
-        </Suspense>
-      </AuthGuard>
-    ),
-  },
+  ...participantRoutes,
   {
     path: 'dashboard',
     element: CONFIG.auth.skip 

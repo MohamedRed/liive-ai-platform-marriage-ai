@@ -70,27 +70,6 @@ export const Logo = forwardRef<HTMLDivElement, LogoProps>(
       </svg>
     );
 
-    const logo1 = (
-      <svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 512 512">
-        <defs>
-          <linearGradient id="gradient-1" x1="100%" x2="50%" y1="9.946%" y2="50%">
-            <stop offset="0%" stopColor="#004B50"/>
-            <stop offset="100%" stopColor="#00A76F"/>
-          </linearGradient>
-          <linearGradient id="gradient-2" x1="50%" x2="50%" y1="0%" y2="100%">
-            <stop offset="0%" stopColor="#5BE49B"/>
-            <stop offset="100%" stopColor="#00A76F"/>
-          </linearGradient>
-        </defs>
-
-        <text x="50%" y="50%" dominantBaseline="middle" textAnchor="middle"
-              fontFamily="Arial, sans-serif" fontSize="120" fill="url(#gradient-1)" fontWeight="bold">
-          Liive
-        </text>
-      </svg>
-
-    );
-
     return (
       <NoSsr
         fallback={

@@ -12,6 +12,13 @@ on:
       - 'public/manifest.json'
       - 'public/icons/jm-*.png'
       - 'vite.config.ts'
+      - 'vite.just-married.config.ts'
+      - 'tsconfig.just-married.json'
+      - 'deploy.sh'
+      - 'scripts/deployment/deploy.sh'
+      - 'scripts/deployment/hosting*.cjs'
+      - 'firebase.json'
+      - 'yarn.lock'
       - 'functions-nodejs/**'
       - 'functions-python/video_authorization.py'
       - 'functions-python/video_token.py'
@@ -37,6 +44,13 @@ on:
       - 'public/manifest.json'
       - 'public/icons/jm-*.png'
       - 'vite.config.ts'
+      - 'vite.just-married.config.ts'
+      - 'tsconfig.just-married.json'
+      - 'deploy.sh'
+      - 'scripts/deployment/deploy.sh'
+      - 'scripts/deployment/hosting*.cjs'
+      - 'firebase.json'
+      - 'yarn.lock'
       - 'functions-nodejs/**'
       - 'functions-python/video_authorization.py'
       - 'functions-python/video_token.py'
@@ -57,6 +71,42 @@ permissions:
   contents: read
 
 jobs:
+  participant-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: yarn
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check deployment failures with local stand-ins
+        run: node --test scripts/deployment/hosting.test.cjs
+      - name: Install locked web dependencies
+        run: |
+          yarn install --frozen-lockfile --ignore-scripts --non-interactive
+          npm --prefix scripts/registration-smoke ci --ignore-scripts --no-audit --no-fund
+      - name: Check the isolated participant build and installability
+        env:
+          VITE_FIREBASE_PROJECT_ID: demo-just-married
+          VITE_FIREBASE_API_KEY: demo-key
+          VITE_FIREBASE_APPID: demo-app
+          VITE_FIREBASE_AUTH_DOMAIN: localhost
+        run: ./deploy.sh --project demo-just-married --check-only
+      - name: Verify the compiled participant routes against local Firebase emulators
+        run: |
+          npm --prefix functions-nodejs install --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+          npm --prefix functions-nodejs run build
+          functions-nodejs/node_modules/.bin/firebase emulators:exec --only auth,firestore \
+            --config firebase.registration.json --project demo-just-married \
+            'node scripts/registration-smoke/compiled-account.cjs'
+
   voice-container:
     runs-on: ubuntu-latest
     timeout-minutes: 12

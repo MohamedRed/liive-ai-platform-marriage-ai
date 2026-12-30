@@ -23,6 +23,7 @@ export default defineConfig({
       manifest: false,
       workbox: {
         navigateFallbackDenylist: [/^\/__(?:\/|$)/, /^\/jm-alerts(?:\/|$)/],
+        globPatterns: ['**/*.{js,wasm,css,html}', 'icons/jm-*.png', 'manifest.json'],
         globIgnores: ['**/node_modules/**', 'jm-alerts/**'],
       },
     })

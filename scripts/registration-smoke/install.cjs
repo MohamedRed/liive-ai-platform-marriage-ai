@@ -30,6 +30,7 @@ if (built) {
   for (const icon of manifest.icons) assert.ok(worker.includes(icon.src.slice(1)));
   assert.ok(worker.includes('manifest.json'));
   assert.ok(!worker.includes('jm-alerts/worker.js'));
+  assert.ok(readFileSync(join(root, 'jm-alerts/worker.js'), 'utf8').includes('account_update'));
   const entry = html.match(/<script [^>]*type="module"[^>]*src="(\/assets\/[^"]+\.js)"/);
   assert.ok(entry);
   const script = readFileSync(join(root, entry[1]), 'utf8');

@@ -5,7 +5,8 @@ import { AuthSplitLayout } from 'src/layouts/auth-split';
 
 import { SplashScreen } from 'src/components/loading-screen';
 
-import { AuthGuard, GuestGuard } from 'src/auth/guard';
+import { authFirebase } from './participants';
+import { GuestGuard } from 'src/auth/guard';
 
 // ----------------------------------------------------------------------
 
@@ -100,51 +101,6 @@ const authAmplify = {
           <Amplify.UpdatePasswordPage />
         </AuthSplitLayout>
       ),
-    },
-  ],
-};
-
-/** **************************************
- * Firebase
- *************************************** */
-const Firebase = {
-  Participation: lazy(() => import('src/sections/auth/firebase/registration/participation')),
-  SignInPage: lazy(() => import('src/pages/auth/firebase/sign-in')),
-  SignUpPage: lazy(() => import('src/pages/auth/firebase/sign-up')),
-  VerifyPage: lazy(() => import('src/pages/auth/firebase/verify')),
-  ResetPasswordPage: lazy(() => import('src/pages/auth/firebase/reset-password')),
-};
-
-const authFirebase = {
-  path: 'firebase',
-  children: [
-    {
-      path: 'participation',
-      element: <AuthGuard><Firebase.Participation /></AuthGuard>,
-    },
-    {
-      path: 'sign-in',
-      element: (
-        <GuestGuard>
-          <Firebase.SignInPage />
-        </GuestGuard>
-      ),
-    },
-    {
-      path: 'sign-up',
-      element: (
-        <GuestGuard>
-          <Firebase.SignUpPage />
-        </GuestGuard>
-      ),
-    },
-    {
-      path: 'verify',
-      element: <Firebase.VerifyPage />,
-    },
-    {
-      path: 'reset-password',
-      element: <Firebase.ResetPasswordPage />,
     },
   ],
 };

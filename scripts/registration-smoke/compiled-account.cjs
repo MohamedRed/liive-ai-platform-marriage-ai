@@ -31,7 +31,7 @@ function compile(dir) {
         \`;
       },
     };
-    await build({ envDir: false, plugins: [emulator], logLevel: 'error',
+    await build({ configFile: 'vite.just-married.config.ts', plugins: [emulator], logLevel: 'error',
       build: { outDir: process.env.OUT, emptyOutDir: true } });
   `], {
     cwd: resolve(__dirname, '../..'),
@@ -62,6 +62,16 @@ async function check(page, fixture, root) {
     return route.fulfill({ path: file });
   });
 
+  for (const [width, lang] of locales) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(origin + '/dashboard/banking?lang=' + lang);
+    await page.locator('main.jm-access[lang=' + lang + '] .jm-sign-in a').waitFor();
+    assert.equal(new URL(page.url()).pathname, '/404');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (process.env.CAPTURE_DIR) {
+      await page.screenshot({ path: join(process.env.CAPTURE_DIR, 'missing-' + lang + '.png'), fullPage: true });
+    }
+  }
   const user = await account(fixture);
   await fixture.provider.start(user.uid);
   await fixture.provider.finish(user.uid, 27);
@@ -118,6 +128,10 @@ async function main() {
   let fixture;
   try {
     compile(dir);
+    assert.ok(statSync(join(dir, 'jm-alerts/worker.js')).isFile());
+    for (const folder of ['assets/images', 'logo', 'fonts']) {
+      assert.equal(statSync(join(dir, folder), { throwIfNoEntry: false }), undefined);
+    }
     fixture = await start({ applicationHtml: readFileSync(join(dir, 'index.html')) });
     browser = await chromium.launch({ headless: true,
       ...(process.env.JM_CHROMIUM ? { executablePath: process.env.JM_CHROMIUM } : { channel: 'chrome' }) });
