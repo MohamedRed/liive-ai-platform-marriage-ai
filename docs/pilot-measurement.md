@@ -18,6 +18,14 @@ The proposed audit compares mutually reported marriage with mutually reported en
 
 Each participant can occur only once in this conservative design. Predictions must precede observations. Development observations end before the cutoff. Holdout predictions begin at or after it. Reject observations crossing that boundary. Both splits must meet the reviewed reference shares and support requirements. Compare frozen simple and incumbent probability baselines on identical pairs using mean squared probability error (Brier score, lower is better). Keep interview coverage separate.
 
-A caller-provided label or consent string cannot prove provenance. Verify source authenticity, separate consent records, lawful retention, representative sampling, outcome validity, frozen predictions and independent review before considering specialist training. There is no approved study or outcome dataset. Test values exercise rejection paths and arithmetic only.
+### Offline provenance check
+
+The [signature check](../dataflow/pipelines/streaming/evaluation/provenance.py) exercises independent review, forecast and grant-registry signatures and a distinct verification key for each subject. Call `verified_audit` with the trusted public keys separately from the evidence. It verifies a protocol approved before prediction. Each frozen forecast binds the protocol, two subjects, grant receipts, stratum, timestamp and both predictions. Each subject signs their own report and time for that exact forecast. Both times must follow prediction. The later report establishes when the pair's observation becomes available.
+
+The verifier generates a new challenge for each audit. The grant registry must sign this challenge, the audit time and the exact set of current grants. Replaying a previous response fails even within the same clock interval. A valid signature for a revoked grant still fails the underlying consent check. The result contains aggregate metrics and an explicit prohibition on training.
+
+Run `python3 -m unittest dataflow.pipelines.streaming.tests.test_provenance` in the matching environment. The test uses the installed `cryptography` library and temporary Ed25519 keys in memory. It never writes keys or a study dataset.
+
+These signatures can establish which supplied key authenticated a statement. Key ownership, reliable timestamps, complete sampling, the truth of a report and lawful use all need independent verification. The local protocol has no trust registry or real signers. A caller-provided label or consent string cannot prove provenance. Verify source authenticity, separate consent records, lawful retention, representative sampling, outcome validity, frozen predictions and independent review before considering specialist training. There is no approved study or outcome dataset. Test values exercise rejection paths and arithmetic only.
 
 Run `python3 -m unittest dataflow.pipelines.streaming.tests.test_pilot dataflow.pipelines.streaming.tests.test_research` in the matching environment.

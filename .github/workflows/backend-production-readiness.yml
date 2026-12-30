@@ -123,6 +123,7 @@ jobs:
           python3 -m unittest dataflow.pipelines.streaming.tests.test_visibility -v
           python3 -m unittest dataflow.pipelines.streaming.tests.test_pilot -v
           python3 -m unittest dataflow.pipelines.streaming.tests.test_research -v
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_provenance -v
           python3 -m unittest dataflow.pipelines.streaming.tests.test_compatibility_benchmark -v
           python3 -m dataflow.pipelines.streaming.scripts.run_compatibility_benchmark
 

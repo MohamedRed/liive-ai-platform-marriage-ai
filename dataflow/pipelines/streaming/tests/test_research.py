@@ -5,17 +5,22 @@ from unittest import TestCase
 from ..evaluation.research import Grant, Observation, Protocol, audit
 
 
+def example():
+    consent = "research-v1"
+    design = Protocol(consent, 10, 20, 2, 1, (("A", 0.5), ("B", 0.5)), 0.1)
+    rows = [
+        Observation((str(i), str(i + 4)), (consent, consent), (f"r{i}", f"r{i + 4}"),
+                    "verified-mutual-report",
+                    "AB"[i % 2], t, t + 1, (("married", "ended")[i % 2],) * 2, 0.5, 0.25)
+        for i, t in enumerate((2, 4, 10, 19))
+    ]
+    grants = {str(n): Grant(str(n), f"r{n}", consent, 1, 25, None) for n in range(8)}
+    return design, rows, grants
+
+
 class StudyChecks(TestCase):
     def setUp(self):
-        consent = "research-v1"
-        self.design = Protocol(consent, 10, 20, 2, 1, (("A", 0.5), ("B", 0.5)), 0.1)
-        self.rows = [
-            Observation((str(i), str(i + 4)), (consent, consent), (f"r{i}", f"r{i + 4}"),
-                        "verified-mutual-report",
-                        "AB"[i % 2], t, t + 1, (("married", "ended")[i % 2],) * 2, 0.5, 0.25)
-            for i, t in enumerate((2, 4, 10, 19))
-        ]
-        self.grants = {str(n): Grant(str(n), f"r{n}", consent, 1, 25, None) for n in range(8)}
+        self.design, self.rows, self.grants = example()
 
     def test_reports_only_aggregate_baseline_errors(self):
         result = audit(self.design, self.rows, self.grants, checked_at=21)
