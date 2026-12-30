@@ -4,6 +4,8 @@ A participant chooses a wali they already know. Just Married sends no invitation
 
 ## Private exchange
 
+Every invitation, claim, attestation and final confirmation requires a session with verified email or a verified phone sign-in. If the caller loses verification, the server leaves pending codes unchanged. Both people can still view their own assignments, cancel an invitation or revoke a link.
+
 1. A participant with current adult identity evidence opens **Wali relationship**, chooses the relationship and creates an invitation. Share the code privately with the intended wali. It expires after 24 hours. Only one invitation can be pending per participant.
 2. The recipient verifies their email or phone, signs in and chooses **I have a wali invitation** before starting participant identity verification. They enter the code and independently choose the relationship. Choosing **Use this account as a wali** dedicates that account to the wali role. It is ineligible for matching, even after a relationship ends. An existing wali can also claim an invitation. A participant with an identity session, preferences, active matching, answers or an active relationship cannot switch roles this way.
 3. The wali completes their own adult identity check, returns to **Wali relationship**, reviews the relationship and explicitly confirms. They give the new return code to the inviting participant privately. Regenerating a return code invalidates the previous one.

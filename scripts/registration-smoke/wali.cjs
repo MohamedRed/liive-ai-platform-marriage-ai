@@ -48,7 +48,10 @@ async function checkWali(fixture) {
   const queue = db.doc('MATCHING_REFRESH_QUEUE/' + uid);
   const original = (await queue.get()).get('requestId');
   await assert.rejects(run(uid, 'invite', { userId: other, relationship: 'father' }), { code: 'invalid-argument' });
-  const expired = await invite();
+  await denied(run(uid, 'invite', { relationship: 'brother' }, { email_verified: false }));
+  assert.equal((await privateRow.get()).exists, false);
+  const phone = { firebase: { sign_in_provider: 'phone' }, phone_number: '+16505550123' };
+  const expired = await run(uid, 'invite', { relationship: 'brother' }, phone);
   await privateRow.update({ expiresAt: new Date(0) });
   await denied(claim(wali, expired.code));
   assert.deepEqual(await list(uid), []);
@@ -80,7 +83,10 @@ async function checkWali(fixture) {
   await denied(attest(uid, claimed.reference));
   await denied(attest(other, claimed.reference));
   await denied(remove(other, claimed.reference));
-  const first = await attest(wali, claimed.reference);
+  const consent = { reference: claimed.reference, confirmRelationship: true };
+  await denied(run(wali, 'attest', consent, {}));
+  assert.deepEqual(await list(wali), [claimed]);
+  const first = await run(wali, 'attest', consent, phone);
   await denied(attest(wali, claimed.reference));
   const [renew] = await list(wali);
   const second = await attest(wali, renew.reference);
@@ -88,6 +94,10 @@ async function checkWali(fixture) {
   const [pending] = await list(uid);
   assert.equal(pending.stage, 'answered');
   assert.equal(JSON.stringify((await privateRow.get()).data()).includes(second.code), false);
+  const approve = { reference: pending.reference, code: second.code, confirmRelationship: true };
+  await denied(run(uid, 'confirm', approve, { phone_number: phone.phone_number }));
+  assert.deepEqual(await list(uid), [pending]);
+  assert.equal((await link.get()).exists, false);
   await denied(confirm(uid, pending.reference, first.code));
   await denied(confirm(other, pending.reference, second.code));
   await denied(confirm(wali, pending.reference, second.code));
@@ -101,7 +111,10 @@ async function checkWali(fixture) {
   assert.equal(linked.stage, 'linked');
   await denied(invite());
   await denied(remove(other, linked.reference));
-  await remove(wali, linked.reference);
+  const revokedContact = await run(wali, 'list', {}, {});
+  assert.equal(revokedContact.canClaim, false);
+  assert.deepEqual(revokedContact.assignments, [linked]);
+  await run(wali, 'remove', { reference: linked.reference }, {});
   assert.equal((await link.get()).get('status'), 'revoked');
   assert.notEqual((await queue.get()).get('requestId'), updated);
   await denied(remove(uid, linked.reference));
@@ -114,7 +127,7 @@ async function checkWali(fixture) {
   await provider.deliver(session, 'redacted');
   assert.equal((await run(wali, 'list')).verified, false);
   await denied(confirm(uid, latest, answer.code));
-  await remove(uid, latest);
+  await run(uid, 'remove', { reference: latest }, {});
   assert.deepEqual(await list(wali), []);
   console.log('Wali invitation, role isolation, independent attestations, replay, expiry and revocation passed.');
 }

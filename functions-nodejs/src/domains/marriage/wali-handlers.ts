@@ -89,11 +89,9 @@ async function confirm(db: Firestore, tx: Transaction, uid: string, data: Extrac
 }
 
 async function manage(db: Firestore, tx: Transaction, uid: string, data: Command, contact: boolean) {
+  if (data.action !== "list" && data.action !== "remove") ensure(contact);
   if (data.action === "invite") return invite(db, tx, uid, data.relationship);
-  if (data.action === "claim") {
-    ensure(contact);
-    return claim(db, tx, uid, data);
-  }
+  if (data.action === "claim") return claim(db, tx, uid, data);
   if (data.action === "confirm") return confirm(db, tx, uid, data);
   const role = await subject(db, uid, tx);
   const rows = await assignments(db, tx, uid, role);
