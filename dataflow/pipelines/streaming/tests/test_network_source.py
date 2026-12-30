@@ -40,6 +40,7 @@ class NetworkSourceTests(TestCase):
         self.docs = {
             ("QAS", "a"): {"userId": "a", "questions": {}},
             ("USER_INFO", "a"): self.profile,
+            ("USER_INFO", "w"): {"userId": "w"},
             ("WALI_INFO", "w"): {"waliId": "w"},
             ("ID_VERIFICATIONS", "a"): identity("userId", "a"),
             ("ID_VERIFICATIONS", "w"): identity("waliId", "w"),
@@ -69,6 +70,7 @@ class NetworkSourceTests(TestCase):
         self.assertTrue(before["eligible"])
         self.rows = [snapshot("a_w2", {**self.relation, "waliId": "w2"})]
         self.docs["ID_VERIFICATIONS", "w2"] = identity("waliId", "w2")
+        self.docs["USER_INFO", "w2"] = {"userId": "w2"}
         self.docs["WALI_INFO", "w2"] = {"waliId": "w2"}
         after = self.source()
         self.assertTrue(after["eligible"])
@@ -97,8 +99,11 @@ class NetworkSourceTests(TestCase):
         self.docs["WALI_INFO", "a"] = {"waliId": "a"}
         self.assertFalse(self.source()["eligible"])
         del self.docs["WALI_INFO", "a"]
-        self.docs["USER_INFO", "w"] = {"userMetadata": {"isDeleted": True}}
-        self.assertFalse(self.source()["eligible"])
+        for profile in (None, {}, {"userId": "wrong"}, {"userId": "w", "status": "suspended"},
+                        {"userId": "w", "userMetadata": {"isDeleted": True}}):
+            with self.subTest(profile=profile):
+                self.docs["USER_INFO", "w"] = profile
+                self.assertFalse(self.source()["eligible"])
 
     def test_wali_account_and_four_distinct_roles_required(self):
         a = self.source()

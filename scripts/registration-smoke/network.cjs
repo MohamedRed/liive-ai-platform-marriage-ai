@@ -98,6 +98,22 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
   await provider.deliver(adult, 'processing');
   assert.equal((await queue.get()).get('requestId'), enrolled);
   assert.deepEqual((await proof.get()).data(), verified);
+  const { member } = backend('./lib/domains/marriage/pair-evidence');
+  const current = () => db.runTransaction(tx => member(db, tx, invited), { readOnly: true });
+  const waliProfile = db.doc('USER_INFO/' + wali);
+  const registered = (await waliProfile.get()).data();
+  assert.equal((await current()).wali, wali);
+  for (const profile of [null, { ...registered, userId: direct }, { ...registered, status: 'suspended' }]) {
+    if (profile) await waliProfile.set(profile);
+    else await waliProfile.delete();
+    assert.equal(await current(), null);
+    probe('unavailableWali');
+    if (!profile || profile.userId !== wali) {
+      await assert.rejects(invoke('manageWali', wali, { action: 'list' }), { code: 'failed-precondition' });
+    }
+  }
+  await waliProfile.set(registered);
+  assert.equal((await current()).wali, wali);
   probe('enrolled');
 
   const stale = await introductions(db, direct, invited, wa, wali, probe);

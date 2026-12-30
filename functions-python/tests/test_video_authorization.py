@@ -1,9 +1,10 @@
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest import TestCase
 
 from supervision import PresenceGate
 from video_authorization import (
-    MatchVideoAuthorizationError, approval_roles, current_day, parse_supervised_video_request, room_name,
+    MatchVideoAuthorizationError, approval_roles, current_day, member_stamp, parse_supervised_video_request, room_name,
 )
 
 
@@ -12,7 +13,7 @@ class SupervisedVideoAuthorizationTests(TestCase):
         self.revision = "a" * 64
         self.approved = {
             "members": ["a", "b"], "walis": ["c", "d"], "revision": self.revision,
-            "acceptedBy": ["b", "a"], "approvedBy": ["c", "d"],
+            "acceptedBy": ["b", "a"], "approvedBy": ["c", "d"], "notify": [],
         }
 
     def test_only_revision_allowed(self):
@@ -27,12 +28,38 @@ class SupervisedVideoAuthorizationTests(TestCase):
         for change in ({"revision": "b" * 64}, {"closed": "unmatched"}, {"approvedBy": ["d"]},
                        {"approvedBy": ["c", "c"]}, {"acceptedBy": ["a"]}, {"acceptedBy": "ab"},
                        {"walis": ["a", "d"], "approvedBy": ["a", "d"]},
+                       {"notify": None}, {"notify": ["a", "a"]}, {"notify": ["c"]}, {"notify": [[]]},
                        {"members": ["a", "a"], "acceptedBy": ["a", "a"]}):
             with self.assertRaises(MatchVideoAuthorizationError):
                 approval_roles({**self.approved, **change}, self.revision)
         legacy = {"matches": [{"status": "accepted", "acceptance": {"waliId": "c"}}]}
         with self.assertRaises(MatchVideoAuthorizationError):
             approval_roles(legacy, self.revision)
+
+    def test_stamp_requires_each_role_and_profile_owner(self):
+        now = datetime.now(timezone.utc)
+
+        def snapshot(key, **data):
+            return SimpleNamespace(id=key, to_dict=lambda: data, update_time=now)
+
+        link = snapshot("a_c", userId="a", waliId="c")
+        proof = {"checkedAt": now}
+        docs = {
+            ("QAS", "a"): snapshot("a", userId="a"),
+            ("USER_INFO", "a"): snapshot("a", userId="a"),
+            ("USER_INFO", "c"): snapshot("c", userId="c"),
+            ("WALI_INFO", "c"): snapshot("c", waliId="c"),
+            ("ID_VERIFICATIONS", "a"): snapshot("a", userId="a", ageProof=proof),
+            ("ID_VERIFICATIONS", "c"): snapshot("c", waliId="c", ageProof=proof),
+        }
+        self.assertEqual(len(member_stamp("a", "b", link, docs, now)), 64)
+        for key in docs:
+            for replacement in (None, snapshot(key[1], userId="other", waliId="other", ageProof=proof)):
+                with self.subTest(key=key), self.assertRaises(MatchVideoAuthorizationError):
+                    member_stamp("a", "b", link, {**docs, key: replacement}, now)
+        both = snapshot("c", userId="c", waliId="c", ageProof=proof)
+        with self.assertRaises(MatchVideoAuthorizationError):
+            member_stamp("a", "b", link, {**docs, ("ID_VERIFICATIONS", "c"): both}, now)
 
     def test_clock_boundaries(self):
         checked = datetime(2028, 2, 29, 23, 59, 59, tzinfo=timezone.utc)

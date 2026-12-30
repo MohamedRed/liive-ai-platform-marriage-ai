@@ -40,6 +40,9 @@ def approval_roles(record, revision):
         require(isinstance(roles, list) and len(roles) == 2 and all(map(identifier, roles)))
         require(isinstance(consent, list) and len(consent) == 2 and all(map(identifier, consent)))
         require(roles == sorted(consent))
+    notify = record.get("notify")
+    require(isinstance(notify, list) and all(map(identifier, notify)))
+    require(len(set(notify)) == len(notify) and set(notify) <= set(members))
     require(len(set(members + walis)) == 4)
     return tuple(members + walis)
 
@@ -65,25 +68,36 @@ def member_stamp(user, other, relation, documents, now):
         snapshot = doc(collection, uid)
         return snapshot.update_time.isoformat() if snapshot is not None else None
 
-    def proof(uid):
-        snapshot = doc("ID_VERIFICATIONS", uid)
+    def owned(collection, uid, field="userId"):
+        snapshot = doc(collection, uid)
         require(snapshot is not None)
-        return current_day(snapshot.to_dict(), now)
+        data = snapshot.to_dict()
+        require(isinstance(data, dict) and data.get(field) == uid)
+        return data
+
+    def proof(uid, role):
+        data = owned("ID_VERIFICATIONS", uid, role)
+        require(not ("userId" in data and "waliId" in data))
+        return current_day(data, now)
 
     require(doc("WALI_INFO", user) is None)
     exclusions = doc("MATCH_EXCLUSIONS", user)
     if exclusions is not None:
         blocked = exclusions.to_dict().get("excluded")
         require(isinstance(blocked, list) and all(map(identifier, blocked)) and other not in blocked)
-    day = proof(user)
-    proof(wali)
+    owned("QAS", user)
+    owned("USER_INFO", user)
+    owned("USER_INFO", wali)
+    owned("WALI_INFO", wali, "waliId")
+    day = proof(user, "userId")
+    proof(wali, "waliId")
     versions = [
         version("QAS", user), version("USER_INFO", user), version("ID_VERIFICATIONS", user),
         sha256(relation.id.encode()).hexdigest(), relation.update_time.isoformat(),
         version("ID_VERIFICATIONS", wali), f"age-v1:1:{day}:1", version("WALI_INFO", wali),
         version("USER_INFO", wali), "confirmed-v1",
     ]
-    require(all(versions[:8]))
+    require(all(versions))
     return digest([user, versions])
 
 
@@ -130,8 +144,9 @@ def authorize_supervised_video_room(db, revision, caller):
         require({link.to_dict()["waliId"] for link in relationships} == set(roles[2:]))
         keys.update((name, uid) for uid in roles for name in ("WALI_INFO", "USER_INFO", "ID_VERIFICATIONS"))
         refs = [db.collection(name).document(uid) for name, uid in keys]
-        # The relay needs update times, clock evidence and exclusions only.
-        docs = db.get_all(refs, field_paths=["ageProof.checkedAt", "excluded"], transaction=tx)
+        # Check ownership without reading interview content or contact details.
+        fields = ["userId", "waliId", "ageProof.checkedAt", "excluded"]
+        docs = db.get_all(refs, field_paths=fields, transaction=tx)
         snapshots = {(doc.reference.parent.id, doc.id): doc for doc in docs if doc is not None and doc.exists}
         now = datetime.now(timezone.utc)
         stamps = [member_stamp(roles[i], roles[1-i], link, snapshots, now)

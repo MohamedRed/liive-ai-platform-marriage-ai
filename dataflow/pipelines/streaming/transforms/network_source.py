@@ -118,6 +118,7 @@ def read_network_source(db, user, transaction, relations, *, now=None):
     account_doc = read(MARRIAGE["WALI_INFO"], wali["waliId"]) if relation else None
     account = snapshot_data(account_doc) if account_doc else {}
     guardian_profile = read(COLLECTIONS["USERS"]["USER_INFO"], wali["waliId"]) if relation else None
+    guardian_data = snapshot_data(guardian_profile) if guardian_profile else {}
     # Include the key as well as times. A reassignment in a single Firestore
     # commit can give two different relationship documents the same timestamp.
     versions = [snapshot_version(doc) for doc in (qa_doc, profile_doc, identity_doc)]
@@ -140,7 +141,7 @@ def read_network_source(db, user, transaction, relations, *, now=None):
         and is_profile_matchable(profile) and valid_preferences(profile)
         and bounds and guardian and account.get("waliId") == wali["waliId"]
         and is_profile_active(account) and not conflicting_role.exists
-        and (not guardian_profile.exists or is_profile_active(snapshot_data(guardian_profile)))
+        and guardian_data.get("userId") == wali["waliId"] and is_profile_active(guardian_data)
     )
     # Time changes eligibility without a Firestore write. Fence both expiry
     # and the first possible birthday in claims, vector pointers and recovery.

@@ -68,7 +68,8 @@ export async function member(db: Firestore, tx: Transaction, uid: string): Promi
     proofFor(db, wali), db.collection(collections.WALI_INFO).doc(wali), db.collection(collections.USER_INFO).doc(wali),
   );
   const now = Date.now();
-  if (inactive(guardianProfile) || account.get("waliId") !== wali || inactive(account) ||
+  if (guardianProfile.get("userId") !== wali || inactive(guardianProfile) ||
+      account.get("waliId") !== wali || inactive(account) ||
       !currentAdult(identity, "userId", now) || !currentAdult(guardian, "waliId", now)) return null;
   const firstDay = Math.floor(identity.get("ageProof.checkedAt").toMillis() / 86400000);
   const clock = firstDay === Math.floor(now / 86400000) ? "age-v1:1:0:1" : "age-v1:1:1:1";

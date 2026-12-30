@@ -17,11 +17,10 @@ export async function subject(db: Firestore, uid: string, tx?: Transaction): Pro
   if (account.get("userMetadata.isDeleted") === true || guardian.get("userMetadata.isDeleted") === true) {
     throw new HttpsError("failed-precondition", "Account unavailable.");
   }
-  if (guardian.exists && guardian.get("waliId") === uid) return "waliId";
-  if (guardian.exists || account.get("userId") !== uid) {
+  if (account.get("userId") !== uid || (guardian.exists && guardian.get("waliId") !== uid)) {
     throw new HttpsError("failed-precondition", "Identity subject unavailable.");
   }
-  return "userId";
+  return guardian.exists ? "waliId" : "userId";
 }
 
 async function wakeParticipants(db: Firestore, tx: Transaction, uid: string, role: Role, now: Timestamp) {

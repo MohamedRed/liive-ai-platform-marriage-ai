@@ -50,6 +50,8 @@ if state in ("refresh", "excluded"):
 
 if state == "registered":
     assert not left["eligible"] and not right["eligible"]
+elif state == "unavailableWali":
+    assert left["eligible"] and not right["eligible"] and not legacy_b["eligible"]
 elif state == "underage":
     assert left["eligible"] and not right["eligible"]
     assert right["profile"]["age"] is None
