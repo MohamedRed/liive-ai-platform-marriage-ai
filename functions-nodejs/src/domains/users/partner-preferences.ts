@@ -1,10 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
-import { Firestore, getFirestore, Timestamp, Transaction } from "firebase-admin/firestore";
+import { DocumentReference, Firestore, getFirestore, Timestamp, Transaction } from "firebase-admin/firestore";
 import { CallableRequest, HttpsError, onCall } from "firebase-functions/v2/https";
 import { LEGACY_COLLECTIONS } from "@livve-1/database-types";
 import { z } from "zod";
 import { requestRefresh } from "./refresh";
 import { constraints } from "./partner-constraints";
+
+export const retiredPreferenceRevisions = (profile: DocumentReference) =>
+  profile.collection("RETIRED_PREFERENCE_REVISIONS");
 
 const change = constraints.extend({
   requestId: z.string().uuid(),
@@ -60,9 +63,15 @@ export async function savePreferences(db: Firestore, uid: string, input: unknown
     const revision = previous?.revision ?? null;
     if (revision === requestId && isDeepStrictEqual(previous.ageRange, ageRange) &&
         isDeepStrictEqual(previous.geography, geography)) return;
-    if (revision !== expectedRevision || revision === requestId) {
+    // A client supplies the new revision. Never let a superseded ID make an
+    // old expectedRevision valid again, even if the original settings return.
+    const retired = retiredPreferenceRevisions(current.ref);
+    const next = requestId.toLowerCase();
+    if (revision !== expectedRevision || expectedRevision?.toLowerCase() === next ||
+        (await tx.get(retired.doc(next))).exists) {
       throw new HttpsError("aborted", "Preferences changed. Review the current settings.");
     }
+    if (expectedRevision) tx.create(retired.doc(expectedRevision.toLowerCase()), { retired: true });
     const now = Timestamp.now();
     tx.update(current.ref, {
       "preferences.ageRange": ageRange, "preferences.geography": geography,

@@ -25,10 +25,19 @@ export function PartnerPreferences({ uid, language, initial }: Props) {
     : { uppsala: 'Uppsala', stockholm: 'Stockholm' };
   const [revision, setRevision] = useState(initial?.revision ?? null);
   const [home, setHome] = useState<City | ''>(initial?.geography?.home ?? '');
+  const other = home === 'stockholm' ? 'uppsala' : 'stockholm';
+  const [relocate, setRelocate] = useState(initial?.geography?.relocateTo?.includes(other) === true);
+  const [incoming, setIncoming] = useState(initial?.geography?.acceptIncoming === true);
   const [min, setMin] = useState(String(initial?.ageRange?.min ?? ''));
   const [status, setStatus] = useState<'idle' | 'pending' | 'saved' | 'error' | 'changed'>('idle');
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const other = home === 'stockholm' ? 'uppsala' : 'stockholm';
+
+  function changeHome(city: City) {
+    if (home === city) return;
+    setHome(city);
+    setRelocate(false);
+    setIncoming(false);
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -42,8 +51,8 @@ export function PartnerPreferences({ uid, language, initial }: Props) {
         ageRange: { min: Number(min), max: Number(form.get('maximumAge')) },
         geography: {
           home, maxDistanceKm: Number(form.get('distance')),
-          relocateTo: form.has('relocate') ? [other] : [],
-          acceptIncoming: form.has('incoming'),
+          relocateTo: relocate ? [other] : [],
+          acceptIncoming: incoming,
         },
       });
       setRevision(requestId);
@@ -72,7 +81,7 @@ export function PartnerPreferences({ uid, language, initial }: Props) {
           </div>
           <div className="jm-names">
             <label>{text.city}
-              <select required name="home" value={home} onChange={(event) => setHome(event.target.value as City)}>
+              <select required name="home" value={home} onChange={(event) => changeHome(event.target.value as City)}>
                 <option disabled value="">{text.choose}</option>
                 <option value="uppsala">{cities.uppsala}</option>
                 <option value="stockholm">{cities.stockholm}</option>
@@ -85,15 +94,16 @@ export function PartnerPreferences({ uid, language, initial }: Props) {
           </div>
           <small>{text.radius}</small>
           {home && (
-            <fieldset key={home}>
+            <fieldset>
               <small>{text.moves}</small>
               <label className="jm-consent">
-                <input type="checkbox" name="relocate" defaultChecked={initial?.geography?.relocateTo?.includes(other)} />
+                <input type="checkbox" name="relocate" checked={relocate}
+                  onChange={(event) => setRelocate(event.target.checked)} />
                 {text.move} {cities[other]}
               </label>
               <label className="jm-consent">
-                <input type="checkbox" name="incoming"
-                  defaultChecked={initial?.geography?.home === home && initial.geography.acceptIncoming} />
+                <input type="checkbox" name="incoming" checked={incoming}
+                  onChange={(event) => setIncoming(event.target.checked)} />
                 {text.incoming}
               </label>
             </fieldset>

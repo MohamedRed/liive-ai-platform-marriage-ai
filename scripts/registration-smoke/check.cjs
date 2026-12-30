@@ -101,7 +101,7 @@ async function main() {
           await page.screenshot({ path: process.env.CAPTURE_DIR + '/choice-' + (optIn ? 'desktop' : 'mobile') + '.png', fullPage: true });
         }
         await checkPreferences(page, db, uid, optIn);
-        assert.deepEqual(calls.splice(0), ['userFunctions-setPartnerPreferences']);
+        assert.deepEqual(calls.splice(0), Array(2).fill('userFunctions-setPartnerPreferences'));
         await page.getByRole('button', { name: 'I agree to take part in matching' }).click();
         await page.getByText('You’ve opted in').waitFor();
         const queue = db.collection('MATCHING_REFRESH_QUEUE').doc(uid);

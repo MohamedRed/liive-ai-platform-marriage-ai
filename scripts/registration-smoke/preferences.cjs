@@ -14,18 +14,22 @@ async function checkPreferences(page, db, uid, desktop) {
   await page.locator('[name=maximumAge]').fill('34');
   await page.locator('[name=home]').selectOption('stockholm');
   assert.equal(await page.locator('[name=relocate]').isChecked(), false);
-  await page.locator('[name=incoming]').check();
+  const relocate = page.locator('[name=relocate]');
+  const incoming = page.locator('[name=incoming]');
+  await relocate.check();
+  await incoming.check();
   await page.getByRole('button', { name: 'Save preferences' }).click();
   await page.getByText('Preferences saved').waitFor();
   const snapshot = await profile.get();
   assert.deepEqual(snapshot.get('preferences.ageRange'), { min: 28, max: 34 });
   assert.equal(snapshot.get('matching'), undefined);
   assert.deepEqual(snapshot.get('preferences.geography'), {
-    home: 'stockholm', maxDistanceKm: 63, relocateTo: [], acceptIncoming: true,
+    home: 'stockholm', maxDistanceKm: 63, relocateTo: ['uppsala'], acceptIncoming: true,
   });
   await page.reload();
   await page.locator('[name=incoming]').waitFor();
-  assert.equal(await page.locator('[name=incoming]').isChecked(), true);
+  assert.equal(await incoming.isChecked(), true);
+  assert.equal(await relocate.isChecked(), true);
   assert.equal(await minimum.inputValue(), '28');
   const languages = desktop ? ['sv', 'en'] : ['fr', 'ar'];
   for (const lang of languages) {
@@ -37,5 +41,26 @@ async function checkPreferences(page, db, uid, desktop) {
     }
   }
   await page.locator('header select').selectOption('en');
+  for (const city of ['uppsala', 'stockholm']) {
+    await page.locator('[name=home]').selectOption(city);
+    assert.equal(await relocate.isChecked(), false);
+    assert.equal(await incoming.isChecked(), false);
+    if (city === 'uppsala') {
+      await relocate.check();
+      await incoming.check();
+    }
+  }
+  await page.getByRole('button', { name: 'Save preferences' }).click();
+  await page.getByText('Preferences saved').waitFor();
+  const saved = await profile.get();
+  assert.deepEqual(saved.get('preferences.geography'), {
+    home: 'stockholm', maxDistanceKm: 63, relocateTo: [], acceptIncoming: false,
+  });
+  assert.notEqual(saved.get('preferences.revision'), snapshot.get('preferences.revision'));
+  assert.equal(saved.get('matching'), undefined);
+  await page.reload();
+  await incoming.waitFor();
+  assert.equal(await relocate.isChecked(), false);
+  assert.equal(await incoming.isChecked(), false);
 }
 module.exports = { checkPreferences };

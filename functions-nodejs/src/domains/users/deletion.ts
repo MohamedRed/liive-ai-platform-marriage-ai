@@ -3,6 +3,7 @@ import { LEGACY_COLLECTIONS as tables } from "@livve-1/database-types";
 import { ownedEvidence, retireMatching } from "./matching-removal";
 import { refreshLinkedParticipants } from "./refresh";
 import { receiptFor } from "./referrals";
+import { retiredPreferenceRevisions } from "./partner-preferences";
 
 const pageSize = 100;
 
@@ -63,6 +64,7 @@ export async function closeDeletedAccount(db: Firestore, uid: string) {
   await revokeLinks(db, uid, "waliId");
   await clearOwned(db, db.collection("WALI_INVITATIONS").where("waliId", "==", uid));
   await clearOwned(db, db.collection("ID_SESSION_OWNERS").where("uid", "==", uid));
+  await clearOwned(db, retiredPreferenceRevisions(profile));
   await clearOwned(db, db.collection(tables.QA_EDIT_LOGS).where("userId", "==", uid));
   await clearOwned(db, db.collection("MATCHING_EVENT_OUTBOX").where("userId", "==", uid));
   // Generation and candidate documents survive deletion of their parent.

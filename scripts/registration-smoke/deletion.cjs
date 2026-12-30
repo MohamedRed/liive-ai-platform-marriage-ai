@@ -119,10 +119,17 @@ async function checkDeletion(fixture, browser) {
     });
     assert.ok(session.ok);
     const { idToken } = await session.json();
-    const read = path => fetch('http://127.0.0.1:8876/v1/projects/demo-just-married/databases/(default)/documents/' + path,
-      { headers: { authorization: 'Bearer ' + idToken } });
+    const requestDocument = (path, method = 'GET') => fetch(
+      'http://127.0.0.1:8876/v1/projects/demo-just-married/databases/(default)/documents/' + path,
+      { method, headers: { authorization: 'Bearer ' + idToken } });
     const profile = db.doc('USER_INFO/' + uid);
-    assert.equal((await read(profile.path)).status, 200);
+    assert.equal((await requestDocument(profile.path)).status, 200);
+    const retired = profile.collection('RETIRED_PREFERENCE_REVISIONS');
+    const marker = retired.doc(randomUUID());
+    const otherMarker = db.doc('USER_INFO/' + a.uid).collection(retired.id).doc(marker.id);
+    await Promise.all([marker.create({ retired: true }), otherMarker.create({ retired: true })]);
+    assert.equal((await requestDocument(marker.path)).status, 403);
+    assert.equal((await requestDocument(marker.path, 'DELETE')).status, 403);
     const relation = db.doc('USER_WALI_RELATION_VERIFICATIONS/' + b.uid + '_' + b.wali);
     const queue = db.doc('MATCHING_REFRESH_QUEUE/' + b.uid);
     const previous = (await queue.get()).get('requestId');
@@ -146,7 +153,10 @@ async function checkDeletion(fixture, browser) {
     await Promise.all([outbox.set({ userId: uid }), answer.set({ userId: uid }), receipt.set({ counted: true })]);
     if (role === 'uid') {
       const batch = db.batch();
-      for (let i = 0; i < 105; i++) batch.set(db.collection('QA_EDIT_LOGS').doc(), { userId: uid });
+      for (let i = 0; i < 105; i++) {
+        batch.set(db.collection('QA_EDIT_LOGS').doc(), { userId: uid });
+        batch.set(retired.doc(randomUUID()), { retired: true });
+      }
       await batch.commit();
       await removeInBrowser(browser, fixture.url, auth, uid, email, password);
     } else {
@@ -191,6 +201,8 @@ async function checkDeletion(fixture, browser) {
     await provider.deliver(oldSession);
     await countSignup(db, uid, Date.now(), { code: link.code, consent: true });
     assert.ok((await db.collection('QA_EDIT_LOGS').where('userId', '==', uid).get()).empty);
+    assert.ok((await retired.get()).empty);
+    assert.deepEqual((await otherMarker.get()).data(), { retired: true });
     assert.equal((await relation.get()).get('status'), 'revoked');
     const tombstone = (await profile.get()).data();
     assert.deepEqual(Object.keys(tombstone).sort(), ['revokedAt', 'userMetadata']);
@@ -200,7 +212,7 @@ async function checkDeletion(fixture, browser) {
       assert.equal((await db.doc(path).get()).exists, false);
     }
     for (const name of ['USER_INFO', 'QAS', 'ANSWER_REVISIONS', 'USER_SETTINGS', 'IDENTITY_STATUS', 'NEXT_QUESTION_SUGGESTIONS']) {
-      assert.equal((await read(name + '/' + uid)).status, 403);
+      assert.equal((await requestDocument(name + '/' + uid)).status, 403);
     }
     const stale = { uid, token: {} };
     const denied = { code: 'failed-precondition' };

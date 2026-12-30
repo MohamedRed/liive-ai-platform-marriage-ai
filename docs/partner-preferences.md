@@ -1,6 +1,6 @@
 # Matching preferences in the Swedish sandbox
 
-Saving preferences never changes registration, attribution or consent. Open Matching preferences on the web or Settings on a configured native build. Android and iOS use `userFunctions-getPartnerPreferences` with an empty object to read only the signed-in participant’s age range, geography and revision. Before the first save the response contains `preferences: null`. Changing home city clears both relocation choices. Failed native saves preserve the exact request for retry until the participant explicitly reloads. A stale revision requires a reload and a new review.
+Saving preferences never changes registration, attribution or consent. Open Matching preferences on the web or Settings on a configured native build. Android and iOS use `userFunctions-getPartnerPreferences` with an empty object to read only the signed-in participant’s age range, geography and revision. Before the first save the response contains `preferences: null`. Changing home city clears both relocation choices on all three clients. Returning to the original city during an edit leaves both boxes unchecked until the participant explicitly chooses them again. Failed native saves preserve the exact request for retry until the participant explicitly reloads. A stale revision requires a reload and a new review.
 
 The signed-in participant calls `userFunctions-setPartnerPreferences` with a fresh UUID as `requestId`, the last saved `preferences.revision` as `expectedRevision` (null on first save), and the following two objects.
 
@@ -16,7 +16,9 @@ The signed-in participant calls `userFunctions-setPartnerPreferences` with a fre
 }
 ```
 
-The server writes these fields under `USER_INFO/{uid}.preferences` with the request ID as the new revision. A retry of the same current edit is a no-op. Conflicting edits require reloading the current settings. Editing an opted-in profile replaces the refresh request in the same transaction. Candidate and participant document versions fence late results. Missing or malformed preferences exclude the profile until it has valid settings.
+The server writes these fields under `USER_INFO/{uid}.preferences` with the request ID as the new revision. A retry of the same current edit is a no-op. Conflicting edits require reloading the current settings. Editing an opted-in profile replaces the refresh request in the same transaction. The service rejects late results if either person’s document version has changed. Missing or malformed preferences exclude the profile until it has valid settings.
+
+Each successful replacement retires the previous revision in the same transaction. The server stores only a boolean marker under `USER_INFO/{uid}/RETIRED_PREFERENCE_REVISIONS/{lowercase UUID}`. It keeps no earlier age range or location there. Reusing an ID, including with different capitalization, cannot restore an older revision and make an out-of-date edit valid. A retry of the current save leaves both the profile and matching queue untouched. Returning to a previous combination of preferences requires a fresh request ID. The protection starts when a revision is replaced under this handler. Earlier superseded IDs cannot be reconstructed from current settings. Only the server can access these markers, and sandbox account cleanup deletes them.
 
 ## Age
 

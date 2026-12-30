@@ -160,7 +160,25 @@ async function checkNetwork({ db, auth, link, provider, browser, url }) {
   await assert.rejects(edit({ ...change, ageRange: { min: 18, max: 30 } }), { code: 'aborted' });
   probe('preferenceEdit');
   await incompatibleRows(db, direct, invited);
-  await edit({ ...change, requestId: randomUUID(), expectedRevision: change.requestId, geography: original.geography });
+  const restore = { ...change, requestId: randomUUID().toUpperCase(), expectedRevision: change.requestId,
+    geography: original.geography };
+  await edit(restore);
+  const restored = await profile.get();
+  const refresh = (await directQueue.get()).get('requestId');
+  assert.notEqual(refresh, saved);
+  const retired = profile.collection('RETIRED_PREFERENCE_REVISIONS');
+  for (const id of [original.revision, change.requestId]) {
+    assert.deepEqual((await retired.doc(id.toLowerCase()).get()).data(), { retired: true });
+    for (const requestId of [id, id.toUpperCase()]) {
+      await assert.rejects(edit({ ...change, requestId, expectedRevision: restore.requestId }), { code: 'aborted' });
+    }
+  }
+  await assert.rejects(edit({ ...change, requestId: restore.requestId.toLowerCase(),
+    expectedRevision: restore.requestId }), { code: 'aborted' });
+  await assert.rejects(edit(change), { code: 'aborted' });
+  assert.deepEqual(await edit(restore), { revision: restore.requestId });
+  assert.equal((await profile.get()).updateTime.isEqual(restored.updateTime), true);
+  assert.equal((await directQueue.get()).get('requestId'), refresh);
   const guardian = await provider.sessionOf(wali);
   await provider.deliver(guardian, 'redacted');
   assert.notEqual((await queue.get()).get('requestId'), enrolled);

@@ -38,6 +38,10 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /USER_INFO/{userId}/RETIRED_PREFERENCE_REVISIONS/{revision} {
+      allow read, write: if false;
+    }
+
     match /VOICE_INTERVIEWS/{document=**} {
       allow read, write: if false;
     }
