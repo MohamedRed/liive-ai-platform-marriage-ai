@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { raceRequests } = require('./concurrent.cjs');
 const { randomUUID } = require('node:crypto');
 const { bindCheckout, day, deadline, searchRef } = require('../../functions-nodejs/lib/domains/outcomes/ledger');
 const { reconcile } = require('../../functions-nodejs/lib/domains/outcomes/reconcile');
@@ -49,7 +50,7 @@ async function paidSearch(db, owner, priorEvent) {
   const ref = searchRef(db, search);
   assert.equal((await ref.get()).get('state'), 'checkout');
   const replay = (now = delayed) => stripe.deliver(db, session, stripe.sign(event, now), now);
-  await Promise.all([replay(), replay()]);
+  await raceRequests('Payment receipt', [replay(), replay()]);
   const record = await ref.get();
   assert.equal(record.get('paidAt'), paidAt);
   assert.equal(record.get('due'), due);
@@ -78,7 +79,7 @@ async function checkOutcomes(db, actor, other, revision, wali) {
   await assert.rejects(submit({ ...a, revision: '0'.repeat(64) }, intro, first.search));
   await assert.rejects(submit(a, confirm, first.search));
   for (const search of [undefined, first.search, second.search, third.search]) {
-    await Promise.all([submit(a, intro, search), submit(b, intro, search)]);
+    await raceRequests('Introduction recording', [submit(a, intro, search), submit(b, intro, search)]);
   }
   const free = introduction(db, a);
   const freeState = async key => (await free.get()).get(key);
@@ -111,7 +112,9 @@ async function checkOutcomes(db, actor, other, revision, wali) {
   assert.equal(await first.run(due), 'waiting');
   assert.equal(await second.run(due), 'waiting');
   await submit(a, confirm, second.search, due + 1);
-  await Promise.all([submit(a, confirm, third.search, due), submit(b, confirm, third.search, due)]);
+  await raceRequests('Marriage confirmations', [
+    submit(a, confirm, third.search, due), submit(b, confirm, third.search, due),
+  ]);
   assert.equal(await third.run(due + 1), 'confirmed');
   assert.equal(third.refunds.size, 0);
   assert.equal((await searchRef(db, first.search).get()).get('state'), 'paid');
@@ -125,7 +128,7 @@ async function checkOutcomes(db, actor, other, revision, wali) {
   assert.equal(await first.run(due + 3 * day), 'refunded');
   assert.equal(first.refunds.size, 1);
   const race = () => second.run(due + 1);
-  assert.deepEqual(await Promise.all([race(), race()]), ['refunded', 'refunded']);
+  assert.deepEqual(await raceRequests('Refund reconciliation', [race(), race()]), ['refunded', 'refunded']);
   assert.equal(second.refunds.size, 1);
 
   await assert.rejects(wrong.run(due + 1, { ...wrong.port, request: async () => { throw new Error('Unavailable'); } }));

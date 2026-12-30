@@ -3,7 +3,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { LEGACY_COLLECTIONS as collections } from "@livve-1/database-types";
 import { requestRefresh } from "../users/refresh";
 import { requireAuthenticatedUid } from "./request-validation";
-import { currentPair, mutual, pairRef, unavailable } from "./pair-evidence";
+import { currentPair, mutual, pairRef, pairWithProposals, unavailable } from "./pair-evidence";
 import { proposalFor } from "./proposals";
 import {
   MATCH_ACCEPTANCE_NOTIFICATION_OUTBOX_COLLECTION, parseAcceptMatchPayload, parseDeclineMatchPayload,
@@ -15,11 +15,10 @@ export const acceptMatch = onCall(async request => {
   const { matchedUserId: other, notifyWali, revision } = parseAcceptMatchPayload(request.data);
   const db = getFirestore();
   await db.runTransaction(async tx => {
-    const pair = await currentPair(db, tx, uid, other);
+    const { pair, matches } = await pairWithProposals(db, tx, uid, other);
     if (pair.revision !== revision) throw unavailable();
     if (pair.decision?.acceptedBy.includes(uid)) return;
-    const snapshot = await tx.get(db.collection(collections.MATCHES).doc(uid));
-    const row = proposalFor(snapshot.get("matches"), other);
+    const row = proposalFor(matches, other);
     if (!row || row.participantStamp !== pair.a.stamp || row.candidateStamp !== pair.b.stamp) {
       throw unavailable();
     }
@@ -56,9 +55,8 @@ async function close(db: Firestore, tx: Transaction, uid: string, other: string,
   if (action === "unmatched" && (record.get("revision") !== revision ||
       !Array.isArray(record.get("acceptedBy")) || !record.get("acceptedBy").includes(uid))) throw unavailable();
   if (action === "declined") {
-    const pair = await currentPair(db, tx, uid, other);
-    const snapshot = await tx.get(db.collection(collections.MATCHES).doc(uid));
-    const row = proposalFor(snapshot.get("matches"), other);
+    const { pair, matches } = await pairWithProposals(db, tx, uid, other);
+    const row = proposalFor(matches, other);
     if (pair.revision !== revision || row?.participantStamp !== pair.a.stamp ||
         row?.candidateStamp !== pair.b.stamp) throw unavailable();
   }

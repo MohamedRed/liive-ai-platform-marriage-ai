@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { raceRequests } = require('./concurrent.cjs');
 const { introductions, overview, invoke } = require('./introductions.cjs');
 const { randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
@@ -33,7 +34,7 @@ async function seedParticipant(db, auth, provider, gender, lookingFor) {
   await setPartnerPreferences.run({ auth: caller(uid), data: preferences });
   assert.deepEqual(await read({}), { preferences: { revision: preferences.requestId,
     ageRange: preferences.ageRange, geography: preferences.geography } });
-  const [first, second] = await Promise.all([provider.start(uid), provider.start(uid)]);
+  const [first, second] = await raceRequests('Verification start', [provider.start(uid), provider.start(uid)]);
   assert.equal(first.url, second.url);
   assert.equal((await provider.start(uid)).url, first.url);
   return { uid, wali };

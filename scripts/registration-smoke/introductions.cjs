@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { raceRequests } = require('./concurrent.cjs');
 const { randomUUID } = require('node:crypto');
 const api = require('../../functions-nodejs/lib/domains/marriage');
 const { deliverMatchAcceptanceNotification } = require('../../functions-nodejs/lib/domains/marriage/match-notifications');
@@ -31,7 +32,11 @@ async function introductions(db, a, b, wa, wb, probe) {
   await denied(send());
   await denied(invoke('unmatch', a, { matchedUserId: b, revision: row.revision }));
   await denied(invoke('declineMatch', a, { matchedUserId: b, revision: '0'.repeat(64) }));
-  await Promise.all([accept(a, b), accept(a, b)]);
+  const audit = db.collection('AUDIT_LOGS').where('actorUserId', '==', a);
+  const acceptances = async () => (await audit.get()).docs.filter(item => item.get('type') === 'match_acceptance').length;
+  const previousCount = await acceptances();
+  await raceRequests('Proposal acceptance', [accept(a, b), accept(a, b)]);
+  assert.equal(await acceptances(), previousCount + 1);
   assert.equal((await notifications.get()).size, 0);
   assert.deepEqual(await reviews(wa), []);
   await denied(review(wa, a, b));
@@ -89,7 +94,7 @@ async function introductions(db, a, b, wa, wb, probe) {
   const deliver = () => deliverMatchAcceptanceNotification(db, {
     send: async payload => { sends.push(payload); return 'local-receipt'; },
   }, delivery);
-  assert.deepEqual((await Promise.all([deliver(), deliver()])).sort(), ['sent', 'skipped']);
+  assert.deepEqual((await raceRequests('Wali notification delivery', [deliver(), deliver()])).sort(), ['sent', 'skipped']);
   assert.equal(await deliver(), 'skipped');
   assert.equal((await delivery.ref.get()).get('status'), 'sent');
   assert.equal(sends.length, 1);
@@ -134,9 +139,12 @@ async function introductions(db, a, b, wa, wb, probe) {
   await denied(invoke('getSupervisedChatMessages', a, { matchedUserId: b, revision: old }));
   await denied(invoke('sendSupervisedChatMessage', wa, message));
   await assert.rejects(invoke('sendSupervisedChatMessage', wa, { ...message, userId: a }), { code: 'invalid-argument' });
-  const [receipt, concurrent] = await Promise.all([send(), send()]);
+  const [receipt, concurrent] = await raceRequests('Supervised message', [send(), send()]);
   assert.deepEqual(receipt, concurrent);
   assert.deepEqual(await send(), receipt);
+  const sendsLogged = (await audit.get()).docs.filter(item =>
+    item.get('type') === 'supervised_chat_message_sent' && item.get('messageId') === receipt.messageId);
+  assert.equal(sendsLogged.length, 1);
   await assert.rejects(invoke('sendSupervisedChatMessage', a, { ...message, message: 'different' }),
     { code: 'already-exists' });
   const own = { id: receipt.messageId, fromParticipant: true, body: message.message };

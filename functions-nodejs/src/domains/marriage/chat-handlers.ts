@@ -23,14 +23,13 @@ export const sendSupervisedChatMessage = onCall(async request => {
     const messages = chatRef.collection(SUPERVISED_CHAT_MESSAGES_SUBCOLLECTION);
     const messageRef = messages.doc(digest(JSON.stringify([senderUserId, idempotencyKey])));
     const receipt = { status: "sent", chatId: chat.chatId, messageId: messageRef.id };
-    const previous = await transaction.get(messageRef);
+    const [existing, previous] = await transaction.getAll(chatRef, messageRef);
     if (previous.exists) {
       if (previous.get("senderUserId") !== senderUserId || previous.get("recipientUserId") !== matchedUserId ||
           previous.get("chatId") !== chat.chatId || previous.get("waliVisible") !== true) throw unavailable();
       if (previous.get("body") !== message) throw new HttpsError("already-exists", "Message changed.");
       return receipt;
     }
-    const existing = await transaction.get(chatRef);
     transaction.set(chatRef, { ...chat.chatRecord, createdAt: existing.get("createdAt") ?? chat.chatRecord.createdAt },
       { merge: true });
     transaction.create(messageRef, { ...chat.messageRecord, id: messageRef.id });

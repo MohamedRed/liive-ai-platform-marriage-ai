@@ -115,15 +115,28 @@ export function validDecision(data: Record<string, unknown>, a: Member, b: Membe
     (!data.approvedBy.length || data.acceptedBy.length === 2);
 }
 
-export async function currentPair(db: Firestore, tx: Transaction, uid: string, other: string) {
+async function readPair(db: Firestore, tx: Transaction, uid: string, other: string, includeProposals: boolean) {
   const ref = pairRef(db, uid, other);
-  const [a, b, snapshot] = await Promise.all([member(db, tx, uid), member(db, tx, other), tx.get(ref)]);
-  if (!a || !b || snapshot.get("closed")) throw unavailable();
+  const [a, b] = await Promise.all([member(db, tx, uid), member(db, tx, other)]);
+  if (!a || !b) throw unavailable();
   const revision = pairVersion(a, b);
   if (!revision) throw unavailable();
+  // Read the contested decision last, together with any ranking needed to authorize the write.
+  const rankings = includeProposals ? [db.collection(collections.MATCHES).doc(uid)] : [];
+  const [snapshot, proposals] = await tx.getAll(ref, ...rankings);
+  if (snapshot.get("closed")) throw unavailable();
   const decision = snapshot.get("revision") === revision ? snapshot.data() : undefined;
   if (decision && !validDecision(decision, a, b)) throw unavailable();
-  return { a: role(a), b: role(b), revision, decision, ref };
+  const pair = { a: role(a), b: role(b), revision, decision, ref };
+  return { pair, matches: proposals?.get("matches") };
+}
+
+export async function currentPair(db: Firestore, tx: Transaction, uid: string, other: string) {
+  return (await readPair(db, tx, uid, other, false)).pair;
+}
+
+export function pairWithProposals(db: Firestore, tx: Transaction, uid: string, other: string) {
+  return readPair(db, tx, uid, other, true);
 }
 
 export function mutual(pair: Awaited<ReturnType<typeof currentPair>>) {

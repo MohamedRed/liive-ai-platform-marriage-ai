@@ -24,8 +24,7 @@ export async function record(db: Firestore, pair: Pair, event: Event, at: number
   return db.runTransaction(async tx => {
     const approved = await approvedPair(db, tx, actor, other);
     check(approved.revision === revision);
-    const existing = await tx.get(ref);
-    const account = paid && await tx.get(paid);
+    const [existing, account] = await tx.getAll(ref, ...(paid ? [paid] : []));
     const members = [actor, other].sort();
     const slot = members.indexOf(actor);
     if (account) {
