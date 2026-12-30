@@ -3,6 +3,8 @@ const { lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require(
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 
+const { referralFiles, stageLinks } = require('./hosting-links.cjs');
+
 const root = resolve(__dirname, '../..');
 
 function release(args) {
@@ -24,6 +26,7 @@ function release(args) {
     throw Error('Review the Hosting target before publishing.');
   }
 
+  const links = referralFiles(project, process.env);
   const staging = mkdtempSync(join(tmpdir(), 'jm-hosting-'));
   const output = join(staging, 'dist');
   const config = join(staging, 'firebase.json');
@@ -32,13 +35,14 @@ function release(args) {
     if (!lstatSync(output).isDirectory() || !lstatSync(join(output, 'index.html')).isFile()) {
       throw Error('The build did not produce a new Hosting package.');
     }
+    const site = stageLinks(hosting, output, links);
     execFileSync(process.execPath, ['scripts/registration-smoke/install.cjs', output],
       { cwd: root, stdio: 'inherit' });
     if (mode === '--check-only') {
       console.log('Hosting package checked. No files uploaded.');
       return;
     }
-    writeFileSync(config, JSON.stringify({ hosting }), { flag: 'wx' });
+    writeFileSync(config, JSON.stringify({ hosting: site }), { flag: 'wx' });
     execFileSync('firebase', ['deploy', '--only', 'hosting', '--config', config,
       '--project', project, '--non-interactive'], { cwd: staging, stdio: 'inherit' });
   } finally {

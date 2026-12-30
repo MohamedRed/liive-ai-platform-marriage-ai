@@ -25,7 +25,20 @@ The default build does not claim a signup domain. For a separately approved sand
 
 A valid entry opens email signup and offers an unchecked, optional counter. For email signup, only a newly created account that selected it sends the code after profile setup and the verification email request. If the user switches to phone entry, the choice starts unchecked again. Counting requires consent and a new account confirmed by the Firebase result. An unsuccessful count has no effect on registration. The app clears the entry on exit, backgrounding or changing to sign-in. The app does not store the code in the profile, local preferences, analytics or the interview. It cannot remove links from the browser or OS history.
 
-Tests use fictional hosts and codes and the existing emulator counter. Signed domain association, OS delivery of fragments and device behavior remain open. No association files have been published.
+### Hosting associations
+
+The [participant Hosting check](web-package.md#participant-hosting-build) can stage both public association documents in its temporary package. Leave all four variables unset to omit them. For a reviewed sandbox, provide all four together.
+
+| Variable | Required value |
+| --- | --- |
+| `JM_REFERRAL_HOST` | Exact DNS name used by both clients. Check that the selected default Hosting site serves this name. |
+| `JM_REFERRAL_PROJECT` | Project ID of that site, also selected by the release command. |
+| `JM_IOS_APP_ID_PREFIX` | Ten uppercase letters or digits before the bundle ID in the signed application identifier. Verify the actual prefix, which can differ from the team ID. |
+| `JM_ANDROID_SIGNING_SHA256` | SHA-256 fingerprint of the installed app's signing certificate, in 32 colon-separated uppercase hex pairs. For Play App Signing check the app signing certificate. |
+
+Use only the public identifiers. The package pins the two native application IDs and the exact iOS signup path. Android restricts the path in its intent filter. Hosting serves both files as JSON with automatic association generation disabled. The deployment script rejects partial configuration, unrelated default sites, symlinks and hidden build artifacts. The web service worker excludes the association paths.
+
+CI exercises the package check with fictional identifiers. No association files have been published. A custom domain mapping cannot be established from local configuration. Before any authorized release verify every domain on the site, the installed signatures and the two public responses over HTTPS without redirects. Verify OS delivery of the fragment on signed devices and confirm that unrelated links never enroll anyone.
 
 ## Registration contract
 

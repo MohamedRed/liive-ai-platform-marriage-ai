@@ -17,6 +17,11 @@ on:
       - 'deploy.sh'
       - 'scripts/deployment/deploy.sh'
       - 'scripts/deployment/hosting*.cjs'
+      - 'native/android/app/build.gradle.kts'
+      - 'native/android/app/src/ReferralManifest.xml'
+      - 'native/ios/project.yml'
+      - 'native/ios/Referral.entitlements'
+      - 'native/ios/JustMarriage/SignupReferral.swift'
       - 'firebase.json'
       - 'yarn.lock'
       - 'functions-nodejs/**'
@@ -49,6 +54,11 @@ on:
       - 'deploy.sh'
       - 'scripts/deployment/deploy.sh'
       - 'scripts/deployment/hosting*.cjs'
+      - 'native/android/app/build.gradle.kts'
+      - 'native/android/app/src/ReferralManifest.xml'
+      - 'native/ios/project.yml'
+      - 'native/ios/Referral.entitlements'
+      - 'native/ios/JustMarriage/SignupReferral.swift'
       - 'firebase.json'
       - 'yarn.lock'
       - 'functions-nodejs/**'
@@ -98,6 +108,10 @@ jobs:
           VITE_FIREBASE_API_KEY: demo-key
           VITE_FIREBASE_APPID: demo-app
           VITE_FIREBASE_AUTH_DOMAIN: localhost
+          JM_REFERRAL_PROJECT: demo-just-married
+          JM_REFERRAL_HOST: demo-just-married.web.app
+          JM_IOS_APP_ID_PREFIX: DEMO000001
+          JM_ANDROID_SIGNING_SHA256: "00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F"
         run: ./deploy.sh --project demo-just-married --check-only
       - name: Verify the compiled participant routes against local Firebase emulators
         run: |

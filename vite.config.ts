@@ -22,7 +22,7 @@ export default defineConfig({
       includeAssets: ['icons/jm-*.png', 'manifest.json'],
       manifest: false,
       workbox: {
-        navigateFallbackDenylist: [/^\/__(?:\/|$)/, /^\/jm-alerts(?:\/|$)/],
+        navigateFallbackDenylist: [/^\/__(?:\/|$)/, /^\/jm-alerts(?:\/|$)/, /^\/\.well-known(?:\/|$)/],
         globPatterns: ['**/*.{js,wasm,css,html}', 'icons/jm-*.png', 'manifest.json'],
         globIgnores: ['**/node_modules/**', 'jm-alerts/**'],
       },
