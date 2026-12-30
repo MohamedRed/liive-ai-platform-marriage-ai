@@ -20,6 +20,7 @@ import apache_beam as beam
 from apache_beam.io.gcp.pubsub import PubsubMessage
 from apache_beam.options.pipeline_options import PipelineOptions, StandardOptions
 
+from .common.delivery import validate_callback, validate_topics
 from .legacy_profile import build_profile
 from .legacy_questions import build_questions
 from .legacy_retrieval import build_retrieval
@@ -44,7 +45,7 @@ def parse_pipeline_options(argv=None):
 
     # PubSub Topics
     parser.add_argument('--user_profile_updated_pubsub_topic', required=True, help='PubSub topic for immediate events (projects/.../topics/...) - triggered on QA update')
-    parser.add_argument('--delayed_matching_pubsub_topic', required=True, help='PubSub topic for delayed matching events (projects/.../topics/...)')
+    parser.add_argument('--delayed_matching_pubsub_topic', help='Legacy mode only. PubSub topic for delayed matching events (projects/.../topics/...)')
 
     # Pinecone Config
     parser.add_argument('--pinecone_index', required=True, help='Pinecone index name')
@@ -76,8 +77,8 @@ def parse_pipeline_options(argv=None):
     parser.add_argument('--delayed_matching_queue', default='delayed-matching', help='Cloud Tasks queue for delayed matching')
     parser.add_argument('--notification_queue', default='match-notifications', help='Cloud Tasks queue for notifications')
     parser.add_argument('--voice_agent_queue', default='voice-agent-calls', help='Cloud Tasks queue for voice agent calls')
-    parser.add_argument('--notification_function_url', required=True, help='URL for the notification Cloud Function/Run service')
-    parser.add_argument('--voice_agent_function_url', required=True, help='URL for the voice agent Cloud Function/Run service')
+    parser.add_argument('--notification_function_url', help='Legacy mode only. URL for the notification Cloud Function/Run service')
+    parser.add_argument('--voice_agent_function_url', help='Legacy mode only. URL for the voice agent Cloud Function/Run service')
     parser.add_argument('--delayed_task_delay_seconds', type=int, default=300, help='Delay for scheduled delayed matching task')
 
     # DLQ Config
@@ -89,10 +90,22 @@ def parse_pipeline_options(argv=None):
     parser.add_argument('--matches_collection_arg', default=None, help='[DEPRECATED - Use definitions.py] Firestore collection for storing matches')
 
     known_args, pipeline_args = parser.parse_known_args(argv)
-    topics = (known_args.user_profile_updated_pubsub_topic, known_args.delayed_matching_pubsub_topic)
-    prefix = f"projects/{known_args.project}/topics/"
-    if topics[0] == topics[1] or any(not path.startswith(prefix) for path in topics):
-        parser.error("Expected distinct immediate and delayed topics in the selected project")
+    try:
+        immediate = validate_topics(
+            known_args.project, known_args.user_profile_updated_pubsub_topic,
+            known_args.delayed_matching_pubsub_topic, known_args.adaptive_refresh_live,
+        )
+        if immediate != known_args.user_profile_updated_pubsub_topic:
+            raise ValueError("Supply the full immediate topic path")
+        if known_args.adaptive_refresh_live == "false":
+            if not known_args.delayed_matching_pubsub_topic.startswith("projects/"):
+                raise ValueError("Supply the full delayed topic path")
+            validate_callback(known_args.notification_function_url)
+            validate_callback(known_args.voice_agent_function_url)
+            if known_args.delayed_task_delay_seconds <= 0:
+                raise ValueError("Legacy task delay must be positive")
+    except ValueError as exc:
+        parser.error(str(exc))
     if known_args.matching_window_seconds <= 0:
         parser.error('--matching_window_seconds must be positive')
     if known_args.adaptive_refresh_live == 'true' and known_args.adaptive_refresh_shadow == 'true':

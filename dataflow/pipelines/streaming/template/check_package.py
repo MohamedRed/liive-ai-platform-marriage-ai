@@ -17,10 +17,7 @@ def graph():
         "--service_account_email=check@demo-jm-routing.iam.gserviceaccount.com",
         f"--requirements_file={requirements}", f"--setup_file={setup}",
         f"--user_profile_updated_pubsub_topic={topic}",
-        "--delayed_matching_pubsub_topic=projects/demo-jm-routing/topics/delayed",
         "--pinecone_index=unused", "--pinecone_region=unused", "--pdf_bucket=demo-jm-routing",
-        "--notification_function_url=https://example.invalid/notifications",
-        "--voice_agent_function_url=https://example.invalid/voice",
         "--dlq_gcs_path=gs://demo-jm-routing/errors",
     ], build_only=True)
     cloud = pipeline.options.view_as(GoogleCloudOptions)

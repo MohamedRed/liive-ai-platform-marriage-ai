@@ -29,8 +29,8 @@
     {
       "name": "delayed_matching_pubsub_topic",
       "label": "Delayed Matching Pub/Sub Topic",
-      "helpText": "Full Pub/Sub topic path for delayed matching events.",
-      "isOptional": false
+      "helpText": "Legacy mode only. Full Pub/Sub topic path for delayed matching events.",
+      "isOptional": true
     },
     {
       "name": "pinecone_index",
@@ -53,14 +53,14 @@
     {
       "name": "notification_function_url",
       "label": "Notification Function URL",
-      "helpText": "HTTPS URL for match notification Cloud Function/Cloud Run service.",
-      "isOptional": false
+      "helpText": "Legacy mode only. HTTPS URL for match notification Cloud Function/Cloud Run service.",
+      "isOptional": true
     },
     {
       "name": "voice_agent_function_url",
       "label": "Voice Agent Function URL",
-      "helpText": "HTTPS URL for voice-agent action Cloud Function/Cloud Run service.",
-      "isOptional": false
+      "helpText": "Legacy mode only. HTTPS URL for voice-agent action Cloud Function/Cloud Run service.",
+      "isOptional": true
     },
     {
       "name": "dlq_gcs_path",
@@ -155,31 +155,31 @@
     {
       "name": "tasks_location",
       "label": "Cloud Tasks Location",
-      "helpText": "Region/location for Cloud Tasks queues.",
+      "helpText": "Legacy mode only. Region/location for Cloud Tasks queues.",
       "isOptional": true
     },
     {
       "name": "delayed_matching_queue",
       "label": "Delayed Matching Queue",
-      "helpText": "Cloud Tasks queue name for delayed matching.",
+      "helpText": "Legacy mode only. Cloud Tasks queue name for delayed matching.",
       "isOptional": true
     },
     {
       "name": "notification_queue",
       "label": "Notification Queue",
-      "helpText": "Cloud Tasks queue name for match notifications.",
+      "helpText": "Legacy mode only. Cloud Tasks queue name for match notifications.",
       "isOptional": true
     },
     {
       "name": "voice_agent_queue",
       "label": "Voice Agent Queue",
-      "helpText": "Cloud Tasks queue name for voice-agent calls.",
+      "helpText": "Legacy mode only. Cloud Tasks queue name for voice-agent calls.",
       "isOptional": true
     },
     {
       "name": "delayed_task_delay_seconds",
       "label": "Delayed Task Delay Seconds",
-      "helpText": "Delay before scheduling delayed matching tasks.",
+      "helpText": "Legacy mode only. Delay before scheduling delayed matching tasks.",
       "isOptional": true
     }
   ],

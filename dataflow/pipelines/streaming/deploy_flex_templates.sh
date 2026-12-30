@@ -1,9 +1,19 @@
 #!/bin/bash
 set -euo pipefail
 
+if (( $# > 1 )) || [[ $# -eq 1 && "$1" != "--check-only" ]]; then
+    echo "Usage: deploy_flex_templates.sh [--check-only]" >&2
+    exit 2
+fi
+readonly CHECK_ONLY="${1:-}"
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}"
 
+if [[ -n "${DEPLOY_CONFIG+x}" && ! -f "${DEPLOY_CONFIG}" ]]; then
+    echo "The selected DEPLOY_CONFIG file is unavailable." >&2
+    exit 2
+fi
 DEPLOY_CONFIG="${DEPLOY_CONFIG:-${SCRIPT_DIR}/deploy_flex_templates.env}"
 if [[ -f "${DEPLOY_CONFIG}" ]]; then
     echo "Streaming deploy config: ${DEPLOY_CONFIG}"
@@ -35,16 +45,8 @@ required_var PINECONE_REGION
 required_var TOP_K
 required_var PDF_BUCKET
 required_var PDF_INSTRUCTIONS_PATH
-required_var TASKS_LOCATION
-required_var DELAYED_MATCHING_QUEUE
-required_var NOTIFICATION_QUEUE
-required_var VOICE_AGENT_QUEUE
-required_var NOTIFICATION_FUNCTION_URL
-required_var VOICE_AGENT_FUNCTION_URL
-required_var DELAYED_TASK_DELAY_SECONDS
 required_var DATAFLOW_WORKER_SA
 required_var IMMEDIATE_TOPIC
-required_var DELAYED_TOPIC
 
 MATCHING_WINDOW_SECONDS="${MATCHING_WINDOW_SECONDS:-15}"
 if [[ ! "${MATCHING_WINDOW_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
@@ -76,12 +78,67 @@ TEMPLATE_SPEC_GCS_PATH="${TEMPLATE_BUCKET_PATH}/templates/streaming.json"
 STAGING_LOCATION="${TEMPLATE_BUCKET_PATH}/staging"
 TEMP_LOCATION="${TEMPLATE_BUCKET_PATH}/temp"
 DLQ_GCS_PATH="${TEMPLATE_BUCKET_PATH}/dlq/"
-# This preflight is read-only. Refuse to create resources or launch against a mismatched producer.
-python3 scripts/check_routes.py \
-    --project "${PROJECT_ID}" --region "${FUNCTIONS_REGION}" \
-    --immediate "${IMMEDIATE_TOPIC}" --delayed "${DELAYED_TOPIC}" --adaptive "${ADAPTIVE_REFRESH_LIVE}"
+# Only legacy matching schedules delayed publications and outbound actions.
+route_args=()
+resource_args=()
+task_parameters=()
+if [[ "${ADAPTIVE_REFRESH_LIVE}" == "false" ]]; then
+    required_var DELAYED_TOPIC
+    required_var TASKS_LOCATION
+    required_var DELAYED_MATCHING_QUEUE
+    required_var NOTIFICATION_QUEUE
+    required_var VOICE_AGENT_QUEUE
+    required_var NOTIFICATION_FUNCTION_URL
+    required_var VOICE_AGENT_FUNCTION_URL
+    required_var DELAYED_TASK_DELAY_SECONDS
+    if [[ ! "${DELAYED_TASK_DELAY_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
+        echo "DELAYED_TASK_DELAY_SECONDS must be a positive integer." >&2
+        exit 2
+    fi
+    DELAYED_PUBSUB_TOPIC="projects/${PROJECT_ID}/topics/${DELAYED_TOPIC##*/}"
+    route_args=(--delayed "${DELAYED_TOPIC}")
+    resource_args=(
+        --delayed-topic "${DELAYED_TOPIC}"
+        --tasks-location "${TASKS_LOCATION}"
+        --delayed-matching-queue "${DELAYED_MATCHING_QUEUE}"
+        --notification-queue "${NOTIFICATION_QUEUE}"
+        --voice-agent-queue "${VOICE_AGENT_QUEUE}"
+        --notification-function-url "${NOTIFICATION_FUNCTION_URL}"
+        --voice-agent-function-url "${VOICE_AGENT_FUNCTION_URL}"
+    )
+    task_parameters=(
+        --parameters delayed_matching_pubsub_topic="${DELAYED_PUBSUB_TOPIC}"
+        --parameters tasks_location="${TASKS_LOCATION}"
+        --parameters delayed_matching_queue="${DELAYED_MATCHING_QUEUE}"
+        --parameters notification_queue="${NOTIFICATION_QUEUE}"
+        --parameters voice_agent_queue="${VOICE_AGENT_QUEUE}"
+        --parameters notification_function_url="${NOTIFICATION_FUNCTION_URL}"
+        --parameters voice_agent_function_url="${VOICE_AGENT_FUNCTION_URL}"
+        --parameters delayed_task_delay_seconds="${DELAYED_TASK_DELAY_SECONDS}"
+    )
+fi
+
 IMMEDIATE_PUBSUB_TOPIC="projects/${PROJECT_ID}/topics/${IMMEDIATE_TOPIC##*/}"
-DELAYED_PUBSUB_TOPIC="projects/${PROJECT_ID}/topics/${DELAYED_TOPIC##*/}"
+check_publisher_routes() {
+    python3 scripts/check_routes.py \
+        --project "${PROJECT_ID}" --region "${FUNCTIONS_REGION}" \
+        --immediate "${IMMEDIATE_TOPIC}" "${route_args[@]}" --adaptive "${ADAPTIVE_REFRESH_LIVE}"
+}
+check_publisher_routes
+
+echo "Running streaming deployment preflight checks..."
+python3 scripts/preflight_deploy.py \
+    --project "${PROJECT_ID}" --region "${REGION}" \
+    --service-account-email "${DATAFLOW_WORKER_SA}" \
+    --immediate-topic "${IMMEDIATE_TOPIC}" --adaptive "${ADAPTIVE_REFRESH_LIVE}" \
+    --pdf-bucket "${PDF_BUCKET}" --pdf-instructions-path "${PDF_INSTRUCTIONS_PATH}" \
+    --pinecone-index "${PINECONE_INDEX}" --pinecone-region "${PINECONE_REGION}" \
+    "${resource_args[@]}"
+
+if [[ "$CHECK_ONLY" == "--check-only" ]]; then
+    echo "Read-only release checks finished."
+    exit 0
+fi
 
 # ============================
 # Step 1: Enable Required Services
@@ -145,32 +202,6 @@ create_folder "dataflow/streaming/dlq"
 
 echo "Folder structures created."
 
-# ============================
-# Step 5: Preflight Runtime Resources
-# ============================
-
-echo "Running streaming deployment preflight checks..."
-python3 scripts/preflight_deploy.py \
-    --project "${PROJECT_ID}" \
-    --region "${REGION}" \
-    --service-account-email "${DATAFLOW_WORKER_SA}" \
-    --immediate-topic "${IMMEDIATE_TOPIC}" \
-    --delayed-topic "${DELAYED_TOPIC}" \
-    --tasks-location "${TASKS_LOCATION}" \
-    --delayed-matching-queue "${DELAYED_MATCHING_QUEUE}" \
-    --notification-queue "${NOTIFICATION_QUEUE}" \
-    --voice-agent-queue "${VOICE_AGENT_QUEUE}" \
-    --pdf-bucket "${PDF_BUCKET}" \
-    --pdf-instructions-path "${PDF_INSTRUCTIONS_PATH}" \
-    --notification-function-url "${NOTIFICATION_FUNCTION_URL}" \
-    --voice-agent-function-url "${VOICE_AGENT_FUNCTION_URL}" \
-    --pinecone-index "${PINECONE_INDEX}" \
-    --pinecone-region "${PINECONE_REGION}"
-
-# ============================
-# Step 6: Build and Deploy Template
-# ============================
-
 BUILD_DIR="$(mktemp -d)"
 trap 'rm -rf "$BUILD_DIR"' EXIT
 python3 scripts/stage_template.py "$BUILD_DIR/context"
@@ -192,9 +223,11 @@ gcloud dataflow flex-template build "${TEMPLATE_SPEC_GCS_PATH}" \
 echo "Streaming Flex Template built and uploaded to ${TEMPLATE_SPEC_GCS_PATH}."
 
 # ============================
-# Step 7: Run Template
+# Step 5: Run Template
 # ============================
 
+# Cloud Build may outlast a Functions rollout. Recheck before starting a job.
+check_publisher_routes
 echo "Running Streaming Flex Template..."
 gcloud dataflow flex-template run "streaming-job-$(date +%Y%m%d-%H%M%S)" \
     --project "${PROJECT_ID}" \
@@ -207,7 +240,6 @@ gcloud dataflow flex-template run "streaming-job-$(date +%Y%m%d-%H%M%S)" \
     --parameters staging_location="${STAGING_LOCATION}" \
     --parameters service_account_email="${DATAFLOW_WORKER_SA}" \
     --parameters user_profile_updated_pubsub_topic="${IMMEDIATE_PUBSUB_TOPIC}" \
-    --parameters delayed_matching_pubsub_topic="${DELAYED_PUBSUB_TOPIC}" \
     --parameters pinecone_index="${PINECONE_INDEX}" \
     --parameters pinecone_region="${PINECONE_REGION}" \
     --parameters top_k="${TOP_K}" \
@@ -220,19 +252,13 @@ gcloud dataflow flex-template run "streaming-job-$(date +%Y%m%d-%H%M%S)" \
     --parameters adaptive_rerank_max_tokens="${ADAPTIVE_RERANK_MAX_TOKENS}" \
     --parameters pdf_bucket="${PDF_BUCKET}" \
     --parameters pdf_instructions_path="${PDF_INSTRUCTIONS_PATH}" \
-    --parameters tasks_location="${TASKS_LOCATION}" \
-    --parameters delayed_matching_queue="${DELAYED_MATCHING_QUEUE}" \
-    --parameters notification_queue="${NOTIFICATION_QUEUE}" \
-    --parameters voice_agent_queue="${VOICE_AGENT_QUEUE}" \
-    --parameters notification_function_url="${NOTIFICATION_FUNCTION_URL}" \
-    --parameters voice_agent_function_url="${VOICE_AGENT_FUNCTION_URL}" \
-    --parameters delayed_task_delay_seconds="${DELAYED_TASK_DELAY_SECONDS}" \
+    "${task_parameters[@]}" \
     --parameters dlq_gcs_path="${DLQ_GCS_PATH}"
 
 echo "Streaming job started."
 
 # ============================
-# Step 8: Deployment Confirmation
+# Step 6: Deployment Confirmation
 # ============================
 
 echo "Deployment script completed! Check the GCP console for job status."

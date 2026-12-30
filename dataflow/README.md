@@ -94,84 +94,48 @@ Alternatively, export the same variables in the shell or point `DEPLOY_CONFIG` a
 a different env file:
 
 ```bash
-DEPLOY_CONFIG=/secure/path/streaming-prod.env ./deploy_flex_templates.sh
+DEPLOY_CONFIG=/secure/path/streaming-staging.env ./deploy_flex_templates.sh --check-only
 ```
 
 The deploy script rejects missing settings. Keep credentials and project-specific files outside the build context.
 
-### 2. Deploy the streaming Flex Template
+### 2. Check streaming delivery before a release
 
-Running `deploy_flex_templates.sh` creates or updates cloud resources, builds a container and starts a billable job. Use it only for an approved environment. Run the local delivery check below first.
-
-1. Set `FUNCTIONS_REGION` to the actual region of the deployed Gen 2 answer publisher and scheduled retry function. The [route check](pipelines/streaming/scripts/check_routes.py) reads each function's state, topic and adaptive mode using [gcloud functions describe](https://docs.cloud.google.com/sdk/gcloud/reference/functions/describe). Both functions must be active and target the immediate topic in the selected project. The delayed topic must be distinct. An omitted adaptive flag follows the existing Functions default of true.
-2. After the route and infrastructure checks, the script stages only the active Python package, entry point, dependency files and build checks in a new temporary directory. It submits this context to Cloud Build. A missing image digest stops the release. The [Flex Template](https://docs.cloud.google.com/dataflow/docs/guides/templates/configuring-flex-templates) references the verified digest in Artifact Registry.
-3. The launcher runs `launch.py`. Beam stages the worker source distribution through `setup.py` and installs the requirements separately. The [launcher owns the runner, project, region, job name and template location](https://docs.cloud.google.com/dataflow/docs/guides/templates/run-flex-templates). Keep those fields out of the template parameters.
-
-### 3. Streaming deployment preflight
-
-Before the streaming deploy script builds or launches the Flex Template, it runs:
+Use the [local delivery check](#confirmed-answer-delivery) first. In a separately approved staging environment, run the following from the streaming directory with trusted configuration.
 
 ```bash
-python3 dataflow/pipelines/streaming/scripts/preflight_deploy.py \
-  --project "your-project-id" \
-  --region "your-region" \
-  --service-account-email "dataflow-worker@your-project-id.iam.gserviceaccount.com" \
-  --immediate-topic "user-profile-updated" \
-  --delayed-topic "delayed-matching" \
-  --tasks-location "your-region" \
-  --delayed-matching-queue "delayed-matching" \
-  --notification-queue "match-notifications" \
-  --voice-agent-queue "voice-agent-calls" \
-  --pdf-bucket "your-instructions-bucket" \
-  --pdf-instructions-path "agent-instructions-1.0.pdf" \
-  --notification-function-url "https://example.com/notify" \
-  --voice-agent-function-url "https://example.com/voice" \
-  --pinecone-index "user-embeddings" \
-  --pinecone-region "us-west1-gcp"
+./deploy_flex_templates.sh --check-only
 ```
 
-The preflight checks required commands, placeholder values, Secret Manager secret
-metadata (`OPENAI_API_KEY`, `PINECONE_API_KEY`), Pub/Sub topics, Cloud Tasks
-queues, the Dataflow worker service account, the worker's project-level IAM permissions,
-and the reranker instructions PDF in GCS. It does not read or print secret values.
+This command reads cloud metadata. It exits before enabling services, creating resources, uploading files, building images or starting jobs. An explicitly selected missing config file stops the command. The script sources the config as shell code.
 
-The IAM permissions check expects the configured Dataflow worker service account
-to have these project-level roles before the job launches:
+Set `FUNCTIONS_REGION` to the actual region of the deployed Gen 2 answer publisher and scheduled retry function. The [route check](pipelines/streaming/scripts/check_routes.py) reads each function's state, runtime identity, topic and adaptive mode using [gcloud functions describe](https://docs.cloud.google.com/sdk/gcloud/reference/functions/describe). Both functions must be active in the selected project and agree with the consumer. An omitted or empty adaptive flag follows the existing Functions default of true. The operator needs [Policy Troubleshooter](https://docs.cloud.google.com/sdk/gcloud/reference/policy-intelligence/troubleshoot-policy/iam) access. Only an explicit grant of `pubsub.topics.publish` to each runtime identity on the immediate topic passes. Unknown permission or an unavailable check blocks launch.
+
+The [preflight](pipelines/streaming/scripts/preflight_deploy.py) checks required commands, placeholders, Secret Manager metadata (`OPENAI_API_KEY`, `PINECONE_API_KEY`), the immediate topic, the Dataflow worker service account and the reranker instructions PDF in GCS. It does not read or print secret values. For the worker, the current IAM permissions check recognizes direct unconditional project bindings for these roles.
 
 - `roles/dataflow.worker`
 - `roles/datastore.user`
 - `roles/pubsub.subscriber`
-- `roles/pubsub.publisher`
-- `roles/cloudtasks.enqueuer`
 - `roles/secretmanager.secretAccessor`
 - `roles/storage.objectAdmin`
 - `roles/artifactregistry.reader`
 
-If production uses narrower resource-level IAM bindings instead of project-level
-roles, verify those bindings separately and pass `--skip-iam-checks` to the
-preflight command.
+Narrower resource-level grants need separate verification. The standalone preflight supports `--skip-iam-checks` for diagnosis. The release script always checks IAM. Do not broaden grants simply to pass this check.
 
-Because the streaming scheduler creates Cloud Tasks HTTP requests with
-`OAuthToken` for delayed Pub/Sub publishes and `OidcToken` for notification/voice
-HTTP calls, the Cloud Tasks service agent must also be able to mint tokens for
-the configured Dataflow worker service account. The preflight derives the service
-agent as `service-PROJECT_NUMBER@gcp-sa-cloudtasks.iam.gserviceaccount.com` and
-checks that it has `roles/iam.serviceAccountTokenCreator` on the Dataflow worker
-service account. Grant it with:
+**Legacy mode only.** With `ADAPTIVE_REFRESH_LIVE=false`, configure a distinct delayed topic, three queues, task location, a positive delay and two HTTPS callback URLs without embedded credentials, query strings or fragments. The worker also needs `roles/pubsub.publisher` and `roles/cloudtasks.enqueuer`. The Cloud Tasks service agent needs `roles/iam.serviceAccountTokenCreator` on the worker for delayed publications (`OAuthToken`) and callback requests (`OidcToken`). Adaptive delivery omits these parameters and checks.
 
-```bash
-gcloud iam service-accounts add-iam-policy-binding \
-  "dataflow-worker@your-project-id.iam.gserviceaccount.com" \
-  --project "your-project-id" \
-  --member "serviceAccount:service-PROJECT_NUMBER@gcp-sa-cloudtasks.iam.gserviceaccount.com" \
-  --role "roles/iam.serviceAccountTokenCreator"
-```
+### 3. Deploy the streaming Flex Template
+
+Running `./deploy_flex_templates.sh` without the flag creates or updates resources, builds a container and starts a billable job. Use it only with release approval. A successful preflight cannot establish managed delivery, provider behavior or exclusive ownership of the queue.
+
+1. After the checks, the script stages only the active Python package, entry point, dependency files and build checks in a new temporary directory. It submits this context to Cloud Build. A missing image digest stops the release. The [Flex Template](https://docs.cloud.google.com/dataflow/docs/guides/templates/configuring-flex-templates) references the verified digest in Artifact Registry. The script checks the publisher routes and permissions again before starting a job.
+2. The launcher runs `launch.py`. Beam stages the worker source distribution through `setup.py` and installs the requirements separately. The [launcher owns the runner, project, region, job name and template location](https://docs.cloud.google.com/dataflow/docs/guides/templates/run-flex-templates). Keep those fields out of the template parameters.
 
 ### 4. Run the Pipelines
 
 #### Streaming Pipeline
 
-Use the streaming deployment command in section 2. It also starts the job. Confirm that no legacy or second adaptive consumer is writing to the same project before launch.
+Use the streaming deployment command in section 3. It also starts the job. Confirm that no legacy or second adaptive consumer is writing to the same project before launch.
 
 #### Batch Pipeline
 

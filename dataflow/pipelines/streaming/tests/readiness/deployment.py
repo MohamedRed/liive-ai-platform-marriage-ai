@@ -101,7 +101,7 @@ class DeploymentChecks:
         self.assertIn("deploy_flex_templates.env.example", read("dataflow/README.md"))
 
     def test_streaming_deploy_preflight_checks_worker_iam_permissions(self):
-        preflight_source = read("dataflow/pipelines/streaming/scripts/preflight_deploy.py")
+        preflight_source = read("dataflow/pipelines/streaming/scripts/deploy_iam.py")
         readme = read("dataflow/README.md")
 
         self.assertIn("REQUIRED_WORKER_PROJECT_ROLES", preflight_source)
@@ -117,14 +117,13 @@ class DeploymentChecks:
         ):
             self.assertIn(role_name, preflight_source)
             self.assertIn(role_name, readme)
-        self.assertIn("gcloud projects get-iam-policy", preflight_source)
         self.assertIn("worker-iam", preflight_source)
-        self.assertIn("--skip-iam-checks", preflight_source)
+        self.assertIn("--skip-iam-checks", read("dataflow/pipelines/streaming/scripts/preflight_deploy.py"))
         self.assertIn("IAM permissions", readme)
         self.assertIn("Dataflow worker service account", readme)
 
     def test_streaming_deploy_preflight_checks_cloud_tasks_token_creator(self):
-        preflight_source = read("dataflow/pipelines/streaming/scripts/preflight_deploy.py")
+        preflight_source = read("dataflow/pipelines/streaming/scripts/deploy_iam.py")
         scheduling_source = read("dataflow/pipelines/streaming/transforms/scheduling.py")
         readme = read("dataflow/README.md")
 
@@ -134,8 +133,6 @@ class DeploymentChecks:
         self.assertIn("service-", preflight_source)
         self.assertIn("gcp-sa-cloudtasks.iam.gserviceaccount.com", preflight_source)
         self.assertIn("roles/iam.serviceAccountTokenCreator", preflight_source)
-        self.assertIn("gcloud projects describe", preflight_source)
-        self.assertIn("gcloud iam service-accounts get-iam-policy", preflight_source)
         self.assertIn("cloud-tasks-token-creator", preflight_source)
         self.assertIn("Cloud Tasks service agent", readme)
         self.assertIn("roles/iam.serviceAccountTokenCreator", readme)
@@ -158,7 +155,7 @@ class DeploymentChecks:
             "gcloud tasks queues describe",
             "gcloud iam service-accounts describe",
             "gsutil ls",
-            "urlparse",
+            "validate_callback",
             "PLACEHOLDER_TOKENS",
         ):
             self.assertIn(resource_check, preflight_source)
@@ -224,12 +221,9 @@ class DeploymentChecks:
                 "service_account_email",
                 "requirements_file",
                 "user_profile_updated_pubsub_topic",
-                "delayed_matching_pubsub_topic",
                 "pinecone_index",
                 "pinecone_region",
                 "pdf_bucket",
-                "notification_function_url",
-                "voice_agent_function_url",
                 "dlq_gcs_path",
             },
         )
