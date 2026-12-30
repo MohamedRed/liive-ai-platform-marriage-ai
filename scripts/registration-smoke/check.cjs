@@ -128,6 +128,7 @@ async function main() {
     await checkPhone(fixture, browser);
     await checkWali(fixture);
     await checkWaliScreens(fixture, browser);
+    await require('./identity-races.cjs').checkIdentityRaces(fixture);
     await checkNetwork({ ...fixture, browser });
     await checkDeletion(fixture, browser);
     console.log('Four layouts, signup, private attribution, identity, adult access, matching and withdrawal passed.');

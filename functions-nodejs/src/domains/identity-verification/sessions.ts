@@ -33,7 +33,8 @@ export async function startVerification(db: Firestore, api: Sessions, uid: strin
       const projection = db.collection("IDENTITY_STATUS").doc(uid);
       await db.runTransaction(async tx => {
         const [proof, view] = await tx.getAll(current.ref, projection);
-        if (!currentAdult(proof, role) || !proof.updateTime!.isEqual(current.updateTime!)) {
+        if (!currentAdult(proof, role) || !proof.updateTime!.isEqual(current.updateTime!) ||
+            await subject(db, uid, tx) !== role) {
           throw new HttpsError("aborted", "Verification changed.");
         }
         const validUntil = expiresAt(proof.get("ageProof.checkedAt").toDate());
@@ -47,7 +48,7 @@ export async function startVerification(db: Firestore, api: Sessions, uid: strin
     if (status === "requires_input") {
       const session = await currentSession(api, current.get("sessionId"), uid);
       const result = decision(session, new Date());
-      await persist(db, current, role, session.id, result);
+      await persist(db, current, role, session.id, result, "resume");
       return result.status === "requires_input"
         ? { status: result.status, url: hostedUrl(session.url) } : { status: result.status };
     }
@@ -67,7 +68,7 @@ export async function startVerification(db: Firestore, api: Sessions, uid: strin
   assertSession(session, uid, session.id);
   if (session.status !== "requires_input" || session.redaction) throw new Error("Unexpected initial state.");
   const url = hostedUrl(session.url);
-  await persist(db, current, role, session.id, { status: session.status }, true);
+  await persist(db, current, role, session.id, { status: session.status }, "create");
   return { status: session.status, url };
 }
 
@@ -95,11 +96,11 @@ export async function processEvent(db: Firestore, api: Sessions, event: Stripe.E
   if (!isBound(current, role) || current.get("sessionId") !== incoming.id ||
       current.get("status") === "redacted") return;
   if (event.type === "identity.verification_session.redacted" || incoming.redaction) {
-    await persist(db, current, role, incoming.id, { status: "redacted" });
+    await persist(db, current, role, incoming.id, { status: "redacted" }, "event");
     return;
   }
   // Delivery order and the event payload are not evidence of the current
   // outcome. Only the authenticated retrieval supplies verified birth data.
   const session = await currentSession(api, incoming.id, uid);
-  await persist(db, current, role, incoming.id, decision(session, new Date()));
+  await persist(db, current, role, incoming.id, decision(session, new Date()), "event");
 }
