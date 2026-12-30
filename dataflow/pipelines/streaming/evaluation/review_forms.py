@@ -56,3 +56,15 @@ def read_reviews(reference, sheets, validate, *, today=None):
     if len(reviews) < 2:
         raise ValueError("Two separately issued sheets are required")
     return reviews
+
+
+def evidence_ratings(item, values, choices):
+    if values["decision"] not in choices or type(values["wording_clear"]) is not bool:
+        raise ValueError("Missing decision or wording assessment")
+    evidence = values["evidence"]
+    numbers = {row["number"] for row in item["answers"]}
+    if (not isinstance(evidence, list) or not evidence
+            or not all(isinstance(n, str) and n in numbers for n in evidence)
+            or len(set(evidence)) != len(evidence)):
+        raise ValueError("Cite distinct current answers by number")
+    return {**values, "evidence": frozenset(int(n) - 1 for n in evidence)}

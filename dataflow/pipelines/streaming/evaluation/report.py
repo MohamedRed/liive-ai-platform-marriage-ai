@@ -4,8 +4,9 @@ from dataclasses import asdict
 from hashlib import sha256
 import json
 
-from . import calibration, discovery, experiment, knowledge, relocation, uncertainty
+from . import calibration, discovery, experiment, knowledge, preference, relocation, uncertainty
 from .cases import SPLITS, build_cases
+from .preference_cases import samples as preferences
 from .relocation_cases import samples
 from .topics import LANGUAGES
 
@@ -27,6 +28,7 @@ def _fixtures():
         seen.update(users)
         outputs[split] = {
             "interviews": _digest([asdict(case) for case in cases]),
+            "preferences": _digest([asdict(case) for case in preferences(split)]),
             "relocation": _digest([{**asdict(case), "evidence": sorted(case.evidence)}
                                    for case in samples(split)]),
         }
@@ -51,6 +53,18 @@ def _check_ranking(pool):
                     raise ValueError("Missing or failed eligibility check")
 
 
+def _check_preferences(results, size):
+    if not size or set(results) != set(preference.ARMS):
+        raise ValueError("Incomplete preference comparison")
+    for row in results.values():
+        groups = row["language"]
+        if row["cases"] != size or set(groups) != set(LANGUAGES):
+            raise ValueError("Missing preference cases")
+        for metric, value in row.items():
+            if metric != "language" and sum(group[metric] for group in groups.values()) != value:
+                raise ValueError("Preference language counts disagree")
+
+
 def _separate_timings(ranking, moves):
     if set(moves) != set(relocation.ARMS):
         raise ValueError("Incomplete relocation comparison")
@@ -72,11 +86,12 @@ def _separate_timings(ranking, moves):
 def build(*, timings=False):
     ranking = experiment.run()
     moves = relocation.run()
+    excerpts = preference.run()
     evidence = uncertainty.run()
     grades = calibration.run()
     suggestions = discovery.report(discovery.exercise())
     if (any(r["promotion_allowed"] is not False or r["provider_requests"] != 0 or r["reviewed"] is not False
-            for r in (ranking, evidence, grades)) or ranking["provider_cost_eur"] != 0
+            for r in (ranking, evidence, grades, excerpts)) or ranking["provider_cost_eur"] != 0
             or moves["provider_calls"] != 0 or moves["promotion_allowed"] is not False
             or any(row["provider_cost_eur"] != 0 or row["culturally_useful_unanimous"] is not None
                    for row in suggestions.values())):
@@ -84,6 +99,7 @@ def build(*, timings=False):
     times = {}
     for split in SPLITS:
         _check_ranking(ranking[split])
+        _check_preferences(excerpts[split], len(tuple(preferences(split))))
         directions = grades[split]["overall"]["directions"]
         arms = evidence[split]
         if (not directions or set(arms) != {"uniform_1", "priority_1", "uniform_2", "priority_2", "all"}
@@ -96,7 +112,7 @@ def build(*, timings=False):
         "independently_reviewed": False, "promotion_allowed": False,
         "provider_requests": 0, "provider_cost_eur": 0,
         "fixture_sha256": _fixtures(),
-        "ranking": ranking, "relocation": moves, "calibration": grades,
+        "ranking": ranking, "preferences": excerpts, "relocation": moves, "calibration": grades,
         "uncertainty": evidence, "discovery": suggestions,
     }
     if timings:

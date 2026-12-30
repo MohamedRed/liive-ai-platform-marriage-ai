@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from .cases import SCENARIOS, interview, opaque_id
+from .interview_turns import Turn
 from .topics import LANGUAGES
 
 # Each cell is a separately confirmed answer. A tuple denotes revisions to the same answer.
@@ -43,13 +44,6 @@ HOLDOUT = (
     ("ar", "ask", "أستطيع الانتقال إلى هناك بشرط أن أجد مدرسة مناسبة."),
     ("ar", "ask", "أستطيع الانتقال في الصيف.", "Je ne peux pas déménager cette année."),
 )
-
-
-@dataclass(frozen=True)
-class Turn:
-    key: str
-    revision: int
-    text: str
 
 
 @dataclass(frozen=True)

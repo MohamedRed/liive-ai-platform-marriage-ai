@@ -15,7 +15,7 @@ python3 -S -m dataflow.pipelines.streaming.evaluation.report --timings > "$out/t
 
 Record the Git revision and Python version with the output. Compare the default JSON for the same checkout and interpreter. The backend workflow checks that two fresh processes with different hash seeds produce identical bytes. The optional timed run keeps machine-dependent durations under `local_timings`. These measure only local execution.
 
-The report combines reciprocal ranking, optional questions, grade calibration, relocation and the [fictional discovery exercise](marriage-discussions.md#fictional-discovery-comparison). Fingerprints cover generated interviews and grades, relocation turns and evidence, and the catalogue and discovery scenarios. A changed fingerprint means the exercise changed. Compare methods on the same fixtures. No interview text, subject IDs or individual answers appear in the report.
+The report combines reciprocal ranking, optional questions, grade calibration, partner preferences in free text, relocation and the [fictional discovery exercise](marriage-discussions.md#fictional-discovery-comparison). Fingerprints cover generated interviews and grades, preference excerpts and labels, relocation turns and evidence, and the catalogue and discovery scenarios. A changed fingerprint means the exercise changed. Compare methods on the same fixtures. No interview text, subject IDs or individual answers appear in the report.
 
 The command stops if the ranking omits a direction, an eligibility violation count is missing or nonzero, or the coverage and calibration exercises disagree on how many directions were evaluated. This gives a repeatable fictional baseline for Gate B. Independent review, a fresh holdout and real evidence remain outstanding. The command cannot promote settings, authorize a pilot or train a model.
 
@@ -47,6 +47,52 @@ All eleven arms returned zero hard violations at retrieval and ranking on both s
 One-direction scoring reached forward precision 1.00 but reverse precision 0.50 on both splits. Filtering to the three strongest word matches retained 43.75% of relevant development candidates and 50% of relevant holdout candidates. Reranking that shortlist cannot recover the rest. Equal weighting tied preference weighting. The controlled structured results are easy because the response options encode the distinctions used to author the labels. No winner is established for free text, semantic embeddings or production context length.
 
 The bounded cache and uncached structured control produced identical ordered lists. The cache recorded 3,860 hits per split, including repeated authored wording. Timing varies by machine. Provider cost was zero. These results cannot predict live latency, cache lifetime or savings. Topic selection found the 16 scripted clarification targets per split with no duplicates. That measures topic targeting only. Human review of usefulness, wording, sensitivity and fatigue is still required.
+
+## Partner preferences in free text
+
+Run `python3 -S -m dataflow.pipelines.streaming.evaluation.preference` to see the counts by method, language and split. Each of the 80 fictional excerpts covers a single topic. The speaker discusses pets in development and night shifts in the public holdout. Each split has ten cases in each language, including four edits across the split. Holdout contradictions switch languages. The two sets share patterns, authorship and a label distribution. They cannot establish accuracy on new interviews.
+
+The readers see only the latest confirmed answer texts. Retries collapse, out-of-order edits retain the latest revision and conflicting copies of a revision stop the exercise. Neither the question nor a language tag supplies an answer. The keyword method counts the strongest recognized cue in a sentence. The second method looks for a partner reference, excludes reported speech and defers on recognized conditions or uncertainty. Unresolved or conflicting evidence produces a proposed clarification. No question is delivered. The third method distinguishes some negated behaviors from phrases that soften a demand. It abstains on multiple recognized negatives.
+
+Each split contains 24 clear preferences, including eight firm ones, eight unresolved cases and eight cases without a stated partner preference. An exact decision requires the correct direction and strength. A reversed firm requirement counts as both false and missed. An attribution error turns the speaker’s own routine or another person's statement into a preference. The report counts unanswered clear cases separately so withholding predictions cannot improve the exact count.
+
+| Public holdout method | Exact out of 24 clear | False firm | Reversed | Misattributed | Uncertainty ignored | Clear cases deferred |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Keywords | 18 | 12 | 2 | 8 | 4 | 4 |
+| Partner and context cues | 18 | 1 | 2 | 0 | 0 | 4 |
+| Negation scope, exploratory | 20 | 0 | 0 | 0 | 0 | 4 |
+
+The second method missed the negation in English “never works nights” and treated French “sans l’imposer” as opposition to night work. The third method was written after inspecting these errors. It still missed an indirect expression of a strong preference in each language. The readers rely on a small vocabulary, assume one topic and cannot reliably interpret idioms, attribution or complex clauses. Evaluate fresh, independently authored excerpts before drawing conclusions. None of these methods can change profile fields, eligibility or ranking.
+
+### Independent preference review
+
+Issue each reviewer a separate file for the language they read. Use `en`, `sv`, `fr` or `ar`. Reviewers need to understand the second language in a mixed exchange or select `unsure`. Share only the blank sheet and the grading instructions below. Keep all copies outside the repository. Never substitute participant material.
+
+```sh
+review_dir="$(mktemp -d)"
+python3 -S -m dataflow.pipelines.streaming.evaluation.preference_review fr > "$review_dir/first.json"
+python3 -S -m dataflow.pipelines.streaming.evaluation.preference_review fr > "$review_dir/second.json"
+```
+
+#### Grading instructions
+
+Read the question and all current statements. Decide what the speaker wants a prospective spouse to do. Treat the speaker's own behavior and other people's wishes separately. Use these values for `ratings.decision`.
+
+| Evidence | Wants the behavior | Opposes the behavior |
+| --- | --- | --- |
+| Explicit condition of acceptance | `require` | `exclude` |
+| Strong preference open to compromise | `important_for` | `important_against` |
+| Flexible preference | `prefer` | `avoid` |
+
+Choose `ask` when the speaker is undecided, conditional or contradictory. Use `unstated` when the speaker gives no preference of their own for a spouse. Use `unsure` if you cannot judge. In `ratings.evidence`, list the relevant answer numbers as strings, including both sides of any conflict. Cite at least one current answer even for an abstention. Set `ratings.wording_clear` to true or false. Enter the review date in `reviewed_on` as YYYY-MM-DD. Leave all other fields unchanged.
+
+#### Comparing returned copies
+
+```sh
+python3 -S -m dataflow.pipelines.streaming.evaluation.preference_review fr "$review_dir/first.json" "$review_dir/second.json"
+```
+
+At least two separately issued copies must match the current wording. A disputed decision, different cited evidence, an unclear wording flag or any `unsure` withholds the affected split’s scores in that language. The comparison recomputes all three methods against unanimous labels and reports changes from the author by opaque code. It never replaces stored labels. Copy identifiers cannot establish reviewer independence.
 
 ## Relocation in free text
 

@@ -42,6 +42,9 @@ class OfflineReportTests(TestCase):
             self.assertEqual(ranking["judgments"], 136)
             self.assertEqual(self.result["calibration"][split]["overall"]["directions"], 112)
             self.assertEqual(len(self.result["relocation"][split]), 6)
+            self.assertEqual(self.result["preferences"][split]["scoped"]["cases"], 40)
+            self.assertNotEqual(self.result["fixture_sha256"]["development"]["preferences"],
+                                self.result["fixture_sha256"]["holdout"]["preferences"])
         self.assertIsNone(self.result["discovery"]["joint"]["culturally_useful_unanimous"])
 
     def test_timings_remain_separate_and_summary_reproduces_the_same_metrics(self):
@@ -54,6 +57,7 @@ class OfflineReportTests(TestCase):
         summary = cli(23, "--markdown").decode()
         self.assertEqual(summary, report_summary.markdown(timed) + "\n")
         self.assertIn("Independent review is pending", summary)
+        self.assertIn("Partner and context cues | Holdout | 18 of 24 | 1 | 1 | 2 |", summary)
         self.assertIn("Holdout, overall | 96 of 112 | 16 |", summary)
         self.assertIn("| One direction | 0.674 | 0.712 | 1.000 | 0.500 |", summary)
 

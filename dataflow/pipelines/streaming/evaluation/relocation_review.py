@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from .relocation import ARMS, current, measure
 from .relocation_cases import samples
-from .review_forms import read_reviews
+from .review_forms import evidence_ratings, read_reviews
 
 QUESTIONS = {
     "en": "Has the speaker clearly said they can move from Uppsala to Stockholm?",
@@ -56,15 +56,7 @@ def packet(language):
 
 
 def _ratings(item, values):
-    decision, evidence = values["decision"], values["evidence"]
-    if decision not in ("yes", "no", "ask") or type(values["wording_clear"]) is not bool:
-        raise ValueError("Missing decision or wording assessment")
-    numbers = {row["number"] for row in item["answers"]}
-    if (not isinstance(evidence, list) or not evidence
-            or not all(isinstance(n, str) and n in numbers for n in evidence)
-            or len(set(evidence)) != len(evidence)):
-        raise ValueError("Cite distinct current answers by number")
-    return {**values, "evidence": frozenset(int(n) - 1 for n in evidence)}
+    return evidence_ratings(item, values, ("yes", "no", "ask"))
 
 
 def _metrics(cases):

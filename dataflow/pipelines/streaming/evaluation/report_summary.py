@@ -65,6 +65,16 @@ def _moves(data):
                pair("false_willing"), pair("questions")]
 
 
+def _preferences(data):
+    for key, name in (("keywords", "Keywords"), ("scoped", "Partner and context cues"),
+                      ("negation", "Negation scope, exploratory")):
+        for split in SPLITS:
+            row = data[split][key]
+            yield [name, split.capitalize(), f"{row['correct_decisions']} of {row['clear']}",
+                   row["false_firm"], row["missed_firm"], row["polarity_errors"],
+                   row["misattributed"], row["resolved_uncertainty"], row["unnecessary_questions"]]
+
+
 def _discovery(data):
     for key, name in (("joint", "Joint"), ("paired", "Separate")):
         row = data[key]
@@ -102,6 +112,14 @@ def _summary(report):
            "No marriage outcomes were modeled.\n")
     yield from _table(["Group", "Scored", "Unseen agreement", "Missing evidence", "Constant loss",
                        "Agreement loss"], _losses(report["calibration"]))
+    yield "## Partner preferences in free text\n"
+    yield ("Each split has 40 excerpts. An exact match needs both the intended direction and the strength. "
+           "A reversed requirement counts as both a false and a missed requirement. Attribution errors count "
+           "decisions based on the speaker’s own habits or someone else’s view. The last method was added "
+           "after inspecting the holdout. These readers cannot set preferences.\n")
+    yield from _table(["Method", "Split", "Exact on clear cases", "False firm", "Missed firm", "Reversed",
+                       "Attribution errors", "Uncertainty ignored", "Unneeded questions"],
+                      _preferences(report["preferences"]))
     yield "## Relocation language\n"
     yield ("Each cell shows development / holdout counts. A false yes assumes willingness without support. "
            "Questions are proposed clarifications. The two-statement method was added after examining the "
