@@ -22,6 +22,16 @@ Normal Android and iOS launches use the configured sandbox in the Matches and Wa
 
 Matches lets the participant accept, decline, withdraw or block. Wali shows only mutual cases the server authorizes for the signed-in reviewer. A wali can approve, decline or withdraw their approval. Ending a proposal or blocking someone requires a second tap after reviewing the consequences. The server rechecks the full revision when recording decisions. Blocking targets a person independently of the ranking revision. Each successful action reloads current state. After a minute the screen clears the results and requires a refresh. Errors hide the previous results. Both apps provide [supervised messages](#supervised-messages) and optional [sandbox video](#supervised-video).
 
+### Cross-platform introduction check
+
+The [native contract workflow](../.github/workflows/native-contracts.yml) runs two participants and their two walis as separate signed-in Swift and Kotlin processes. Each person exchanges invitation and confirmation codes only with the assigned counterpart through a private local test channel. The participants save their own preferences and opt in separately. The test driver creates a fictional ranking with the current evidence stamps. It exercises no model.
+
+One participant accepts first. Neither wali should have a review yet. Once both participants accept, the two walis approve independently. A single approval must leave messaging unavailable to everyone. After both approvals, a repeated Swedish message and an Arabic reply must give all four readers the same two messages in order, attributed relative to the correct participant. Walis can only read. The test repeats with a participant unmatching, a wali withdrawing approval, a participant blocking and reporting twice, and a wali revoking the relationship. Each action must hide the pair and invalidate all four saved conversation addresses. A repeated report must produce a single concern without message content.
+
+All four clients also request video access after one approval, after both approvals and again after the introduction ends. Only the middle request may succeed. Even then, requests from a fifth verified account or without sign-in must fail. The local Python callable verifies the emulator sign-in and reads the same Firestore decisions as the Node handlers. A temporary signing key lets the test verify each grant, four isolated rooms, role-specific seats, media permissions and a single bridge dispatch instruction. No client joins a room.
+
+Run the [native emulator check](../native/docs/ANSWER_REVIEW.md#shared-account-check) to exercise this path. This tests the network clients and exported handlers against local emulators. Signed app builds, actual device lifecycle, the deployed gateway and provider delivery still require separate verification.
+
 ## Signed-in calls
 
 Use the Firebase callable prefix `marriageFunctions-`. The service derives the caller from authentication.

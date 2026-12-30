@@ -10,7 +10,7 @@ import org.json.JSONObject
 
 private val input = System.`in`.bufferedReader()
 
-private fun relay(payload: JSONObject): JSONObject {
+internal fun relay(payload: JSONObject): JSONObject {
     println(payload)
     return JSONObject(checkNotNull(input.readLine()))
 }
@@ -34,9 +34,9 @@ private class LocalConnection(url: URL) : HttpsURLConnection(url) {
     override fun getServerCertificates(): Array<Certificate> = error("Offline")
 }
 
-private fun step(name: String) = check(relay(JSONObject().put("step", name)).getBoolean("ok"))
+internal fun step(name: String) = check(relay(JSONObject().put("step", name)).getBoolean("ok"))
 
-private suspend fun denied(block: suspend () -> Unit) {
+internal suspend fun denied(block: suspend () -> Unit) {
     try { block() } catch (_: IllegalStateException) { return }
     error("Server accepted invalid edit")
 }
@@ -130,5 +130,9 @@ fun main(args: Array<String>) = runBlocking {
             }
         }
     }
-    InterviewClient("demo-just-married", "offline-test-public-key").exercise(args.single() == "first")
+    val client = InterviewClient("demo-just-married", "offline-test-public-key")
+    when (val role = args.single()) {
+        "first", "second" -> client.exercise(role == "first")
+        else -> client.introductionCheck(role, client.signIn(checkNotNull(input.readLine()), checkNotNull(input.readLine())))
+    }
 }

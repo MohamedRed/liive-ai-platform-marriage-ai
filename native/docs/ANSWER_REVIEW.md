@@ -35,9 +35,11 @@ The [native account workflow](../../.github/workflows/native-contracts.yml) runs
 3. The original interview must lose its identity check, history and write access. Both clients must see the same new preferences and answer. Both prepare another edit. Revoking the identity evidence must block both reads and pending saves.
 4. Firestore must contain two edit receipts and two matching events with corresponding IDs. No question, draft or answer text may appear in those events.
 
-The test compiles the Kotlin client for the JVM with Android JSON and intercepts HTTPS connections there. It compiles a temporary copy of the Swift client with a local URL protocol in its ephemeral session. The processes exchange requests through private pipes. The test driver permits only the loopback Auth emulator and selected exported Node handlers backed by the Firestore emulator. In-memory identity evidence and local room tickets require no provider connection. No room is joined. The check does not exercise the platform UI, Firebase callable HTTP gateway or device lifecycle.
+The same workflow runs the [four-account introduction check](../../docs/introductions.md#cross-platform-introduction-check) with separate sign-ins, invitations and approvals before exchanging supervised messages and requesting signed video grants.
 
-On Linux use Node 22, Java 21, Swift 6 and the built Node functions. The script fetches two checksum-pinned JVM test libraries from Maven Central. Run from the repository root.
+The test compiles the Kotlin client for the JVM with Android JSON and intercepts HTTPS connections there. It compiles a temporary copy of the Swift client with a local URL protocol in its ephemeral session. The processes exchange requests through private pipes. The driver routes sign-in to the loopback Auth emulator, account calls to the exported Node handlers and video requests to the Python callable in a local Flask test client. Both backends read the same Firestore emulator. In-memory identity evidence and local room tickets require no provider connection. No room is joined. The check does not exercise the platform UI, Firebase callable HTTP gateway or device lifecycle.
+
+On Linux use Node 22, Java 21, Swift 6, the built Node functions and an active Python 3.11 environment with [video dependencies](../../functions-python/requirements.txt) installed. The script fetches two checksum-pinned JVM test libraries from Maven Central. Run from the repository root.
 
 ```sh
 native/android/gradlew --version

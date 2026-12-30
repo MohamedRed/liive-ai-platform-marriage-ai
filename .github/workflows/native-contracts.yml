@@ -11,7 +11,14 @@ on:
       - 'native/ios/JustMarriage/**'
       - 'native/scripts/check-emulator-clients.sh'
       - 'native/tests/EmulatorClient.*'
+      - 'native/tests/EmulatorIntroductions.*'
+      - 'scripts/registration-smoke/native-introductions.cjs'
       - 'scripts/registration-smoke/native-clients.cjs'
+      - 'scripts/registration-smoke/native_video.py'
+      - 'functions-python/main.py'
+      - 'functions-python/video_authorization.py'
+      - 'functions-python/video_token.py'
+      - 'functions-python/requirements.txt'
       - 'scripts/registration-smoke/synthetic-identity.cjs'
       - 'scripts/registration-smoke/wali.cjs'
       - 'functions-nodejs/**'
@@ -26,7 +33,14 @@ on:
       - 'native/ios/JustMarriage/**'
       - 'native/scripts/check-emulator-clients.sh'
       - 'native/tests/EmulatorClient.*'
+      - 'native/tests/EmulatorIntroductions.*'
+      - 'scripts/registration-smoke/native-introductions.cjs'
       - 'scripts/registration-smoke/native-clients.cjs'
+      - 'scripts/registration-smoke/native_video.py'
+      - 'functions-python/main.py'
+      - 'functions-python/video_authorization.py'
+      - 'functions-python/video_token.py'
+      - 'functions-python/requirements.txt'
       - 'scripts/registration-smoke/synthetic-identity.cjs'
       - 'scripts/registration-smoke/wali.cjs'
       - 'functions-nodejs/**'
@@ -51,6 +65,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: functions-python/requirements.txt
+      - name: Install video callable dependencies
+        run: python3 -m pip install -r functions-python/requirements.txt
       - name: Check Swift and prepare the Kotlin compiler
         run: |
           swiftc --version
@@ -59,7 +80,7 @@ jobs:
         run: |
           npm --prefix functions-nodejs install --legacy-peer-deps --ignore-scripts --no-audit --no-fund
           npm --prefix functions-nodejs run build
-      - name: Exercise Kotlin and Swift against the same fictional account
+      - name: Check shared accounts and four-party introductions with Kotlin and Swift
         run: |
           functions-nodejs/node_modules/.bin/firebase emulators:exec --only auth,firestore \
             --config firebase.registration.json --project demo-just-married \

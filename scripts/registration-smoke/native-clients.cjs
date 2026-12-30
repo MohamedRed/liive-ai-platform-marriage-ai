@@ -10,7 +10,12 @@ const signIn = 'identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?ke
 const out = process.env.JM_CLIENT_OUT;
 const backend = createRequire(join(__dirname, '../../functions-nodejs/package.json'));
 const allowed = new Set([
+  'livekitToken',
   'identityVerificationFunctions-getIdentityStatus', 'marriageFunctions-getReviewAlerts',
+  'marriageFunctions-getMatchSummary', 'marriageFunctions-getMatchOverview', 'marriageFunctions-getWaliReviews',
+  'marriageFunctions-blockAndReportMarriageUser',
+  'marriageFunctions-reviewIntroduction', 'marriageFunctions-acceptMatch', 'marriageFunctions-unmatch',
+  'marriageFunctions-getSupervisedChatMessages', 'marriageFunctions-sendSupervisedChatMessage',
   'marriageFunctions-startVoiceInterview', 'marriageFunctions-checkInterviewIdentity',
   'marriageFunctions-manageWali', 'marriageFunctions-getReviewableAnswers', 'marriageFunctions-updateUserAnswers',
   'userFunctions-getPartnerPreferences', 'userFunctions-setPartnerPreferences',
@@ -60,6 +65,19 @@ async function dispatch({ url, auth, body }, fixture) {
   assert.deepEqual(Object.keys(body), ['data']);
   const token = await fixture.auth.verifyIdToken(auth.slice(7));
   assert.ok(token.uid === user.uid && token.email_verified);
+  if (url === origin + 'livekitToken') {
+    const reply = await fixture.video({ auth, body });
+    if (reply.status === 200) {
+      assert.ok(!fixture.grants.has(user.uid));
+      const { seat, room } = reply.body.result;
+      fixture.grants.set(user.uid, { seat, room });
+    } else {
+      assert.equal(reply.status, 400);
+      assert.equal(reply.body.error.status, 'FAILED_PRECONDITION');
+      failures.push('livekitToken/failed-precondition');
+    }
+    return reply;
+  }
   const [group, method] = url.slice(origin.length).split('-');
   try {
     const result = await functions[group][method].run({ data: body.data, auth: { uid: user.uid, token } });
@@ -79,7 +97,7 @@ async function serve(child, platform, fixture, synchronize) {
   child.stdin.on('error', () => child.kill());
   let location = '';
   child.stderr.on('data', data => {
-    location ||= data.toString().match(/EmulatorClient\.(?:kt|swift):\d+/)?.[0] ?? '';
+    location ||= data.toString().match(/Emulator(?:Client|Introductions)\.(?:kt|swift):\d+/)?.[0] ?? '';
   });
   const lines = createInterface({ input: child.stdout });
   child.stdin.write(fixture.user.email + '\n' + fixture.user.password + '\n');
@@ -92,7 +110,7 @@ async function serve(child, platform, fixture, synchronize) {
         const name = request.url.slice(origin.length);
         if (allowed.has(name)) last = name;
       }
-      const reply = request.step ? await synchronize(request.step) : await dispatch(request, fixture);
+      const reply = request.step ? await synchronize(request.step, request.code) : await dispatch(request, fixture);
       child.stdin.write(JSON.stringify(reply) + '\n');
     }
     assert.equal(await result, 0);
@@ -144,6 +162,54 @@ async function exercise(fixture, first) {
   console.log(first + ' first. Voice session replacement, shared edits, retries, withdrawal, event privacy and revocation passed.');
 }
 
+async function outsider(fixture) {
+  const user = await require('./wali.cjs').account(fixture);
+  await fixture.provider.start(user.uid);
+  await fixture.provider.finish(user.uid, 31);
+  const body = { email: user.email, password: user.password, returnSecureToken: true };
+  const signed = await dispatch({ url: 'https://' + signIn, body }, { ...fixture, user });
+  return async revision => {
+    const reply = await fixture.video({ auth: 'Bearer ' + signed.body.idToken, body: { data: { revision } } });
+    assert.equal(reply.status, 400);
+    assert.equal(reply.body.error.status, 'FAILED_PRECONDITION');
+  };
+}
+
+async function withVideo(check) {
+  const py = spawn('python3', ['-u', join(__dirname, 'native_video.py')], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const status = new Promise(resolve => {
+    py.once('error', () => resolve(-1));
+    py.once('close', resolve);
+  });
+  py.stdin.on('error', () => py.kill());
+  let location = '';
+  py.stderr.on('data', data => {
+    const line = data.toString().match(/native_video\.py", line (\d+)/g)?.at(-1);
+    if (line) location = line;
+  });
+  const lines = createInterface({ input: py.stdout })[Symbol.asyncIterator]();
+  let index = 0;
+  // The callable runs serially. Each request consumes the corresponding line in write order.
+  async function video({ auth, body }) {
+    const id = ++index;
+    py.stdin.write(JSON.stringify({ index: id, auth, body }) + '\n');
+    const reply = await lines.next();
+    assert.ok(!reply.done);
+    const result = JSON.parse(reply.value);
+    assert.equal(result.index, id);
+    return result;
+  }
+  try {
+    await check(video);
+  } finally {
+    py.stdin.end();
+    if (await status !== 0) {
+      console.error('Video verification failed', location);
+      throw new Error('Video check failed');
+    }
+  }
+}
+
 async function main() {
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8876');
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9198');
@@ -161,7 +227,13 @@ async function main() {
   try {
     assert.equal(db.projectId, project);
     const provider = require('./synthetic-identity.cjs').sandbox(db);
-    for (const first of ['Android', 'iOS']) await exercise({ db, auth, functions, provider }, first);
+    const fixture = { db, auth, functions, provider };
+    for (const first of ['Android', 'iOS']) await exercise(fixture, first);
+    const { checkIntroductions } = require('./native-introductions.cjs');
+    await withVideo(async video => {
+      const denyOutsider = await outsider({ ...fixture, video });
+      await checkIntroductions({ ...fixture, video, denyOutsider }, launch, serve);
+    });
   } finally {
     await db.terminate();
   }

@@ -37,7 +37,7 @@ for module in "${modules[@]}"; do
 done
 java -cp "${libs[0]}/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect \
   -classpath "${stdlib[0]}:$out/json.jar:$out/coroutines.jar" -d "$out/classes" "${kt[@]}" \
-  android/app/src/main/java/com/justmarriage/app/InterviewClient.kt tests/EmulatorClient.kt
+  android/app/src/main/java/com/justmarriage/app/InterviewClient.kt tests/EmulatorClient.kt tests/EmulatorIntroductions.kt
 
 # Only the session configuration changes in this disposable copy. The test protocol handles every URL.
 client=ios/JustMarriage/InterviewClient.swift
@@ -50,5 +50,5 @@ if [[ -n "${JM_SWIFT_IMAGE:-}" ]]; then
   run=(docker run --rm --pull never --network none -i --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "$PWD:/src:ro" -v "$out:$out" -w /src "$JM_SWIFT_IMAGE")
 fi
-"${run[@]}" swiftc -swift-version 5 "${swift[@]}" "$out/InterviewClient.swift" tests/EmulatorClient.swift -o "$out/ios"
+"${run[@]}" swiftc -swift-version 5 "${swift[@]}" "$out/InterviewClient.swift" tests/EmulatorClient.swift tests/EmulatorIntroductions.swift -o "$out/ios"
 node ../scripts/registration-smoke/native-clients.cjs

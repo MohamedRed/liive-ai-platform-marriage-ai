@@ -3,7 +3,7 @@ import Foundation
 import FoundationNetworking
 #endif
 
-private func relay(_ message: [String: Any]) throws -> [String: Any] {
+func relay(_ message: [String: Any]) throws -> [String: Any] {
     let data = try JSONSerialization.data(withJSONObject: message)
     FileHandle.standardOutput.write(data + Data([10]))
     guard let line = readLine(), let body = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
@@ -43,11 +43,11 @@ final class LocalProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
-private func step(_ name: String) throws {
+func step(_ name: String) throws {
     guard try relay(["step": name])["ok"] as? Bool == true else { throw URLError(.cancelled) }
 }
 
-private func denied(_ block: () async throws -> Void) async throws {
+func denied(_ block: () async throws -> Void) async throws {
     do { try await block() } catch URLError.badServerResponse { return }
     throw URLError(.userAuthenticationRequired)
 }
@@ -155,6 +155,13 @@ private extension InterviewClient {
 @main enum EmulatorClient {
     static func main() async throws {
         let bundle = Bundle(path: CommandLine.arguments[1])!
-        try await InterviewClient(bundle: bundle).exercise(first: CommandLine.arguments[2] == "first")
+        let client = InterviewClient(bundle: bundle)
+        let role = CommandLine.arguments[2]
+        if role == "first" || role == "second" {
+            try await client.exercise(first: role == "first")
+        } else {
+            let owner = try await client.signIn(email: readLine()!, password: readLine()!)
+            try await client.introductionCheck(role, owner)
+        }
     }
 }
