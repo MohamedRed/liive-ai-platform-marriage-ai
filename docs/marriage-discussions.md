@@ -12,6 +12,27 @@ The offline rehearsal requires both approved status and a matching reviewed dige
 
 A session needs explicit opt-in. Private and sensitive topics each require separate permission. A session presents at most three prompts including any explicitly requested follow-up. A skip closes the topic. Changing language keeps history. Fatigue and withdrawal end the session. There is no answer collection or ranking. Before delivery, require authenticated editorial decisions, connect current consent and history across sessions and existing layers, and test each client.
 
+## Review packets
+
+The [offline review tool](../dataflow/pipelines/streaming/evaluation/review.py) prints a blank JSON copy for a single language or for the blinded discovery exercise. Keep packets in a controlled directory outside Git. Generate a separate copy for each reviewer. For example, with `REVIEW_DIR` set to that directory, use these commands.
+
+```sh
+python3 -m dataflow.pipelines.streaming.evaluation.review sv > "${REVIEW_DIR:?}/sv-1.json"
+python3 -m dataflow.pipelines.streaming.evaluation.review sv > "${REVIEW_DIR:?}/sv-2.json"
+```
+
+Choose `en`, `sv`, `fr` or `ar` for the catalogue. Review the source in context and read both prompts. Rate source fit, wording, cultural fit, safety, voluntariness and the suitability of the follow-up separately. In each copy set `reviewed_on` to the actual review date in YYYY-MM-DD format and each rating to JSON `true` or `false`. A concern on any criterion receives `false`. Leave an uncertain decision blank for discussion. The comparison rejects incomplete packets. Keep qualifications, identity checks and explanations of concerns in the separate controlled record.
+
+Compare the completed copies for that language together.
+
+```sh
+python3 -m dataflow.pipelines.streaming.evaluation.review sv "${REVIEW_DIR:?}/sv-1.json" "${REVIEW_DIR:?}/sv-2.json"
+```
+
+For `discovery` use the same commands with separately issued discovery copies. Each anonymous question code binds the exact fictional perspectives and wording. Rate usefulness and safety separately. The comparison keeps safety objections visible even when both reviewers rate an idea useful. Changing the context or prompt invalidates the old sheet.
+
+The comparison lists all objections and disagreements without printing the submitted forms. It requires at least two distinct complete copies for the same scope. Copy identifiers detect reuse of a form. They cannot authenticate a person or establish independence. Resolve disagreements and verify qualifications separately. Run each language independently. No outcome of the comparison can mark a question approved or change an interview.
+
 ## Fictional discovery comparison
 
 Run `python3 -m dataflow.pipelines.streaming.evaluation.discovery`. Six authored pairs discuss fictional households. A single local TF-IDF retrieval model selects two questions from their joint context or one independently from each perspective. Both arms draw from the same 25 proposals plus eight authored alternatives. Novelty counts distinct additional IDs outside the original catalogue. Semantic overlap still needs review.

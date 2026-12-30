@@ -77,7 +77,8 @@ def exercise():
 
 
 def _code(index, idea):
-    return sha256(f"discovery-v1/{index}/{idea.question}".encode()).hexdigest()[:16]
+    content = json.dumps(["discovery-v2", SCENES[index], idea.question], ensure_ascii=False)
+    return sha256(content.encode()).hexdigest()[:24]
 
 
 def review_sheet(arms):
