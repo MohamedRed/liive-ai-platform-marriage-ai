@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 696 70">
+<defs><pattern id="windows" width="38" height="36" patternUnits="userSpaceOnUse">
+<path fill="#ffca82" d="M2 11h29v21H2z"/><path fill="#fff2c5" d="M2 11h13v21H2z"/></pattern></defs>
+<path d="M15 54h628" stroke="#102c39" stroke-width="24" stroke-dasharray="72 30"/>
+<path d="M0 54V16Q0 2 22 2h605q23 0 57 35 21 20-16 22H10z" fill="#e9ddd1"/>
+<path d="M0 40h688q20 19-23 20H0z" fill="#bb4a37"/>
+<path fill="#243944" d="M0 8h624l11 27H0zm643 1q18 5 37 25h-23z"/>
+<path d="M4 10h603v24H4z" fill="url(#windows)"/>
+<path d="M226 2v59M454 2v59" stroke="#273848" stroke-width="12"/>
+<path d="M199 7v50M256 7v50M427 7v50M484 7v50" stroke="#9b4334" stroke-width="23"/>
+<ellipse cx="681" cy="47" rx="8" ry="5" fill="#fff4a3"/></svg>

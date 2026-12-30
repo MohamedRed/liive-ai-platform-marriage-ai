@@ -1,8 +1,9 @@
 # apps/marriage-ai/dataflow/pipelines/streaming/transforms/pinecone_ops.py
+from __future__ import annotations
+
 import apache_beam as beam
 import logging
 import time
-import traceback
 from apache_beam.metrics import Metrics
 from typing import Tuple, List, Dict, Any # Added for type hints
 
@@ -40,7 +41,7 @@ class DeleteStaleQuestionVectorsDoFn(beam.DoFn):
         self.setup_error_message = None
 
     def setup(self):
-        self.logger.info(f"Setting up Pinecone client for stale-vector cleanup in region {self.pinecone_region}")
+        self.logger.info("Initializing vector cleanup")
         try:
             from pinecone.grpc import PineconeGRPC
 
@@ -53,10 +54,10 @@ class DeleteStaleQuestionVectorsDoFn(beam.DoFn):
                 raise ValueError(f"Pinecone index '{index_name_formatted}' not found.")
             self.index = self.pc.Index(index_name_formatted)
             self.setup_error_message = None
-            self.logger.info(f"Successfully connected to Pinecone index '{index_name_formatted}' for stale-vector cleanup.")
-        except Exception as e:
-            self.setup_error_message = f"DeleteStaleQuestionVectorsDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+            self.logger.info("Vector cleanup index connected")
+        except Exception:
+            self.setup_error_message = "DeleteStaleQuestionVectorsDoFn setup failed"
+            self.logger.error("DeleteStaleQuestionVectorsDoFn setup failed")
 
     def process(self, element: Dict[str, Any]):
         if not self.index:
@@ -85,17 +86,12 @@ class DeleteStaleQuestionVectorsDoFn(beam.DoFn):
             self.index.delete(filter=delete_filter)
             self.delete_counter.inc()
             yield element
-        except Exception as e:
+        except Exception:
             self.error_counter.inc()
-            self.logger.error(
-                f"Failed to delete stale Pinecone vectors for user={user_id}, question={question_id}: {e}\n"
-                f"Traceback: {traceback.format_exc()}",
-                exc_info=True,
-            )
+            self.logger.error("Stale vector deletion failed")
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                "error_message": f"Pinecone stale-vector delete failed: {str(e)}",
+                "error_message": "Pinecone stale-vector delete failed",
                 "element": element,
-                "traceback": traceback.format_exc(),
             })
 
 
@@ -103,7 +99,7 @@ class DeleteStaleQuestionVectorsDoFn(beam.DoFn):
 def DeleteStaleQuestionVectors(pcoll: beam.PCollection[Dict[str, Any]],
                                project_id: str,
                                pinecone_region: str,
-                               pinecone_index: str) -> beam.PCollectionTuple:
+                               pinecone_index: str) -> beam.pvalue.DoOutputsTuple:
     """Delete previous vectors for each edited question before re-embedding."""
     return (
         pcoll
@@ -135,7 +131,7 @@ class StoreIndividualEmbeddingsDoFn(beam.DoFn): # Renamed class
 
     def setup(self):
         """Initialize Pinecone client and get index."""
-        self.logger.info(f"Setting up Pinecone client for storing embeddings in region {self.pinecone_region}")
+        self.logger.info("Initializing vector storage")
         try:
             from pinecone.grpc import PineconeGRPC # Import moved to setup
 
@@ -151,11 +147,11 @@ class StoreIndividualEmbeddingsDoFn(beam.DoFn): # Renamed class
             else:
                  self.index = self.pc.Index(index_name_formatted)
                  self.setup_error_message = None
-                 self.logger.info(f"Successfully connected to Pinecone index '{index_name_formatted}' for storing.")
+                 self.logger.info("Vector storage index connected")
 
-        except Exception as e:
-            self.setup_error_message = f"StoreIndividualEmbeddingsDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+        except Exception:
+            self.setup_error_message = "StoreIndividualEmbeddingsDoFn setup failed"
+            self.logger.error("StoreIndividualEmbeddingsDoFn setup failed")
 
     def process(self, element: Tuple[str, List[float], Dict[str, Any]]): # Updated input type
         if not self.index:
@@ -168,12 +164,11 @@ class StoreIndividualEmbeddingsDoFn(beam.DoFn): # Renamed class
 
         try:
             vector_id, embedding_vector, metadata = element
-        except Exception as e:
+        except Exception:
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                "error_message": f"Invalid Pinecone embedding-store element shape: {str(e)}",
+                "error_message": "Invalid Pinecone embedding-store element shape",
                 "element": element,
-                "traceback": traceback.format_exc(),
             })
             return
 
@@ -190,17 +185,13 @@ class StoreIndividualEmbeddingsDoFn(beam.DoFn): # Renamed class
             self.upsert_counter.inc()
             self.upsert_batch_counter.inc()
             yield element
-        except Exception as e:
+        except Exception:
             self.error_counter.inc()
-            self.logger.error(
-                f"Failed to upsert Pinecone vector {vector_id}: {str(e)}\nTraceback: {traceback.format_exc()}",
-                exc_info=True,
-            )
+            self.logger.error("Vector upsert failed")
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                "error_message": f"Pinecone embedding upsert failed: {str(e)}",
+                "error_message": "Pinecone embedding upsert failed",
                 "vector_id": vector_id,
                 "element": element,
-                "traceback": traceback.format_exc(),
             })
 
     def teardown(self):
@@ -233,7 +224,7 @@ class QueryPinecone(beam.DoFn):
 
     def setup(self):
         """Initializes the Pinecone client and index connection."""
-        self.logger.info(f"Setting up Pinecone client for querying in region {self.pinecone_region}")
+        self.logger.info("Initializing vector search")
         try:
             from pinecone.grpc import PineconeGRPC # Import moved to setup
 
@@ -244,33 +235,29 @@ class QueryPinecone(beam.DoFn):
 
             # Format index name consistently
             index_name_formatted = self.pinecone_index_name.lower().replace('_', '-')
-            self.logger.info(f"Attempting to connect to Pinecone index: '{index_name_formatted}'")
+            self.logger.info("Connecting to vector index")
 
             # Check if index exists before trying to connect
             available_indexes = self.pc.list_indexes().names
-            self.logger.info(f"Available Pinecone indexes: {available_indexes}")
+            self.logger.info("Retrieved vector index list")
             if index_name_formatted not in available_indexes:
                 raise ValueError(f"Pinecone index '{index_name_formatted}' not found.")
             else:
                 # Index exists, connect to it
                 self.index = self.pc.Index(index_name_formatted)
-                # Optional: Describe index to confirm connection (adds latency to setup)
-                # index_description = self.pc.describe_index(index_name_formatted)
-                # self.logger.info(f"Successfully connected to Pinecone index '{index_name_formatted}'. Description: {index_description}")
-                self.logger.info(f"Successfully connected to Pinecone index '{index_name_formatted}'.")
+                self.logger.info("Vector search index connected")
 
             # Initialize rate limiting window
             self.window_start_time = time.time()
             self.setup_error_message = None
 
-        except Exception as e:
-            self.setup_error_message = f"QueryPinecone setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+        except Exception:
+            self.setup_error_message = "QueryPinecone setup failed"
+            self.logger.error("QueryPinecone setup failed")
 
     def process(self, item: Tuple[str, List[float], Dict[str, Any]]): # Updated item type
         if not self.index:
-            error_message = self.setup_error_message or "QueryPinecone setup failed"
-            self.logger.error("%s. Skipping query.", error_message)
+            self.logger.error("Vector search unavailable")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": self.setup_error_message or "QueryPinecone setup failed", "element": item})
             return
@@ -285,7 +272,7 @@ class QueryPinecone(beam.DoFn):
             triggering_original_question_id = triggering_metadata.get('original_question_id', 'N/A') # For output
 
             if not triggering_user_id or not triggering_statement_facet:
-                self.logger.error(f"Missing user_id or facet in triggering_metadata for vector {triggering_vector_id}. Metadata: {triggering_metadata}")
+                self.logger.error("Missing search metadata")
                 self.error_counter.inc()
                 yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                     "error_message": "Missing user_id or facet in triggering_metadata", 
@@ -305,10 +292,10 @@ class QueryPinecone(beam.DoFn):
                 primary_target_facet = 'attribute'
                 match_type_ap_pa = 'PA' # User A's Preference matching User B's Attribute
             else:
-                self.logger.warning(f"Invalid triggering_statement_facet '{triggering_statement_facet}' for vector {triggering_vector_id}. Skipping primary query.")
+                self.logger.warning("Invalid search facet")
                 # No yield to main output, but tag error
                 yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                    "error_message": f"Invalid triggering_statement_facet: {triggering_statement_facet}",
+                    "error_message": "Invalid triggering_statement_facet",
                     "triggering_vector_id": triggering_vector_id,
                     "element": item
                 })
@@ -319,7 +306,7 @@ class QueryPinecone(beam.DoFn):
 
             self._wait_for_rate_limit() # Apply rate limiting before each query
             
-            self.logger.debug(f"Querying Pinecone (AP/PA) for vector {triggering_vector_id} (User: {triggering_user_id}, Facet: {triggering_statement_facet}, Target Facet: {primary_target_facet}). Filter: {pinecone_filter_ap_pa}")
+            self.logger.debug("Searching reciprocal facets")
             query_response_ap_pa = self.index.query(
                 vector=embedding_vector,
                 filter=pinecone_filter_ap_pa,
@@ -357,7 +344,7 @@ class QueryPinecone(beam.DoFn):
                 aa_query_start_time = time.time()
                 self._wait_for_rate_limit() # Apply rate limiting
 
-                self.logger.debug(f"Querying Pinecone (AA) for vector {triggering_vector_id} (User: {triggering_user_id}, Facet: {triggering_statement_facet}, Target Facet: attribute). Filter: {pinecone_filter_aa}")
+                self.logger.debug("Searching shared attributes")
                 query_response_aa = self.index.query(
                     vector=embedding_vector, # Use the same embedding vector
                     filter=pinecone_filter_aa,
@@ -388,13 +375,12 @@ class QueryPinecone(beam.DoFn):
                             'match_type': 'AA' # Attribute-Attribute match
                         }
 
-        except Exception as e:
-            self.logger.error(f"Error querying Pinecone for vector {triggering_vector_id}: {str(e)}\\nTraceback: {traceback.format_exc()}", exc_info=True)
+        except Exception:
+            self.logger.error("Vector search failed")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                "error_message": str(e), 
+                "error_message": "Vector lookup failed",
                 "triggering_vector_id": triggering_vector_id,
-                "traceback": traceback.format_exc(),
                 "element": item
             })
 
@@ -413,7 +399,6 @@ class QueryPinecone(beam.DoFn):
             else:
                 self.rate_limit_waits.inc()
                 sleep_duration = (1.0 - elapsed_time) + 0.01 # Wait for the remainder of the second + small buffer
-                # self.logger.warning(f"Rate limit reached ({self.query_count} queries in {elapsed_time:.2f}s). Waiting for {sleep_duration:.2f}s...")
                 time.sleep(sleep_duration)
                 # After sleeping, the loop will re-evaluate, potentially resetting the window
 
@@ -430,7 +415,7 @@ def QueryMatchesFromPinecone(pcoll: beam.PCollection[Tuple[str, List[float], Dic
                              project_id: str, 
                              pinecone_region: str, 
                              pinecone_index: str, 
-                             top_k: int) -> beam.PCollectionTuple:
+                             top_k: int) -> beam.pvalue.DoOutputsTuple:
     """Composite PTransform to query Pinecone for matches based on individual statements.
 
     Args:
@@ -462,7 +447,7 @@ def StoreIndividualEmbeddingsInPinecone(
     pinecone_region: str,
     pinecone_index: str,
     batch_size: int = 100
-) -> beam.PCollectionTuple:
+) -> beam.pvalue.DoOutputsTuple:
     """Composite PTransform to store individual Q&A embeddings in Pinecone.
 
     Args:

@@ -1,69 +1,75 @@
-import { doc, WithFieldValue, getDoc } from "firebase/firestore";
-import { useFirestore } from "reactfire";
-import { useMemo, useState, useEffect } from "react";
-import { useAuthContext } from "../../../auth/hooks";
-import { COLLECTIONS, UserInfo, QuestionsAnswers } from '@livve-1/database-types';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { useState, useEffect } from 'react';
 
-const userInfoConverter = {
-  toFirestore: (info: WithFieldValue<UserInfo>) => info,
-  fromFirestore: (snap: any): UserInfo => snap.data() as UserInfo,
+import { AUTH, FIRESTORE, firebaseApp } from 'src/lib/firebase';
+import { useAuthContext } from 'src/auth/hooks/use-auth-context';
+
+export type Answer = {
+  question: string;
+  answer: string;
+  section?: string;
+  revision?: string;
+  createdAt?: { seconds: number };
 };
-const qasConverter = {
-  toFirestore: (qas: WithFieldValue<QuestionsAnswers>) => qas,
-  fromFirestore: (snap: any): QuestionsAnswers => snap.data() as QuestionsAnswers,
-};
+type Profile = { owner: string; name?: string; questions?: Record<string, Answer>; failed?: boolean };
+
+function validRow(row: unknown): row is Answer {
+  if (!row || typeof row !== 'object') return false;
+  const { question, answer, section, revision } = row as Partial<Answer>;
+  return typeof question === 'string' && !!question.trim() && typeof answer === 'string' &&
+    (section === undefined || typeof section === 'string') &&
+    (revision === undefined || typeof revision === 'string');
+}
 
 export function useProfile() {
-  const { user } = useAuthContext();
-  const firestore = useFirestore();
-
-  const [userInfoData, setUserInfoData] = useState<UserInfo | null>(null);
-  const [qasData, setQasData] = useState<QuestionsAnswers | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<Error | null>(null);
-
+  const uid: string | undefined = useAuthContext().user?.uid;
+  const [profile, setProfile] = useState<Profile>();
   useEffect(() => {
-    const fetchData = async () => {
-      const userId = user?.id;
-      if (!userId) {
-        setUserInfoData(null);
-        setQasData(null);
-        setIsLoading(false);
-        setError(null);
+    setProfile(undefined);
+    const owner = AUTH.currentUser;
+    if (!uid || owner?.uid !== uid) return undefined;
+    let generation = 0;
+    const read = httpsCallable<Record<string, never>, { userId: string; questions: Record<string, Answer> }>(
+      getFunctions(firebaseApp), 'marriageFunctions-getUserQA'
+    );
+    const failed = () => {
+      generation += 1;
+      setProfile({ owner: uid, failed: true });
+    };
+    const options = { includeMetadataChanges: true };
+    const stopInfo = onSnapshot(doc(FIRESTORE, 'USER_INFO', uid), options, snap => {
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) {
+        setProfile(previous => ({ ...previous, owner: uid, name: undefined }));
         return;
       }
-
-      setIsLoading(true);
-      setError(null);
-      try {
-        const userInfoRef = doc(firestore, COLLECTIONS.USERS.USER_INFO, userId).withConverter(userInfoConverter);
-        const userInfoSnap = await getDoc(userInfoRef);
-        setUserInfoData(userInfoSnap.exists() ? userInfoSnap.data() : null);
-
-        const qasRef = doc(firestore, COLLECTIONS.MARRIAGE.QUESTIONS_ANSWERS, userId).withConverter(qasConverter);
-        const qasSnap = await getDoc(qasRef);
-        setQasData(qasSnap.exists() ? qasSnap.data() : null);
-
-      } catch (err) {
-        console.error("Error fetching profile data:", err);
-        setError(err instanceof Error ? err : new Error('Failed to fetch profile data'));
-        setUserInfoData(null);
-        setQasData(null);
-      } finally {
-        setIsLoading(false);
+      const name = snap.get('displayName');
+      if (snap.get('userId') !== uid || snap.get('userMetadata.isDeleted') === true) {
+        failed();
+        return;
       }
-    };
-
-    fetchData();
-  }, [user, firestore]);
-
-  const memoizedValue = useMemo(() => ({
-      userInfo: userInfoData,
-      qas: qasData,
-      profileLoading: isLoading,
-      profileError: error,
-      profileEmpty: !isLoading && !userInfoData && !qasData,
-    }), [userInfoData, qasData, error, isLoading]);
-
-  return memoizedValue;
+      setProfile(previous => ({ ...previous, owner: uid, name: typeof name === 'string' ? name : '' }));
+    }, failed);
+    const stopAnswers = onSnapshot(doc(FIRESTORE, 'ANSWER_REVISIONS', uid), options, snap => {
+      const current = ++generation;
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) {
+        setProfile(previous => ({ ...previous, owner: uid, questions: undefined }));
+        return;
+      }
+      read({}).then(({ data }) => {
+        if (generation !== current || owner !== AUTH.currentUser) return;
+        const rows = data.questions;
+        if (data.userId !== uid || !rows || typeof rows !== 'object' || Array.isArray(rows) ||
+            !Object.values(rows).every(validRow)) {
+          failed();
+          return;
+        }
+        setProfile(previous => ({ ...previous, owner: uid, questions: rows }));
+      }).catch(() => {
+        if (generation === current && owner === AUTH.currentUser) failed();
+      });
+    }, failed);
+    return () => { generation += 1; stopInfo(); stopAnswers(); };
+  }, [uid]);
+  return uid && profile?.owner === uid && AUTH.currentUser?.uid === uid ? profile : undefined;
 }

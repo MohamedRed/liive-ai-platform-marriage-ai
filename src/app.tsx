@@ -2,7 +2,6 @@ import 'src/global.css';
 
 // ----------------------------------------------------------------------
 import {FirebaseAppProvider} from "reactfire";
-import { useEffect } from 'react';
 
 import {Router} from 'src/routes/sections';
 
@@ -27,10 +26,6 @@ import {AuthProvider as AmplifyAuthProvider} from 'src/auth/context/amplify';
 import {AuthProvider as SupabaseAuthProvider} from 'src/auth/context/supabase';
 import {AuthProvider as FirebaseAuthProvider} from 'src/auth/context/firebase';
 
-import {ConnectionProvider} from "src/hooks/use-connection";
-import {PlaygroundStateProvider} from "src/hooks/use-playground-state";
-import { PushNotificationProvider } from 'src/notifications/push-notification-provider';
-import { registerServiceWorker } from 'src/register-service-worker';
 // ----------------------------------------------------------------------
 
 const AuthProvider =
@@ -43,36 +38,23 @@ const AuthProvider =
 export default function App() {
   useScrollToTop();
 
-  // Register service worker
-  useEffect(() => {
-    if (CONFIG.auth.method === 'firebase') {
-      registerServiceWorker().catch(console.error);
-    }
-  }, []);
-
   return (
     <I18nProvider>
       <LocalizationProvider>
         <AuthProvider>
           <FirebaseAppProvider firebaseConfig={CONFIG.firebase}>
             <SettingsProvider settings={defaultSettings}>
-              <PushNotificationProvider>
-              <PlaygroundStateProvider>
-                <ConnectionProvider>
-                  <ThemeProvider>
-                    <MotionLazy>
-                      <CheckoutProvider>
-                        <Snackbar/>
-                        <ProgressBar/>
-                        <SettingsDrawer/>
-                        <PWAUpdateNotification />
-                        <Router/>
-                      </CheckoutProvider>
-                    </MotionLazy>
-                  </ThemeProvider>
-                </ConnectionProvider>
-              </PlaygroundStateProvider>
-              </PushNotificationProvider>
+              <ThemeProvider>
+                <MotionLazy>
+                  <CheckoutProvider>
+                    <Snackbar/>
+                    <ProgressBar/>
+                    <SettingsDrawer/>
+                    <PWAUpdateNotification />
+                    <Router/>
+                  </CheckoutProvider>
+                </MotionLazy>
+              </ThemeProvider>
             </SettingsProvider>
           </FirebaseAppProvider>
         </AuthProvider>

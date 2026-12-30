@@ -1,24 +1,10 @@
-"""Hard eligibility helpers for Marriage AI matching.
-
-These helpers intentionally stay pure and dependency-light so they can be unit
--tested without Beam, Firestore, Pinecone, or model clients. The matching pipeline
-uses them in two places:
-
-1. vector metadata/query filtering to avoid retrieving obviously ineligible
-   candidates from Pinecone; and
-2. Firestore scoreboard fetch filtering as the authoritative server-side gate
-   before cross-encoder/LLM reranking.
-
-The helpers enforce constraints when the relevant profile fields are present and
-always fail closed for deleted/hidden/archived profiles, privacy/discovery pause
-states, block lists, and required candidate verification documents.
-"""
+"""Shared hard constraints applied before ranking and again before publication."""
 
 from __future__ import annotations
 
-from datetime import date, datetime
 from typing import Any, Iterable, Mapping
 
+from .partner_preferences import mutual_preferences
 
 TRUE_VALUES = {"true", "1", "yes", "y", "active", "verified"}
 FALSE_VALUES = {"false", "0", "no", "n", "inactive", "disabled", "deleted", "hidden", "archived"}
@@ -135,81 +121,15 @@ def profile_country(profile: Mapping[str, Any] | None) -> str | None:
     )))
 
 
-def profile_age(profile: Mapping[str, Any] | None, today: date | None = None) -> int | None:
-    age_value = _first_value(profile, ("age", "profile.age", "demographics.age"))
-    if age_value is not None:
-        try:
-            age = int(age_value)
-            return age if 0 < age < 120 else None
-        except (TypeError, ValueError):
-            pass
-
-    birth_value = _first_value(profile, (
-        "dateOfBirth",
-        "date_of_birth",
-        "birthDate",
-        "birthdate",
-        "dob",
-        "personalInfo.dateOfBirth",
-        "profile.dateOfBirth",
-    ))
-    if birth_value is None:
-        return None
-
-    if today is None:
-        today = date.today()
-    try:
-        if hasattr(birth_value, "date"):
-            born = birth_value.date()
-        elif hasattr(birth_value, "to_datetime"):
-            born = birth_value.to_datetime().date()
-        else:
-            born = datetime.fromisoformat(str(birth_value).replace("Z", "+00:00")).date()
-    except (TypeError, ValueError):
-        return None
-
-    age = today.year - born.year - ((today.month, today.day) < (born.month, born.day))
-    return age if 0 < age < 120 else None
-
-
-def _age_range(profile: Mapping[str, Any] | None) -> tuple[int | None, int | None]:
-    value = _first_value(profile, (
-        "preferences.ageRange",
-        "matchPreferences.ageRange",
-        "marriagePreferences.ageRange",
-        "lookingForAgeRange",
-        "preferredAgeRange",
-    ))
-    if not isinstance(value, Mapping):
-        return None, None
-
-    def parse_int(*keys: str) -> int | None:
-        for key in keys:
-            raw = value.get(key)
-            if raw is not None:
-                try:
-                    parsed = int(raw)
-                    return parsed if 0 < parsed < 120 else None
-                except (TypeError, ValueError):
-                    return None
-        return None
-
-    return parse_int("min", "from", "minimum"), parse_int("max", "to", "maximum")
-
-
 def is_profile_active(profile: Mapping[str, Any] | None) -> bool:
     if not isinstance(profile, Mapping):
         return False
-    metadata_raw = profile.get("userMetadata")
-    metadata: Mapping[str, Any] = metadata_raw if isinstance(metadata_raw, Mapping) else {}
-    for flag in ("isDeleted", "isHidden", "isArchived", "deleted", "hidden", "archived"):
-        value = profile.get(flag, metadata.get(flag))
-        if _normalize_bool(value, default=False):
-            return False
-    status = _normalize_string(_first_value(profile, ("status", "accountStatus", "profileStatus")))
-    if status in {"deleted", "hidden", "archived", "suspended", "banned", "disabled"}:
+    flags = ("isDeleted", "isHidden", "isArchived", "deleted", "hidden", "archived")
+    if _any_explicit_true(profile, (prefix + flag for prefix in ("", "userMetadata.") for flag in flags)):
         return False
-    return True
+    denied = {"deleted", "hidden", "archived", "suspended", "banned", "disabled"}
+    statuses = ("status", "accountStatus", "profileStatus", "safety.moderationStatus")
+    return not any(_normalize_string(_get_path(profile, key)) in denied for key in statuses)
 
 
 def _any_explicit_false(profile: Mapping[str, Any] | None, paths: Iterable[str]) -> bool:
@@ -221,12 +141,6 @@ def _any_explicit_true(profile: Mapping[str, Any] | None, paths: Iterable[str]) 
 
 
 def is_profile_matchable(profile: Mapping[str, Any] | None) -> bool:
-    """Return whether the profile is allowed to participate in matching.
-
-    This is stricter than account activity: a user can have an active account but
-    pause discovery, set a private visibility state, or explicitly mark matching
-    disabled. Those privacy/disclosure states must fail closed before scoring.
-    """
     if not is_profile_active(profile):
         return False
 
@@ -257,18 +171,10 @@ def is_profile_matchable(profile: Mapping[str, Any] | None) -> bool:
     )):
         return False
 
-    visibility = _normalize_string(_first_value(profile, (
-        "profileVisibility",
-        "visibility",
-        "privacy.profileVisibility",
-        "privacy.visibility",
-        "disclosure.profileVisibility",
-        "marriageProfile.visibility",
-    )))
-    if visibility in {"private", "hidden", "paused", "disabled", "unlisted", "invite_only", "wali_only"}:
-        return False
-
-    return True
+    visibility = ("profileVisibility", "visibility", "privacy.profileVisibility", "privacy.visibility",
+                  "disclosure.profileVisibility", "marriageProfile.visibility")
+    denied = {"private", "hidden", "paused", "disabled", "unlisted", "invite_only", "wali_only"}
+    return not any(_normalize_string(_get_path(profile, key)) in denied for key in visibility)
 
 
 def verification_is_verified(document_data: Mapping[str, Any] | None) -> bool:
@@ -278,27 +184,24 @@ def verification_is_verified(document_data: Mapping[str, Any] | None) -> bool:
     return status == "verified"
 
 
-def _blocked_ids(profile: Mapping[str, Any] | None) -> set[str]:
-    blocked = _first_value(profile, (
-        "blockedUserIds",
-        "blocked_user_ids",
-        "blockedUsers",
-        "privacy.blockedUserIds",
-        "safety.blockedUserIds",
-    ))
-    return {str(value) for value in _normalize_string_list(blocked)}
-
-
-def _age_allowed(requesting_profile: Mapping[str, Any], candidate_profile: Mapping[str, Any]) -> bool:
-    candidate_age = profile_age(candidate_profile)
-    min_age, max_age = _age_range(requesting_profile)
-    if candidate_age is None or (min_age is None and max_age is None):
-        return True
-    if min_age is not None and candidate_age < min_age:
-        return False
-    if max_age is not None and candidate_age > max_age:
-        return False
-    return True
+def _blocked_ids(profile: Mapping[str, Any]) -> set[str] | None:
+    # Firebase UIDs are case sensitive. Check all historical block locations.
+    blocked = set()
+    for path in ("pairExclusions", "blockedUserIds", "blocked_user_ids", "blockedUsers",
+                 "privacy.blockedUserIds", "safety.blockedUserIds"):
+        parent, _, field = path.rpartition(".")
+        container = _get_path(profile, parent) if parent else profile
+        if not isinstance(container, Mapping) or field not in container:
+            continue
+        values = container[field]
+        if isinstance(values, str):
+            values = [uid.strip() for uid in values.replace(";", ",").split(",") if uid.strip()]
+        if not isinstance(values, list) or any(not isinstance(uid, str) or not 0 < len(uid) <= 128
+                                               or uid.strip() != uid or "/" in uid or uid in (".", "..")
+                                               for uid in values):
+            return None
+        blocked.update(values)
+    return blocked
 
 
 def _gender_allowed(requesting_profile: Mapping[str, Any], candidate_profile: Mapping[str, Any]) -> bool:
@@ -307,9 +210,9 @@ def _gender_allowed(requesting_profile: Mapping[str, Any], candidate_profile: Ma
     requester_looking_for = looking_for_genders(requesting_profile)
     candidate_looking_for = looking_for_genders(candidate_profile)
 
-    if requester_looking_for and candidate_gender and candidate_gender not in requester_looking_for:
+    if requester_looking_for and candidate_gender not in requester_looking_for:
         return False
-    if candidate_looking_for and requester_gender and requester_gender not in candidate_looking_for:
+    if candidate_looking_for and requester_gender not in candidate_looking_for:
         return False
     return True
 
@@ -320,12 +223,6 @@ def is_candidate_hard_eligible(
     candidate_identity_verification: Mapping[str, Any] | None,
     candidate_wali_verification: Mapping[str, Any] | None,
 ) -> bool:
-    """Return whether a candidate can enter ranking before model scores.
-
-    This is intentionally independent of the semantic/vector score; high model
-    scores cannot override deletion/privacy, verification, block, gender, or age
-    constraints.
-    """
     if not isinstance(triggering_profile, Mapping) or not isinstance(candidate_profile, Mapping):
         return False
     if not is_profile_matchable(triggering_profile) or not is_profile_matchable(candidate_profile):
@@ -337,19 +234,13 @@ def is_candidate_hard_eligible(
 
     triggering_id = profile_id(triggering_profile)
     candidate_id = profile_id(candidate_profile)
-    if triggering_id and candidate_id:
-        if candidate_id in _blocked_ids(triggering_profile):
-            return False
-        if triggering_id in _blocked_ids(candidate_profile):
-            return False
-
-    if not _gender_allowed(triggering_profile, candidate_profile):
+    if not triggering_id or not candidate_id or triggering_id == candidate_id:
         return False
-    if not _age_allowed(triggering_profile, candidate_profile):
+    own, other = _blocked_ids(triggering_profile), _blocked_ids(candidate_profile)
+    if own is None or other is None or candidate_id in own or triggering_id in other:
         return False
-    if not _age_allowed(candidate_profile, triggering_profile):
-        return False
-    return True
+    return (_gender_allowed(triggering_profile, candidate_profile)
+            and mutual_preferences(triggering_profile, candidate_profile))
 
 
 def build_match_metadata(profile: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -366,9 +257,7 @@ def build_match_metadata(profile: Mapping[str, Any] | None) -> dict[str, Any]:
     country = profile_country(profile)
     if country:
         metadata["country"] = country
-    age = profile_age(profile)
-    if age is not None:
-        metadata["age"] = age
+    # Never send age evidence, city or relocation choices to the vector index.
     return metadata
 
 
@@ -392,12 +281,5 @@ def build_pinecone_hard_filter(triggering_metadata: Mapping[str, Any], target_fa
     triggering_gender = normalize_gender(triggering_metadata.get("gender"))
     if triggering_gender:
         pinecone_filter["looking_for_genders"] = {"$in": [triggering_gender]}
-
-    country = profile_country(triggering_metadata)
-    if country:
-        # Conservative locality pruning: when country is indexed, prefer same
-        # country before broader reranking. If the product later supports global
-        # relocation matching, make this configurable.
-        pinecone_filter["country"] = country
 
     return pinecone_filter

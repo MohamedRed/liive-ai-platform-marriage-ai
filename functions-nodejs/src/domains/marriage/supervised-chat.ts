@@ -1,36 +1,22 @@
+import { type approvedPair, both } from "./pair-evidence";
+import { z } from "zod";
 import { HttpsError } from "firebase-functions/v2/https";
 
 export const SUPERVISED_CHATS_COLLECTION = "SUPERVISED_CHATS";
 export const SUPERVISED_CHAT_MESSAGES_SUBCOLLECTION = "MESSAGES";
 
-interface AcceptedMatchLike {
-  id?: unknown;
-  matchedUserId?: unknown;
-  matched_user_id?: unknown;
-  userId?: unknown;
-  user_id?: unknown;
-  status?: unknown;
-  acceptance?: unknown;
-  waliId?: unknown;
-}
+type ApprovedPair = Awaited<ReturnType<typeof approvedPair>>;
 
-export interface SendSupervisedChatMessagePayload {
-  matchedUserId: string;
-  message: string;
-  idempotencyKey?: string;
-}
-
-export interface GetSupervisedChatMessagesPayload {
-  matchedUserId: string;
-  limit: number;
-}
-
-export interface SupervisedChatAccessInput {
-  requesterUserId: string;
-  matchedUserId: string;
-  requesterMatchDocument: unknown;
-  matchedUserMatchDocument: unknown;
-}
+const participant = z.string().trim().min(1).max(128).refine(id => !id.includes("/") && id !== "." && id !== "..");
+const address = z.object({ matchedUserId: participant, revision: z.string().regex(/^[a-f0-9]{64}$/) });
+const send = address.extend({
+  message: z.string().trim().min(1).max(2000),
+  idempotencyKey: z.string().uuid(),
+}).strict();
+const read = address.extend({
+  userId: participant.optional(),
+  limit: z.number().int().min(1).max(100).default(50),
+}).strict();
 
 export interface SupervisedChatAccessResult {
   chatId: string;
@@ -42,10 +28,8 @@ export interface SupervisedChatMessageWriteInput {
   senderUserId: string;
   matchedUserId: string;
   message: string;
-  requesterMatchDocument: unknown;
-  matchedUserMatchDocument: unknown;
+  pair: ApprovedPair;
   timestamp: unknown;
-  idempotencyKey?: string;
 }
 
 export interface SupervisedChatMessageWriteResult extends SupervisedChatAccessResult {
@@ -79,129 +63,29 @@ function trimRequiredString(value: unknown, fieldName: string): string {
   return trimmed;
 }
 
-function roomSafe(value: string): string {
-  return value.replace(/[^A-Za-z0-9_-]/g, "_");
+export function parseSendSupervisedChatMessagePayload(data: unknown) {
+  const input = send.safeParse(data);
+  if (!input.success) throw new HttpsError("invalid-argument", "Invalid supervised message.");
+  return input.data;
 }
 
-export function supervisedChatId(userId: string, matchedUserId: string): string {
-  const first = roomSafe(trimRequiredString(userId, "userId"));
-  const second = roomSafe(trimRequiredString(matchedUserId, "matchedUserId"));
-  return `marriage_chat_${[first, second].sort().join("_")}`;
+export function parseGetSupervisedChatMessagesPayload(data: unknown) {
+  const input = read.safeParse(data);
+  if (!input.success) throw new HttpsError("invalid-argument", "Invalid supervised conversation.");
+  return input.data;
 }
 
-export function parseSendSupervisedChatMessagePayload(data: unknown): SendSupervisedChatMessagePayload {
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
-    throw new HttpsError("invalid-argument", "Supervised chat message payload is required.");
+export function authorizeSupervisedChatAccess(pair: ApprovedPair): SupervisedChatAccessResult {
+  const { a, b, decision, revision } = pair;
+  if (decision?.revision !== revision || decision.closed ||
+      !both(decision.acceptedBy, a.uid, b.uid) || !both(decision.approvedBy, a.wali, b.wali) ||
+      new Set([a.uid, b.uid, a.wali, b.wali]).size !== 4) {
+    throw new HttpsError("failed-precondition", "Supervised chat unavailable.");
   }
-
-  const payload = data as Record<string, unknown>;
-  const message = trimRequiredString(payload.message ?? payload.body, "message");
-  if (message.length > 2000) {
-    throw new HttpsError("invalid-argument", "message must be at most 2000 characters.");
-  }
-
   return {
-    matchedUserId: trimRequiredString(payload.matchedUserId, "matchedUserId"),
-    message,
-    idempotencyKey: trimOptionalString(payload.idempotencyKey),
-  };
-}
-
-export function parseGetSupervisedChatMessagesPayload(data: unknown): GetSupervisedChatMessagesPayload {
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
-    throw new HttpsError("invalid-argument", "Supervised chat read payload is required.");
-  }
-
-  const payload = data as Record<string, unknown>;
-  const limit = payload.limit === undefined ? 50 : payload.limit;
-  if (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > 100) {
-    throw new HttpsError("invalid-argument", "limit must be an integer between 1 and 100.");
-  }
-
-  return {
-    matchedUserId: trimRequiredString(payload.matchedUserId, "matchedUserId"),
-    limit: limit as number,
-  };
-}
-
-function candidateIds(candidate: AcceptedMatchLike): string[] {
-  return [candidate.id, candidate.matchedUserId, candidate.matched_user_id, candidate.userId, candidate.user_id]
-    .map((value) => trimOptionalString(value))
-    .filter((value): value is string => Boolean(value));
-}
-
-function acceptanceObject(candidate: AcceptedMatchLike): Record<string, unknown> | undefined {
-  if (candidate.acceptance && typeof candidate.acceptance === "object" && !Array.isArray(candidate.acceptance)) {
-    return candidate.acceptance as Record<string, unknown>;
-  }
-  return undefined;
-}
-
-function isAccepted(candidate: AcceptedMatchLike): boolean {
-  if (candidate.status === "accepted") {
-    return true;
-  }
-  return acceptanceObject(candidate)?.status === "accepted";
-}
-
-function waliId(candidate: AcceptedMatchLike): string | undefined {
-  return trimOptionalString(acceptanceObject(candidate)?.waliId) ?? trimOptionalString(candidate.waliId);
-}
-
-function matchesArray(matchDocument: unknown, ownerLabel: string): AcceptedMatchLike[] {
-  if (!matchDocument || typeof matchDocument !== "object" || Array.isArray(matchDocument)) {
-    throw new HttpsError("failed-precondition", `${ownerLabel} match document is unavailable.`);
-  }
-  const matches = (matchDocument as Record<string, unknown>).matches;
-  if (!Array.isArray(matches)) {
-    throw new HttpsError("failed-precondition", `${ownerLabel} match list is unavailable.`);
-  }
-  return matches.filter((candidate): candidate is AcceptedMatchLike => Boolean(candidate && typeof candidate === "object" && !Array.isArray(candidate)));
-}
-
-function requireAcceptedWaliMatch(
-  matchDocument: unknown,
-  targetUserId: string,
-  ownerLabel: string,
-  missingMatchMessage: string,
-  missingWaliMessage: string,
-): string {
-  const targetId = trimRequiredString(targetUserId, "targetUserId");
-  const candidate = matchesArray(matchDocument, ownerLabel).find((matchCandidate) => candidateIds(matchCandidate).includes(targetId));
-
-  if (!candidate || !isAccepted(candidate)) {
-    throw new HttpsError("failed-precondition", missingMatchMessage);
-  }
-
-  const verifiedWaliId = waliId(candidate);
-  if (!verifiedWaliId) {
-    throw new HttpsError("failed-precondition", missingWaliMessage);
-  }
-  return verifiedWaliId;
-}
-
-export function authorizeSupervisedChatAccess(input: SupervisedChatAccessInput): SupervisedChatAccessResult {
-  const requesterUserId = trimRequiredString(input.requesterUserId, "requesterUserId");
-  const matchedUserId = trimRequiredString(input.matchedUserId, "matchedUserId");
-  const senderWaliId = requireAcceptedWaliMatch(
-    input.requesterMatchDocument,
-    matchedUserId,
-    "Requester",
-    "Requester must have an accepted match before supervised chat.",
-    "Requester accepted match is missing wali authorization.",
-  );
-  const matchedUserWaliId = requireAcceptedWaliMatch(
-    input.matchedUserMatchDocument,
-    requesterUserId,
-    "Matched user",
-    "Matched user must have a reciprocal accepted match before supervised chat.",
-    "Matched user accepted match is missing wali authorization.",
-  );
-
-  return {
-    chatId: supervisedChatId(requesterUserId, matchedUserId),
-    participantIds: [requesterUserId, matchedUserId].sort() as [string, string],
-    waliIds: [senderWaliId, matchedUserWaliId].sort() as [string, string],
+    chatId: "marriage_chat_" + revision,
+    participantIds: [a.uid, b.uid].sort() as [string, string],
+    waliIds: [a.wali, b.wali].sort() as [string, string],
   };
 }
 
@@ -217,7 +101,7 @@ export function sanitizeSupervisedChatMessages(rawMessages: unknown[]): Supervis
     const recipientUserId = trimOptionalString(message.recipientUserId);
     const body = trimOptionalString(message.body);
 
-    if (!id || !chatId || !senderUserId || !recipientUserId || !body || !message.createdAt) {
+    if (!id || !chatId || !senderUserId || !recipientUserId || !body || body.length > 2000 || !message.createdAt || message.waliVisible !== true) {
       return [];
     }
 
@@ -240,12 +124,10 @@ export function buildSupervisedChatMessageWrite(input: SupervisedChatMessageWrit
     throw new HttpsError("invalid-argument", "message must be at most 2000 characters.");
   }
 
-  const access = authorizeSupervisedChatAccess({
-    requesterUserId: senderUserId,
-    matchedUserId,
-    requesterMatchDocument: input.requesterMatchDocument,
-    matchedUserMatchDocument: input.matchedUserMatchDocument,
-  });
+  if (input.pair.a.uid !== senderUserId || input.pair.b.uid !== matchedUserId) {
+    throw new HttpsError("permission-denied", "Participant mismatch.");
+  }
+  const access = authorizeSupervisedChatAccess(input.pair);
   const baseMetadata = {
     chatId: access.chatId,
     participantIds: access.participantIds,
@@ -269,7 +151,6 @@ export function buildSupervisedChatMessageWrite(input: SupervisedChatMessageWrit
       body: message,
       waliVisible: true,
       createdAt: input.timestamp,
-      ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
     },
     auditEvent: {
       type: "supervised_chat_message_sent",
@@ -278,7 +159,6 @@ export function buildSupervisedChatMessageWrite(input: SupervisedChatMessageWrit
       chatId: access.chatId,
       waliIds: access.waliIds,
       createdAt: input.timestamp,
-      ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
     },
   };
 }

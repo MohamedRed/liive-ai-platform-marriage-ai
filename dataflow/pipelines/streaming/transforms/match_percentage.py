@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import traceback
 from typing import Any, Dict, Iterable
 
 import apache_beam as beam
@@ -153,19 +152,12 @@ class CalculateAdjustedTopMatchPercentageDoFn(beam.DoFn):
                 answered_core_count,
             )
 
-        except Exception as e:
-            self.logger.error(
-                "CalculateAdjustedTopMatchPercentageDoFn failed for user %s: %s\nTraceback: %s",
-                user_id,
-                e,
-                traceback.format_exc(),
-                exc_info=True,
-            )
+        except Exception:
+            self.logger.error("Adjusted compatibility calculation failed")
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, self._error_payload(
-                f"Match percentage calculation failed: {str(e)}",
+                "Match percentage calculation failed",
                 element,
                 user_id=user_id,
-                traceback=traceback.format_exc(),
             ))
 
 

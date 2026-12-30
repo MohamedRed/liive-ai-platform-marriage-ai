@@ -1,20 +1,11 @@
 import { Helmet } from 'react-helmet-async';
 
-import { CONFIG } from 'src/config-global';
-
-import { FirebaseResetPasswordView } from 'src/sections/auth/firebase';
-
-// ----------------------------------------------------------------------
-
-const metadata = { title: `Reset password | Firebase - ${CONFIG.site.name}` };
+import { FirebaseResetPasswordView } from 'src/sections/auth/firebase/firebase-reset-password-view';
 
 export default function Page() {
   return (
     <>
-      <Helmet>
-        <title> {metadata.title}</title>
-      </Helmet>
-
+      <Helmet><title>Just Married</title></Helmet>
       <FirebaseResetPasswordView />
     </>
   );

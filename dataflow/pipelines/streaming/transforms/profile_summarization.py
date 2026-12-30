@@ -3,9 +3,8 @@ import apache_beam as beam
 import logging
 import hashlib
 import json
-import traceback
 from datetime import datetime, timezone
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Tuple, NamedTuple
 
 # Import third-party libraries
 import openai
@@ -63,15 +62,15 @@ class GenerateProfileSummaryDoFn(beam.DoFn):
         self.setup_error_message = None
         
     def setup(self):
-        self.logger.info(f"Setting up GenerateProfileSummaryDoFn. Initializing OpenAI client for model: {self.model_name}")
+        self.logger.info("Preparing summary generation")
         try:
             api_key = access_secret(self.project_id, "OPENAI_API_KEY")
             self.openai_client = openai.OpenAI(api_key=api_key)
             self.setup_error_message = None
             self.logger.info("GenerateProfileSummaryDoFn setup complete (OpenAI client).")
-        except Exception as e:
-            self.setup_error_message = f"GenerateProfileSummaryDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+        except Exception:
+            self.setup_error_message = "GenerateProfileSummaryDoFn setup failed"
+            self.logger.error("GenerateProfileSummaryDoFn setup failed")
 
     def _prepare_qas_for_prompt(self, questions_answers: dict | list) -> str:
         text_parts = []
@@ -95,7 +94,7 @@ class GenerateProfileSummaryDoFn(beam.DoFn):
         # profile_data_dict is expected to contain 'questions_answers'
         if not self.openai_client:
             error_message = self.setup_error_message or "GenerateProfileSummaryDoFn setup failed"
-            self.logger.error("%s. Skipping summary generation.", error_message)
+            self.logger.error("Summary generation unavailable")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": error_message, "element": element})
             return
@@ -104,7 +103,7 @@ class GenerateProfileSummaryDoFn(beam.DoFn):
         questions_answers = profile_data.get('questions_answers', {})
 
         if not questions_answers:
-            self.logger.info(f"No Q&A data found for user {user_id}. Cannot generate summary.")
+            self.logger.info("No confirmed answers for summary")
             self.empty_profile_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                 "error_message": "GenerateProfileSummaryDoFn missing questions_answers",
@@ -115,22 +114,18 @@ class GenerateProfileSummaryDoFn(beam.DoFn):
 
         try:
             qas_text_for_prompt = self._prepare_qas_for_prompt(questions_answers)
-        except Exception as e:
-            self.logger.error(
-                f"Failed to format Q&A text for profile summary for user {user_id}: {e}",
-                exc_info=True,
-            )
+        except Exception:
+            self.logger.error("Summary input formatting failed")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                "error_message": f"GenerateProfileSummaryDoFn Q&A formatting failed: {str(e)}",
+                "error_message": "GenerateProfileSummaryDoFn Q&A formatting failed",
                 "user_id": user_id,
                 "element": element,
-                "traceback": traceback.format_exc(),
             })
             return
 
         if not qas_text_for_prompt.strip():
-            self.logger.info(f"Formatted Q&A text is empty for user {user_id}. Cannot generate summary.")
+            self.logger.info("Empty summary input")
             self.empty_profile_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                 "error_message": "GenerateProfileSummaryDoFn empty formatted Q&A text",
@@ -143,17 +138,13 @@ class GenerateProfileSummaryDoFn(beam.DoFn):
         # This hash represents the version of the data used to generate this summary
         try:
             qas_version_hash = generate_qas_hash(questions_answers)
-        except Exception as e:
-            self.logger.error(
-                f"Failed to hash Q&A data for profile summary for user {user_id}: {e}",
-                exc_info=True,
-            )
+        except Exception:
+            self.logger.error("Could not compute the summary input version")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                "error_message": f"GenerateProfileSummaryDoFn Q&A hash generation failed: {str(e)}",
+                "error_message": "GenerateProfileSummaryDoFn Q&A hash generation failed",
                 "user_id": user_id,
                 "element": element,
-                "traceback": traceback.format_exc(),
             })
             return
 
@@ -182,7 +173,7 @@ class GenerateProfileSummaryDoFn(beam.DoFn):
             summary_text = response.choices[0].message.content.strip()
 
             if not summary_text:
-                self.logger.warning(f"LLM generated an empty summary for user {user_id}.")
+                self.logger.warning("Summary model returned no text")
                 self.error_counter.inc()
                 yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                     "error_message": "GenerateProfileSummaryDoFn empty summary generated",
@@ -194,13 +185,12 @@ class GenerateProfileSummaryDoFn(beam.DoFn):
             self.success_counter.inc()
             yield (user_id, summary_text, qas_version_hash)
 
-        except Exception as e:
-            self.logger.error(f"Error generating summary for user {user_id}: {e}\nTraceback: {traceback.format_exc()}", exc_info=True)
+        except Exception:
+            self.logger.error("Summary generation failed")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                "error_message": f"LLM summary generation failed: {str(e)}",
+                "error_message": "LLM summary generation failed",
                 "user_id": user_id,
-                "traceback": traceback.format_exc()
             })
 
 
@@ -218,20 +208,20 @@ class UpdateProfileSummaryInDedicatedCollectionDoFn(beam.DoFn):
         self.setup_error_message = None
 
     def setup(self):
-        self.logger.info(f"Setting up UpdateProfileSummaryInDedicatedCollectionDoFn for collection: {self.collection_name}")
+        self.logger.info("Initializing summary storage")
         try:
             self.db = firestore.Client(project=self.project_id)
             self.setup_error_message = None
             self.logger.info("UpdateProfileSummaryInDedicatedCollectionDoFn setup complete (Firestore client).")
-        except Exception as e:
-            self.setup_error_message = f"UpdateProfileSummaryInDedicatedCollectionDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+        except Exception:
+            self.setup_error_message = "UpdateProfileSummaryInDedicatedCollectionDoFn setup failed"
+            self.logger.error("UpdateProfileSummaryInDedicatedCollectionDoFn setup failed")
 
     def process(self, element: Tuple[str, str, str]):
         # Input: (user_id, summary_text, qas_version_hash)
         if not self.db:
             error_message = self.setup_error_message or "UpdateProfileSummaryInDedicatedCollectionDoFn setup failed"
-            self.logger.error("%s. Skipping summary storage.", error_message)
+            self.logger.error("Summary storage unavailable")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": error_message, "element": element})
             return
@@ -239,7 +229,7 @@ class UpdateProfileSummaryInDedicatedCollectionDoFn(beam.DoFn):
         user_id, summary_text, qas_version_hash = element
 
         if not user_id or not summary_text: # qas_version_hash can be empty if generation failed
-            self.logger.warning(f"Missing user_id or summary_text in element: {element}. Cannot store summary.")
+            self.logger.warning("Incomplete summary input")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": "Missing user_id or summary_text for storage", "element": element})
             return
@@ -257,15 +247,20 @@ class UpdateProfileSummaryInDedicatedCollectionDoFn(beam.DoFn):
             self.success_counter.inc()
             yield element # Pass through for potential further processing or logging
 
-        except Exception as e:
-            self.logger.error(f"Error storing summary for user {user_id} in {self.collection_name}: {e}\nTraceback: {traceback.format_exc()}", exc_info=True)
+        except Exception:
+            self.logger.error("Summary storage failed")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                "error_message": f"Firestore summary storage failed: {str(e)}",
+                "error_message": "Firestore summary storage failed",
                 "user_id": user_id,
                 "collection_name": self.collection_name,
-                "traceback": traceback.format_exc()
             })
+
+
+class ProfileSummaryResult(NamedTuple):
+    main: beam.PCollection
+    generation_errors: beam.PCollection
+    storage_errors: beam.PCollection
 
 
 @beam.ptransform_fn
@@ -274,7 +269,7 @@ def GenerateAndStoreProfileSummary(
     project_id: str,
     profile_summaries_collection: str, # Pass collection name
     summarization_model_name: str = DEFAULT_SUMMARIZATION_MODEL
-) -> beam.PCollectionTuple:
+) -> ProfileSummaryResult:
     """
     Composite PTransform to generate a profile summary from Q&As and store it.
 
@@ -302,16 +297,7 @@ def GenerateAndStoreProfileSummary(
           ).with_outputs(UpdateProfileSummaryInDedicatedCollectionDoFn.OUTPUT_ERROR_TAG, main='main')
     )
     
-    # For now, just pass through the successfully stored summaries as the main output of the composite PTransform
-    # Errors from both stages should be handled by the caller by accessing the PCollectionTuple directly
-    # This PTransform doesn't merge error PCollections from sub-transforms.
-    # The caller would access generation_errors and storage_errors separately.
-    # If a single error output is desired, they would need to be Flattened.
-    
-    # For simplicity, let's define the PCollectionTuple explicitly for clarity.
-    # The main output is what was successfully stored.
-    # Errors are tagged separately from their respective stages.
-    return beam.PCollectionTuple(
+    return ProfileSummaryResult(
         main=stored_summaries, 
         generation_errors=generation_errors, 
         storage_errors=storage_errors

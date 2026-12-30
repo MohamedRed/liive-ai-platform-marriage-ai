@@ -1,24 +1,19 @@
 import { doc, getDoc } from 'firebase/firestore';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { onAuthStateChanged } from 'firebase/auth';
-import { useMemo, useEffect, useCallback } from 'react';
+import { useRef, useMemo, useEffect, useCallback } from 'react';
 
 import { useSetState } from 'src/hooks/use-set-state';
 
 import axios from 'src/utils/axios';
 
-import { AUTH, FIRESTORE } from 'src/lib/firebase';
+import { AUTH, FIRESTORE, firebaseApp } from 'src/lib/firebase';
 
 import { AuthContext } from '../auth-context';
 
 import type { AuthState } from '../../types';
 
 // ----------------------------------------------------------------------
-
-/**
- * NOTE:
- * We only build demo at basic level.
- * Customer will need to do some extra handling yourself if you want to extend the logic and other features...
- */
 
 type Props = {
   children: React.ReactNode;
@@ -30,41 +25,56 @@ export function AuthProvider({ children }: Props) {
     loading: true,
   });
 
+  const revision = useRef(0);
   const checkUserSession = useCallback(async () => {
-    try {
-      onAuthStateChanged(AUTH, async (user: AuthState['user']) => {
-        if (user && user.emailVerified) {
-          /*
-           * (1) If skip emailVerified
-           * Remove the condition (if/else) : user.emailVerified
-           */
-          const userProfile = doc(FIRESTORE, 'users', user.uid);
-
-          const docSnap = await getDoc(userProfile);
-
-          const profileData = docSnap.data();
-
-          const { accessToken } = user;
-
-          setState({ user: { ...user, ...profileData }, loading: false });
-          axios.defaults.headers.common.Authorization = `Bearer ${accessToken}`;
-        } else {
-          setState({ user: null, loading: false });
-          delete axios.defaults.headers.common.Authorization;
-        }
-      });
-    } catch (error) {
-      console.error(error);
+    const current = ++revision.current;
+    const user = AUTH.currentUser;
+    delete axios.defaults.headers.common.Authorization;
+    setState({ user: null, loading: true });
+    if (!user || (!user.emailVerified && !user.phoneNumber)) {
       setState({ user: null, loading: false });
+      return;
+    }
+    try {
+      let session = await user.getIdTokenResult();
+      // Following an email link can update the account before the cached token expires.
+      if (user.emailVerified && session.claims.email_verified !== true) {
+        session = await user.getIdTokenResult(true);
+      }
+      const email = user.emailVerified && session.claims.email_verified === true;
+      const phone = session.signInProvider === 'phone' && !!user.phoneNumber &&
+        session.claims.phone_number === user.phoneNumber;
+      if (session.signInProvider === 'anonymous' || (!email && !phone)) {
+        throw new Error('Verified contact required.');
+      }
+      const accessToken = session.token;
+      const profile = doc(FIRESTORE, 'USER_INFO', user.uid);
+      let snapshot = await getDoc(profile);
+      if (phone && !snapshot.exists()) {
+        if (current !== revision.current || user !== AUTH.currentUser) return;
+        await httpsCallable(getFunctions(firebaseApp), 'userFunctions-initializePhoneAccount')({});
+        snapshot = await getDoc(profile);
+        if (!snapshot.exists()) throw new Error('Account unavailable.');
+      }
+      if (snapshot.data()?.userMetadata?.isDeleted === true) throw new Error('Account unavailable.');
+      if (current !== revision.current || user !== AUTH.currentUser) return;
+      setState({
+        user: { ...user, ...snapshot.data(), uid: user.uid, accessToken },
+        loading: false,
+      });
+      axios.defaults.headers.common.Authorization = `Bearer ${accessToken}`;
+    } catch {
+      if (current === revision.current) setState({ user: null, loading: false });
     }
   }, [setState]);
 
   useEffect(() => {
-    checkUserSession();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // ----------------------------------------------------------------------
+    const unsubscribe = onAuthStateChanged(AUTH, checkUserSession);
+    return () => {
+      revision.current += 1;
+      unsubscribe();
+    };
+  }, [checkUserSession]);
 
   const checkAuthenticated = state.user ? 'authenticated' : 'unauthenticated';
 
@@ -79,7 +89,6 @@ export function AuthProvider({ children }: Props) {
             accessToken: state.user?.accessToken,
             displayName: state.user?.displayName,
             photoURL: state.user?.photoURL,
-            role: state.user?.role ?? 'admin',
           }
         : null,
       checkUserSession,

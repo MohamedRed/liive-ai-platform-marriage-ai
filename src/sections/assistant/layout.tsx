@@ -1,7 +1,6 @@
 import type { StackProps } from '@mui/material/Stack';
 import { Box } from '@mui/material';
 
-import Stack from '@mui/material/Stack';
 
 // ----------------------------------------------------------------------
 

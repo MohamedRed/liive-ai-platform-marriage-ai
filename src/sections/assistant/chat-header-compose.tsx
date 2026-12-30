@@ -47,8 +47,8 @@ export function ChatHeaderCompose({ contacts, onAddRecipients }: Props) {
         defaultValue={[]}
         disableCloseOnSelect
         noOptionsText={<SearchNotFound query={searchRecipients} />}
-        onChange={(event, newValue) => handleAddRecipients(newValue)}
-        onInputChange={(event, newValue) => setSearchRecipients(newValue)}
+        onChange={(_, newValue) => handleAddRecipients(newValue)}
+        onInputChange={(_, newValue) => setSearchRecipients(newValue)}
         options={contacts}
         getOptionLabel={(recipient) => recipient.name}
         isOptionEqualToValue={(option, value) => option.id === value.id}

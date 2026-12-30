@@ -6,101 +6,12 @@ Full platform builds must still be run on macOS/Android CI.
 """
 from __future__ import annotations
 
-from pathlib import Path
 import re
 import sys
 
-ROOT = Path(__file__).resolve().parent
-WORKSPACE_ROOT = ROOT.parent
-HANDOFF_ROOT = WORKSPACE_ROOT / "native_handoff"
-ANDROID_DESIGN_FILES = ["Color.kt", "Components.kt", "Dimens.kt", "Shape.kt", "Theme.kt", "Type.kt"]
-ANDROID_SCREEN_FILES = [
-    "ChatScreen.kt",
-    "CounselorHomeScreen.kt",
-    "MatchmakingScreen.kt",
-    "Models.kt",
-    "MembershipScreen.kt",
-    "GuaranteeScreen.kt",
-    "OnboardingScreen.kt",
-    "ProfileQuestionnaireScreen.kt",
-    "RootScreen.kt",
-    "Services.kt",
-    "SettingsScreen.kt",
-    "VerifyScreen.kt",
-    "VisualParityLaunch.kt",
-    "WaliScreen.kt",
-]
-IOS_DESIGN_FILES = ["Components.swift", "JMColor.swift", "JMFont.swift", "JMTheme.swift"]
-IOS_SCREEN_FILES = [
-    "ChatView.swift",
-    "CounselorHomeView.swift",
-    "JMModels.swift",
-    "MembershipView.swift",
-    "GuaranteeView.swift",
-    "MatchmakingView.swift",
-    "OnboardingView.swift",
-    "ProfileQuestionnaireView.swift",
-    "RootView.swift",
-    "SettingsView.swift",
-    "VerifyView.swift",
-    "VisualParityLaunch.swift",
-    "WaliView.swift",
-]
+from project_files import REQUIRED, ROOT, WORKSPACE_ROOT, mirror_pairs
 
-REQUIRED = [
-    ROOT / "README.md",
-    ROOT / "docs/SERVICE_CONTRACTS.md",
-    ROOT / "scripts/run-native-ci-locally.sh",
-    ROOT / "scripts/upload-android-to-appetize.sh",
-    ROOT / "VISUAL_PARITY.md",
-    ROOT / "android/.gitignore",
-    ROOT / "android/README.md",
-    ROOT / "android/gradlew",
-    ROOT / "android/gradlew.bat",
-    ROOT / "android/gradle/wrapper/gradle-wrapper.jar",
-    ROOT / "android/gradle/wrapper/gradle-wrapper.properties",
-    ROOT / "android/settings.gradle.kts",
-    ROOT / "android/build.gradle.kts",
-    ROOT / "android/app/build.gradle.kts",
-    ROOT / "android/app/src/main/AndroidManifest.xml",
-    ROOT / "android/app/src/main/java/com/justmarriage/app/MainActivity.kt",
-    ROOT / "android/app/src/main/res/values/strings.xml",
-    ROOT / "android/app/src/main/res/values/styles.xml",
-    ROOT / "android/app/src/main/res/values/colors.xml",
-    ROOT / "android/app/src/main/res/drawable/ic_launcher_foreground.xml",
-    ROOT / "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
-    ROOT / "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml",
-    ROOT / "android/app/src/main/res/font/anton_regular.ttf",
-    ROOT / "android/app/src/main/res/font/public_sans.ttf",
-    ROOT / "ios/README.md",
-    ROOT / "ios/project.yml",
-    ROOT / "ios/JustMarriage/JustMarriageApp.swift",
-    ROOT / "ios/JustMarriage/Info.plist",
-    ROOT / "ios/JustMarriage/Services.swift",
-    ROOT / "ios/JustMarriage/Assets.xcassets/AppIcon.appiconset/Contents.json",
-    ROOT / "ios/JustMarriage/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png",
-    ROOT / "ios/JustMarriage/Resources/Fonts/Anton-Regular.ttf",
-    ROOT / "ios/JustMarriage/Resources/Fonts/PublicSans[wght].ttf",
-    ROOT / "fonts/licenses/anton-OFL.txt",
-    ROOT / "fonts/licenses/public-sans-OFL.txt",
-    *[
-        ROOT / "android/app/src/main/java/com/justmarriage/design" / name
-        for name in ANDROID_DESIGN_FILES
-    ],
-    *[
-        ROOT / "android/app/src/main/java/com/justmarriage/app" / name
-        for name in ANDROID_SCREEN_FILES
-    ],
-    *[ROOT / "ios/JustMarriage/Design" / name for name in IOS_DESIGN_FILES],
-    *[ROOT / "ios/JustMarriage/Screens" / name for name in IOS_SCREEN_FILES],
-    *[HANDOFF_ROOT / "android" / name for name in ANDROID_DESIGN_FILES],
-    *[HANDOFF_ROOT / "android/screens" / name for name in ANDROID_SCREEN_FILES],
-    *[HANDOFF_ROOT / "ios" / name for name in IOS_DESIGN_FILES],
-    HANDOFF_ROOT / "ios/Services.swift",
-    *[HANDOFF_ROOT / "ios/screens" / name for name in IOS_SCREEN_FILES],
-]
-
-missing = [path.relative_to(ROOT) for path in REQUIRED if not path.exists()]
+missing = [path.relative_to(WORKSPACE_ROOT) for path in REQUIRED if not path.exists()]
 if missing:
     print("Missing native project files:")
     for path in missing:
@@ -109,8 +20,13 @@ if missing:
 
 # Ensure generated app sources still carry the intended product entry points.
 checks = {
-    ROOT / "android/app/src/main/AndroidManifest.xml": [".app.MainActivity", "@mipmap/ic_launcher", "@mipmap/ic_launcher_round", "@string/app_name", "justmarriage"],
-    ROOT / "android/app/src/main/java/com/justmarriage/app/MainActivity.kt": ["ComponentActivity", "visual_screen", "RootScreen(visualScreenKey = visualScreen)"],
+    ROOT / "android/app/src/PreviewManifest.xml": ['android:scheme="justmarriage"', 'android:host="visual"'],
+    ROOT / "android/app/src/main/res/values/strings.xml": ['name="app_name">Just Married<'],
+    ROOT / "ios/JustMarriage/Screens/VisualParityLaunch.swift": ["#if DEBUG", "settings.allSatisfy"],
+    ROOT / "android/app/src/ReferralManifest.xml": ["android:autoVerify", "/auth/firebase/sign-up"],
+    ROOT / "ios/Referral.entitlements": ["com.apple.developer.associated-domains", "applinks:$(JM_REFERRAL_HOST)"],
+    ROOT / "android/app/src/main/AndroidManifest.xml": [".app.MainActivity", "@mipmap/ic_launcher", "@mipmap/ic_launcher_round", "@string/app_name", 'android:allowBackup="false"'],
+    ROOT / "android/app/src/main/java/com/justmarriage/app/MainActivity.kt": ["ComponentActivity", "!BuildConfig.VISUAL_PREVIEW -> null", "visual_screen", "SignupReferral.parse", "RootScreen(visualScreenKey = visualScreen, referral = referral)"],
     ROOT / "android/app/src/main/java/com/justmarriage/app/RootScreen.kt": [
         "JustMarriageTheme",
         "OnboardingScreen",
@@ -144,8 +60,8 @@ checks = {
         "See membership",
     ],
     ROOT / "ios/JustMarriage/JustMarriageApp.swift": ["@main", "RootView()"],
-    ROOT / "ios/project.yml": ["ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon", "UIAppFonts"],
-    ROOT / "ios/JustMarriage/Info.plist": ["UIAppFonts", "Anton-Regular.ttf", "PublicSans[wght].ttf"],
+    ROOT / "ios/project.yml": ["CFBundleDisplayName: Just Married", "ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon", "UIAppFonts"],
+    ROOT / "ios/JustMarriage/Info.plist": ["<string>Just Married</string>", "UIAppFonts", "Anton-Regular.ttf", "PublicSans[wght].ttf"],
     ROOT / "ios/JustMarriage/Screens/RootView.swift": [
         "TabView",
         "VisualParityLaunch.processScreen()",
@@ -298,37 +214,6 @@ for path, needles in service_boundary_checks.items():
             print(f"{path.relative_to(ROOT)} is missing service-boundary marker: {needle}")
             sys.exit(1)
 
-mirror_pairs = [
-    *[
-        (
-            ROOT / "android/app/src/main/java/com/justmarriage/design" / name,
-            HANDOFF_ROOT / "android" / name,
-        )
-        for name in ANDROID_DESIGN_FILES
-    ],
-    *[
-        (
-            ROOT / "android/app/src/main/java/com/justmarriage/app" / name,
-            HANDOFF_ROOT / "android/screens" / name,
-        )
-        for name in ANDROID_SCREEN_FILES
-    ],
-    *[
-        (
-            ROOT / "ios/JustMarriage/Design" / name,
-            HANDOFF_ROOT / "ios" / name,
-        )
-        for name in IOS_DESIGN_FILES
-    ],
-    (ROOT / "ios/JustMarriage/Services.swift", HANDOFF_ROOT / "ios/Services.swift"),
-    *[
-        (
-            ROOT / "ios/JustMarriage/Screens" / name,
-            HANDOFF_ROOT / "ios/screens" / name,
-        )
-        for name in IOS_SCREEN_FILES
-    ],
-]
 for source, mirror in mirror_pairs:
     if source.read_bytes() != mirror.read_bytes():
         source_name = source.relative_to(WORKSPACE_ROOT)

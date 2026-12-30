@@ -5,10 +5,13 @@ struct CounselorHomeView: View {
     @EnvironmentObject var app: AppState
     enum Mode { case voice, text }
     @State private var mode: Mode
+    private var language: ReviewLanguage { app.language }
+    private let preview: Bool
     @State private var listening: Bool
     @State private var notificationNotice: String? = nil
 
-    init(initialMode: Mode = .voice, initialListening: Bool = true) {
+    init(initialMode: Mode = .text, preview: Bool = false, initialListening: Bool = false) {
+        self.preview = preview
         _mode = State(initialValue: initialMode)
         _listening = State(initialValue: initialListening)
     }
@@ -17,15 +20,30 @@ struct CounselorHomeView: View {
         ZStack {
             JMColor.ink900.ignoresSafeArea()
             VStack(spacing: JMSpace.x4) {
-                header
-                if let notificationNotice {
+                if preview {
+                    header
+                } else {
+                    Text("Just Married")
+                        .font(JMFont.sans(20, .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if preview, let notificationNotice {
                     Text(notificationNotice)
                         .font(JMFont.sans(12, .semibold))
                         .foregroundColor(.white.opacity(0.72))
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 toggle
-                if mode == .voice { voiceBody } else { TextCounselView() }
+                if mode == .voice && preview {
+                    voiceBody
+                } else {
+                    Picker(language.label, selection: $app.language) {
+                        ForEach(ReviewLanguage.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .tint(JMColor.white)
+                    AnswerReviewPanel(copy: language, voiceMode: mode == .voice)
+                }
             }
             .padding(JMSpace.x5)
         }
@@ -50,8 +68,8 @@ struct CounselorHomeView: View {
 
     private var toggle: some View {
         HStack(spacing: 4) {
-            toggleButton("Talk", "mic.fill", .voice)
-            toggleButton("Type", "bubble.left.fill", .text)
+            toggleButton(language.talk, "mic.fill", .voice)
+            toggleButton(language.review, "bubble.left.fill", .text)
         }
         .padding(4)
         .background(Color.white.opacity(0.1))
@@ -147,84 +165,5 @@ struct CounselorHomeView: View {
             .clipShape(RoundedRectangle(cornerRadius: JMRadius.lg))
         }
         .buttonStyle(.plain)
-    }
-}
-
-// Text conversation with the counselor.
-struct TextCounselView: View {
-    struct Msg: Identifiable { let id = UUID(); let me: Bool; let text: String }
-    @State private var thread: [Msg] = [
-        .init(me: false, text: "Assalamu alaikum. Let's pick up where we left off — what matters most to you in a future spouse?")
-    ]
-    @State private var draft = ""
-    @State private var typing = false
-    @State private var ri = 0
-    private let replies = [
-        "Thank you for sharing that. How important is it that they share your level of religious practice?",
-        "Understood. And how do you both imagine sharing responsibilities at home, in light of Islamic guidance?",
-        "That's helpful. When you picture family life, where do children fit into your plans?",
-    ]
-
-    var body: some View {
-        VStack(spacing: JMSpace.x3) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(thread) { m in bubble(m).id(m.id) }
-                        if typing { typingDots }
-                    }
-                    .padding(.vertical, 8)
-                }
-                .onChange(of: thread.count) { _ in
-                    if let last = thread.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
-                }
-            }
-            composer
-        }
-    }
-
-    private func bubble(_ m: Msg) -> some View {
-        HStack {
-            if m.me { Spacer(minLength: 40) }
-            VStack(alignment: m.me ? .trailing : .leading, spacing: 4) {
-                if !m.me {
-                    HStack(spacing: 6) { Image(systemName: "sparkles"); Text("COUNSELOR") }
-                        .font(JMFont.sans(11, .bold)).tracking(0.5).foregroundColor(.white.opacity(0.55))
-                }
-                Text(m.text).font(JMFont.sans(14.5)).foregroundColor(.white).lineSpacing(3)
-                    .padding(.vertical, 11).padding(.horizontal, 15)
-                    .background(m.me ? JMColor.pink500 : Color.white.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-            }
-            if !m.me { Spacer(minLength: 40) }
-        }
-    }
-
-    private var typingDots: some View {
-        HStack(spacing: 5) { ForEach(0..<3) { _ in Circle().fill(JMColor.cyanBright).frame(width: 7, height: 7) } }
-            .padding(12).background(Color.white.opacity(0.1)).clipShape(RoundedRectangle(cornerRadius: 16))
-    }
-
-    private var composer: some View {
-        HStack(spacing: 8) {
-            TextField("", text: $draft, prompt: Text("Write your answer…").foregroundColor(.white.opacity(0.5)))
-                .foregroundColor(.white).font(JMFont.sans(14.5)).padding(.leading, 16)
-            Image(systemName: "mic.fill").foregroundColor(.white.opacity(0.6))
-            Button(action: send) {
-                Image(systemName: "paperplane.fill").foregroundColor(.white)
-                    .frame(width: 40, height: 40).background(JMColor.pink500).clipShape(Circle())
-            }
-            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || typing)
-            .opacity(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
-        }
-        .padding(5).background(Color.white.opacity(0.12)).clipShape(Capsule())
-    }
-
-    private func send() {
-        let t = draft.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { return }
-        thread.append(.init(me: true, text: t)); draft = ""; typing = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            thread.append(.init(me: false, text: replies[ri % replies.count])); ri += 1; typing = false
-        }
     }
 }

@@ -1,5 +1,6 @@
 /node_modules
 /dist
+/dist-just-married/
 .turbo/
 **/__pycache__/
 **/venv/

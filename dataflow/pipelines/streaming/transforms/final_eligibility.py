@@ -10,15 +10,14 @@ or notification/voice actions.
 from __future__ import annotations
 
 import logging
-import traceback
 from typing import Any, Dict
 
 import apache_beam as beam
 from apache_beam.metrics import Metrics
 from google.cloud import firestore
 
-from .eligibility import is_candidate_hard_eligible
-from ..common.definitions import COLLECTIONS
+from .proposal_versions import stamp_proposals
+from .network_source import current_member, eligible_pair
 
 logger = logging.getLogger(__name__)
 
@@ -35,48 +34,21 @@ class FinalMatchEligibilityGateDoFn(beam.DoFn):
         self.filtered_counter = Metrics.counter(self.__class__.__name__, "final_ineligible_matches_filtered")
         self.passed_counter = Metrics.counter(self.__class__.__name__, "final_eligible_matches_passed")
         self.error_counter = Metrics.counter(self.__class__.__name__, "final_eligibility_errors")
-        self.profiles_collection = COLLECTIONS["USERS"]["USER_INFO"]
-        self.candidate_identity_verification_coll = COLLECTIONS["MARRIAGE"]["IDENTITY_VERIFICATIONS"]
-        self.candidate_wali_verification_coll = COLLECTIONS["MARRIAGE"]["USER_WALI_RELATION_VERIFICATIONS"]
         self.setup_error_message = None
 
     def setup(self):
         try:
             self.db = firestore.Client(project=self.project_id)
             self.setup_error_message = None
-            self.logger.info("FinalMatchEligibilityGateDoFn setup complete for project %s", self.project_id)
-        except Exception as e:
-            self.setup_error_message = f"FinalMatchEligibilityGateDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
-
-    def _fetch_doc_data(self, collection_name: str, document_id: str) -> Dict[str, Any] | None:
-        if not self.db:
-            return None
-        doc = self.db.collection(collection_name).document(str(document_id)).get()
-        if not doc.exists:
-            return None
-        data = doc.to_dict() or {}
-        data.setdefault("id", str(document_id))
-        return data
-
-    def _match_is_still_eligible(self, triggering_profile: Dict[str, Any], match: Dict[str, Any]) -> bool:
-        matched_user_id = match.get('id')
-        if not matched_user_id:
-            return False
-        candidate_profile = self._fetch_doc_data(self.profiles_collection, matched_user_id)
-        candidate_identity_verification = self._fetch_doc_data(self.candidate_identity_verification_coll, matched_user_id)
-        candidate_wali_verification = self._fetch_doc_data(self.candidate_wali_verification_coll, matched_user_id)
-        return is_candidate_hard_eligible(
-            triggering_profile=triggering_profile,
-            candidate_profile=candidate_profile,
-            candidate_identity_verification=candidate_identity_verification,
-            candidate_wali_verification=candidate_wali_verification,
-        )
+            self.logger.info("Final eligibility check initialized")
+        except Exception:
+            self.setup_error_message = "FinalMatchEligibilityGateDoFn setup failed"
+            self.logger.error("FinalMatchEligibilityGateDoFn setup failed")
 
     def process(self, element: Dict[str, Any]):
         if not self.db:
             error_message = self.setup_error_message or "FinalMatchEligibilityGateDoFn setup failed"
-            self.logger.error("%s. Skipping.", error_message)
+            self.logger.error("Final eligibility check unavailable")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                 "error_message": error_message,
@@ -103,12 +75,9 @@ class FinalMatchEligibilityGateDoFn(beam.DoFn):
             return
 
         try:
-            triggering_profile = self._fetch_doc_data(self.profiles_collection, user_id)
-            if not triggering_profile:
-                self.logger.error(
-                    "FinalMatchEligibilityGateDoFn: triggering profile %s unavailable; cannot apply final hard gate.",
-                    user_id,
-                )
+            source = current_member(self.db, user_id)
+            if not source["profile"]:
+                self.logger.error("Triggering profile unavailable for final checks")
                 self.error_counter.inc()
                 yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                     "error_message": "Triggering profile unavailable for final eligibility gate",
@@ -119,41 +88,41 @@ class FinalMatchEligibilityGateDoFn(beam.DoFn):
                 })
                 return
 
+            if source["versions"] != element.get("participantVersions"):
+                yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": "Superseded ranking"})
+                return
             filtered_matches = []
+            candidate_versions = {}
             removed_count = 0
             for match in matches:
                 if not isinstance(match, dict):
                     removed_count += 1
                     continue
-                if self._match_is_still_eligible(triggering_profile, match):
-                    filtered_matches.append(match)
+                candidate = match.get('id')
+                if not isinstance(candidate, str) or not candidate or "/" in candidate:
+                    removed_count += 1
+                    continue
+                other = current_member(self.db, candidate)
+                if other["versions"] == match.get("candidateVersions") and eligible_pair(source, other):
+                    candidate_versions[candidate] = other["versions"]
+                    filtered_matches.append({k: v for k, v in match.items() if k != "candidateVersions"})
                 else:
                     removed_count += 1
-                    self.logger.info(
-                        "FinalMatchEligibilityGateDoFn: filtered ineligible final match %s for user %s.",
-                        match.get('id'),
-                        user_id,
-                    )
+                    self.logger.info("Filtered ineligible final matches")
 
             if removed_count:
                 self.filtered_counter.inc(removed_count)
             if filtered_matches:
                 self.passed_counter.inc(len(filtered_matches))
-            yield {**element, "matches": filtered_matches}
+            filtered_matches = stamp_proposals(filtered_matches, user_id, source["versions"], candidate_versions)
+            yield {**element, "matches": filtered_matches, "candidateVersions": candidate_versions}
 
-        except Exception as e:
+        except Exception:
             self.error_counter.inc()
-            self.logger.error(
-                "FinalMatchEligibilityGateDoFn failed for user %s: %s\nTraceback: %s",
-                user_id,
-                e,
-                traceback.format_exc(),
-                exc_info=True,
-            )
+            self.logger.error("Final eligibility check failed")
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
-                "error_message": f"Final eligibility gate failed: {str(e)}",
+                "error_message": "Final eligibility gate failed",
                 "element": element,
-                "traceback": traceback.format_exc(),
             })
 
 

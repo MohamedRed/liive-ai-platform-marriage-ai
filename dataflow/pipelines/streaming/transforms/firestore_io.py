@@ -1,7 +1,8 @@
 # apps/marriage-ai/dataflow/pipelines/streaming/transforms/firestore_io.py
+from __future__ import annotations
+
 import apache_beam as beam
 import logging
-import traceback
 from google.cloud import firestore # Keep specific client import here
 from apache_beam.metrics import Metrics
 
@@ -12,6 +13,9 @@ from .match_write_guard import (
     extract_match_write_source_version,
     should_apply_match_write,
 )
+
+from .network_source import ranking_current
+from .refresh_write import REFRESH_WINDOW_FIELD, commit_refresh_document
 
 logger = logging.getLogger(__name__)
 
@@ -35,10 +39,10 @@ class UpdateFirestoreDoFn(beam.DoFn):
         try:
             self.db = firestore.Client(project=self.project_id)
             self.setup_error_message = None
-            self.logger.info(f"UpdateFirestoreDoFn setup complete for project {self.project_id}")
-        except Exception as e:
-            self.setup_error_message = f"UpdateFirestoreDoFn setup failed: {str(e)}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+            self.logger.info("Match writer initialized")
+        except Exception:
+            self.setup_error_message = "UpdateFirestoreDoFn setup failed"
+            self.logger.error("UpdateFirestoreDoFn setup failed")
 
     def process(self, element):
         # Expecting element like {
@@ -53,7 +57,7 @@ class UpdateFirestoreDoFn(beam.DoFn):
         # }
         if not self.db:
             error_message = self.setup_error_message or "UpdateFirestoreDoFn setup failed"
-            self.logger.error("%s. Skipping match write.", error_message)
+            self.logger.error("Match writer unavailable")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
                 "error_message": error_message,
@@ -62,10 +66,10 @@ class UpdateFirestoreDoFn(beam.DoFn):
             return
 
         if not isinstance(element, dict) or 'user_id' not in element or 'matches' not in element:
-            self.logger.error(f"Invalid input element format for UpdateFirestoreDoFn (missing user_id or matches): {element}")
+            self.logger.error("Invalid match write request")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
-                "error_message": f"Invalid input element format for UpdateFirestoreDoFn: {type(element)}",
+                "error_message": "Invalid input element format for UpdateFirestoreDoFn",
                 "element": element,
             })
             return
@@ -92,19 +96,8 @@ class UpdateFirestoreDoFn(beam.DoFn):
 
         try:
             doc_ref = self.db.collection(self.collection_name).document(user_id)
-            existing_snapshot = doc_ref.get()
-            existing_data = existing_snapshot.to_dict() if getattr(existing_snapshot, 'exists', False) else {}
             match_write_fingerprint = build_match_write_fingerprint(element)
             match_write_source_version = extract_match_write_source_version(element)
-
-            if not should_apply_match_write(existing_data, match_write_source_version, match_write_fingerprint):
-                self.skipped_write_counter.inc()
-                self.logger.info(
-                    "Skipping stale or duplicate match write for user %s with source version %s",
-                    user_id,
-                    match_write_source_version,
-                )
-                return
 
             update_data = {
                 "matches": matches_list,
@@ -120,35 +113,38 @@ class UpdateFirestoreDoFn(beam.DoFn):
                 "last_updated": firestore.SERVER_TIMESTAMP
             }
 
-            # Clean up any None values to avoid writing them explicitly as null in Firestore, if desired.
-            # topMatchPercentage could be None if calculation failed.
-            if top_match_percentage is None:
-                del update_data['topMatchPercentage']
-            # rawTopMatchAiScore could be None if no matches or score extraction failed
-            if raw_top_match_ai_score is None:
-                del update_data['rawTopMatchAiScore']
             if match_write_source_version is None:
                 del update_data['matchWriteSourceVersion']
             # Other numeric fields will default to 0 or 0.0 if not found by .get() and calculation had issues,
             # which is usually fine for Firestore.
             
-            doc_ref.set(update_data, merge=True)
+            committed = commit_refresh_document(
+                self.db, doc_ref, update_data, element.get(REFRESH_WINDOW_FIELD),
+                accept=lambda existing: should_apply_match_write(
+                    existing, match_write_source_version, match_write_fingerprint
+                ),
+                current=lambda tx: ranking_current(self.db, tx, element),
+                fingerprint_field="matchWriteFingerprint",
+            )
+            if not committed:
+                self.skipped_write_counter.inc()
+                self.logger.info("Skipped stale or unchanged match refresh")
+                return
 
             self.update_success_counter.inc()
             yield element
 
-        except Exception as e:
+        except Exception:
             self.error_counter.inc()
-            self.logger.error(f"Firestore update failed for user {user_id}: {str(e)}\nTraceback: {traceback.format_exc()}", exc_info=True)
+            self.logger.error("Match update failed")
             yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
-                "error_message": f"Firestore update failed for user {user_id}: {str(e)}",
+                "error_message": "Firestore update failed",
                 "element": element,
-                "traceback": traceback.format_exc(),
             })
 
 
 @beam.ptransform_fn
-def WriteMatchesToFirestore(pcoll: beam.PCollection[dict], project_id: str, collection_name: str) -> beam.PCollectionTuple:
+def WriteMatchesToFirestore(pcoll: beam.PCollection[dict], project_id: str, collection_name: str) -> beam.pvalue.DoOutputsTuple:
     """Composite PTransform to write reranked matches to Firestore.
 
     Args:

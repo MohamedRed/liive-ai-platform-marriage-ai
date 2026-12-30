@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="$language" dir="$direction">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-$script_hash'; style-src 'sha256-$css_hash'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>$title · Just Married</title>
+  <style>$css</style>
+</head>
+<body>
+  <header>
+    <em lang="en" dir="ltr">Just Married</em>
+    <div class="actions">
+      <button id="load"></button>
+      <input id="file" type="file" accept=".json" hidden>
+      <button id="draft"></button>
+    </div>
+  </header>
+  <main>
+    <h1>$title</h1>
+    <p id="guide"></p>
+    <div class="summary">
+      <select id="pair"></select>
+      <span id="count" role="status"></span>
+      <a id="jump" href="#grade"></a>
+    </div>
+    <p id="notice" role="alert"></p>
+    <div class="columns">
+      <section id="interviews"></section>
+      <aside>
+        <h2 tabindex="-1" id="grade"></h2>
+        <p id="citations" role="status"></p>
+        <div id="ratings"></div>
+        <div class="actions">
+          <button id="previous"></button>
+          <button id="next" class="primary"></button>
+        </div>
+        <div id="finish" hidden>
+          <label><span id="dateLabel"></span><input type="date" id="date" required></label>
+          <button id="download" class="primary"></button>
+        </div>
+        <p id="privacy"></p>
+      </aside>
+    </div>
+    <a id="return" href="#grade"></a>
+  </main>
+  <script type="application/json" id="data">$data</script>
+  <script>$script</script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+{
+  "label_kind": "synthetic",
+  "description": "Invented labels and recorded candidate lists for testing metric arithmetic only; not actual model output.",
+  "cases": [
+    {
+      "grades": {
+        "a": 2,
+        "b": 1,
+        "c": 0,
+        "d": 0
+      },
+      "blocked": [
+        "d"
+      ],
+      "retrieved": [
+        "a",
+        "b",
+        "c"
+      ],
+      "ranked": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "grades": {
+        "e": 2,
+        "f": 1,
+        "g": 0
+      },
+      "blocked": [],
+      "retrieved": [
+        "f",
+        "g"
+      ],
+      "ranked": [
+        "g",
+        "f"
+      ]
+    },
+    {
+      "grades": {
+        "h": 0,
+        "i": 0
+      },
+      "blocked": [
+        "i"
+      ],
+      "retrieved": [],
+      "ranked": []
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-apache-beam[gcp]>=2.46.0
+apache-beam[gcp]==2.78.0
 google-cloud-firestore>=2.11.0
 google-cloud-pubsub>=2.28.0
 google-cloud-secret-manager>=2.16.0
@@ -8,3 +8,6 @@ sentence-transformers>=2.7.0
 google-cloud-storage>=2.0.0
 google-cloud-tasks>=2.0.0
 pypdf2>=3.0.0
+
+# Python 3.11 Linux workers use CPU inference. Keep CUDA runtimes out of the staged dependency cache.
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.16.0%2Bcpu-cp311-cp311-manylinux_2_28_x86_64.whl#sha256=b6f70dde4aad8e4f92eddc17631408b6498ae9b0305829fa52fa7a17d0758a4c ; python_version == "3.11" and sys_platform == "linux" and platform_machine == "x86_64"

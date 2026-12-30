@@ -1,31 +1,29 @@
-// eslint-disable-next-line import/no-extraneous-dependencies
-import {Sheet} from "react-modal-sheet";
-import {useTheme} from "@mui/material/styles";
-import { UserProfileView } from "../profile/view/user-profile-view";
+import type { Language } from 'src/sections/auth/firebase/registration/copy';
+import type { DialogProps } from './proposals/dialog';
 
+import { useEffect } from 'react';
 
-// ----------------------------------------------------------------------
+import { UserProfileView } from '../profile/view/user-profile-view';
+import { ProposalDialog } from './proposals/dialog';
 
-type Props = {
-  isOpen: boolean;
-  onClose: () => void;
-}
+type Props = DialogProps & { language: Language; questionId?: string };
 
-export function UserProfile({isOpen, onClose}: Props) {
-  const theme = useTheme();
+export function UserProfile({ isOpen, onClose, language, questionId }: Props) {
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const hide = () => { if (document.hidden) onClose(); };
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('pagehide', onClose);
+    return () => {
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('pagehide', onClose);
+    };
+  }, [isOpen, onClose]);
 
+  if (!isOpen) return null;
   return (
-    <Sheet isOpen={isOpen} onClose={() => onClose()} tweenConfig={{ ease: 'easeOut', duration: 0.4 }}>
-      <Sheet.Backdrop>
-        <Sheet.Container style={{backgroundColor: `${theme.palette.background.default}`}}>
-          <Sheet.Header/>
-          <Sheet.Content>
-            <Sheet.Scroller draggableAt="top">
-              <UserProfileView/>
-            </Sheet.Scroller>
-          </Sheet.Content>
-        </Sheet.Container>
-      </Sheet.Backdrop>
-    </Sheet>
+    <ProposalDialog initialLanguage={language} title="profile" onClose={onClose}>
+      {lang => <UserProfileView language={lang} questionId={questionId} />}
+    </ProposalDialog>
   );
 }

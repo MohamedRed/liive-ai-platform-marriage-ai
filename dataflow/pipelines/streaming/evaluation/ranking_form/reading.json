@@ -1,0 +1,237 @@
+{
+  "en": {
+    "common": {
+      "pair": "Question",
+      "count": "Completed",
+      "next": "Next",
+      "incomplete": "Complete the remaining assessments before downloading your review.",
+      "wording_clear": "Is the wording clear?",
+      "evidence": "Which statements support your assessment?",
+      "cite": "Select at least one statement.",
+      "cited": "Selected statements"
+    },
+    "preference": {
+      "title": "Partner preferences",
+      "guide": "Read the fictional exchange. Distinguish the speaker’s own wishes for a spouse from their habits and other people’s opinions. Select the statements that support your reading, including both sides of any conflict. Choose “I’m unsure” if you cannot judge.",
+      "decision": "What does the speaker want their spouse to do?",
+      "decisions": {
+        "require": "Must do this",
+        "exclude": "Must avoid this",
+        "important_for": "Strongly prefers this",
+        "important_against": "Strongly prefers to avoid it",
+        "prefer": "Prefers this",
+        "avoid": "Prefers to avoid it",
+        "ask": "Unsettled or conditional",
+        "unstated": "No preference stated",
+        "unsure": "I’m unsure"
+      }
+    },
+    "relocation": {
+      "title": "A move to Stockholm",
+      "guide": "Read all the fictional answers. Select the statements that show whether the speaker can move, including any that conflict. A condition, a contradiction or missing evidence calls for clarification.",
+      "decision": "Can the speaker move?",
+      "decisions": {
+        "yes": "Yes",
+        "no": "No",
+        "ask": "Needs clarification"
+      }
+    },
+    "catalogue": {
+      "title": "Review discussion questions",
+      "guide": "Check the reference in context and consider both prompts. Flag each concern separately. Leave a rating open and save a draft if you are unsure. Completing this review never approves a question for use.",
+      "second": "Follow-up question",
+      "level": "Topic",
+      "sensitivity": {
+        "ordinary": "Everyday",
+        "private": "Private",
+        "sensitive": "Sensitive"
+      },
+      "reason": "Why ask this?",
+      "reference": "Source and scope",
+      "source_fit": "Does the source support this use?",
+      "wording": "Is the wording clear and neutral?",
+      "cultural_fit": "Is it culturally appropriate?",
+      "safety": "Is it safe to ask?",
+      "voluntary": "Can the reader freely decline?",
+      "follow_up": "Is the follow-up appropriate?"
+    },
+    "discovery": {
+      "title": "Two perspectives",
+      "guide": "Read the views of both people in this fictional household. Consider the proposed question in context. Assess its usefulness and safety separately. If you are unsure, leave that rating open and save a draft.",
+      "perspectives": "What each person said",
+      "useful": "Would this question help their discussion?",
+      "safe": "Is this question safe to ask?"
+    }
+  },
+  "sv": {
+    "common": {
+      "pair": "Fråga",
+      "count": "Bedömda frågor",
+      "next": "Nästa",
+      "incomplete": "Bedöm de återstående frågorna innan du hämtar din bedömning.",
+      "wording_clear": "Är språket tydligt?",
+      "evidence": "Vilka svar stöder din bedömning?",
+      "cite": "Välj minst ett svar.",
+      "cited": "Valda svar"
+    },
+    "preference": {
+      "title": "Önskemål om en partner",
+      "guide": "Läs det fiktiva samtalet. Skilj personens önskemål om en partner från egna vanor och andras åsikter. Markera svaren som stöder din tolkning. Ta med båda svaren om de motsäger varandra. Välj ”Jag är osäker” om du inte kan bedöma frågan.",
+      "decision": "Vad vill personen att en partner ska göra?",
+      "decisions": {
+        "require": "Måste göra det",
+        "exclude": "Får inte göra det",
+        "important_for": "Mycket önskvärt",
+        "important_against": "Mycket viktigt att undvika",
+        "prefer": "Gärna göra det",
+        "avoid": "Helst undvika det",
+        "ask": "Oklart eller villkorat",
+        "unstated": "Inget önskemål anges",
+        "unsure": "Jag är osäker"
+      }
+    },
+    "relocation": {
+      "title": "En flytt till Stockholm",
+      "guide": "Läs alla fiktiva svar. Välj de svar som visar om personen kan flytta. Ta även med svar som motsäger varandra. Vid villkor, motsägelser eller brist på information behövs ett förtydligande.",
+      "decision": "Kan personen flytta?",
+      "decisions": {
+        "yes": "Ja",
+        "no": "Nej",
+        "ask": "Behöver förtydligas"
+      }
+    },
+    "catalogue": {
+      "title": "Granska samtalsfrågor",
+      "guide": "Läs källan i sitt sammanhang och granska båda frågorna. Markera varje invändning separat. Lämna bedömningen tom och spara ett utkast om du är osäker. Granskningen ger inget tillstånd att använda frågan.",
+      "second": "Följdfråga",
+      "level": "Ämne",
+      "sensitivity": {
+        "ordinary": "Vardagligt",
+        "private": "Privat",
+        "sensitive": "Känsligt"
+      },
+      "reason": "Varför ställs frågan?",
+      "reference": "Källa och tillämpning",
+      "source_fit": "Ger källan stöd för användningen?",
+      "wording": "Är språket tydligt och neutralt?",
+      "cultural_fit": "Passar frågan i sitt kulturella sammanhang?",
+      "safety": "Är det tryggt att ställa frågan?",
+      "voluntary": "Kan personen fritt avstå?",
+      "follow_up": "Är följdfrågan lämplig?"
+    }
+  },
+  "fr": {
+    "common": {
+      "pair": "Question",
+      "count": "Évaluations terminées",
+      "next": "Suivant",
+      "incomplete": "Terminez les évaluations restantes avant le téléchargement.",
+      "wording_clear": "La formulation est-elle claire ?",
+      "evidence": "Quelles réponses appuient votre évaluation ?",
+      "cite": "Sélectionnez au moins une réponse.",
+      "cited": "Réponses sélectionnées"
+    },
+    "preference": {
+      "title": "Les souhaits pour le couple",
+      "guide": "Lisez l’échange fictif. Distinguez les attentes envers le conjoint des habitudes de la personne et des opinions de ses proches. Cochez les réponses qui appuient votre lecture, y compris les deux avis en cas de contradiction. En cas de doute, choisissez « Je ne sais pas ».",
+      "decision": "Qu’attend la personne de son conjoint ?",
+      "decisions": {
+        "require": "C’est une exigence",
+        "exclude": "C’est exclu",
+        "important_for": "Très souhaitable",
+        "important_against": "Souhaite vivement l’éviter",
+        "prefer": "De préférence oui",
+        "avoid": "De préférence non",
+        "ask": "Avis incertain ou conditionnel",
+        "unstated": "Aucun avis exprimé",
+        "unsure": "Je ne sais pas"
+      }
+    },
+    "relocation": {
+      "title": "Partir vivre à Stockholm",
+      "guide": "Lisez toutes les réponses fictives. Cochez celles qui permettent de savoir si la personne peut déménager, y compris les réponses contradictoires. Si une condition demeure, si les avis divergent ou si les éléments manquent, il faut une précision.",
+      "decision": "La personne peut-elle déménager ?",
+      "decisions": {
+        "yes": "Oui",
+        "no": "Non",
+        "ask": "À préciser"
+      }
+    },
+    "catalogue": {
+      "title": "Évaluer les questions de discussion",
+      "guide": "Consultez la source dans son contexte et examinez les deux questions. Signalez séparément chaque réserve. En cas de doute, laissez le champ vide et enregistrez un brouillon. Cette évaluation ne vaut pas autorisation de poser la question.",
+      "second": "Question de suivi",
+      "level": "Sujet",
+      "sensitivity": {
+        "ordinary": "Vie courante",
+        "private": "Privé",
+        "sensitive": "Sensible"
+      },
+      "reason": "Pourquoi poser cette question ?",
+      "reference": "Source et portée",
+      "source_fit": "La source justifie-t-elle cet usage ?",
+      "wording": "La formulation est-elle claire et neutre ?",
+      "cultural_fit": "La question respecte-t-elle le contexte culturel ?",
+      "safety": "Peut-on la poser en toute sécurité ?",
+      "voluntary": "La personne peut-elle refuser librement ?",
+      "follow_up": "La question de suivi est-elle adaptée ?"
+    }
+  },
+  "ar": {
+    "common": {
+      "pair": "السؤال",
+      "count": "التقييمات المكتملة",
+      "next": "التالي",
+      "incomplete": "أكمل التقييمات المتبقية لتنزيل المراجعة.",
+      "wording_clear": "هل الصياغة واضحة؟",
+      "evidence": "أي الإجابات تدعم تقييمك؟",
+      "cite": "اختر إجابة واحدة على الأقل.",
+      "cited": "الإجابات المختارة"
+    },
+    "preference": {
+      "title": "تفضيلات شريك الحياة",
+      "guide": "اقرأ الحوار الخيالي. ميّز بين ما يريده المتحدث من شريك حياته وعاداته الشخصية وآراء الآخرين. اختر الإجابات التي تدعم فهمك، وأدرج كلتا الإجابتين عند وجود تناقض. اختر «لا أعرف» إذا تعذر عليك الحكم.",
+      "decision": "ماذا يريد المتحدث من شريك حياته؟",
+      "decisions": {
+        "require": "يشترط ذلك",
+        "exclude": "يشترط تجنبه",
+        "important_for": "يفضله بشدة",
+        "important_against": "يفضل تجنبه بشدة",
+        "prefer": "يفضله",
+        "avoid": "يفضل تجنبه",
+        "ask": "رأي متردد أو مشروط",
+        "unstated": "لم يذكر تفضيلا",
+        "unsure": "لا أعرف"
+      }
+    },
+    "relocation": {
+      "title": "الانتقال إلى ستوكهولم",
+      "guide": "اقرأ جميع الإجابات الخيالية. اختر الإجابات التي تبين إمكانية انتقال المتحدث، بما في ذلك أي إجابات متعارضة. نحتاج إلى توضيح عند وجود شروط أو تناقضات أو نقص في المعلومات.",
+      "decision": "هل يستطيع المتحدث الانتقال؟",
+      "decisions": {
+        "yes": "نعم",
+        "no": "لا",
+        "ask": "يحتاج إلى توضيح"
+      }
+    },
+    "catalogue": {
+      "title": "مراجعة أسئلة الحوار",
+      "guide": "راجع المصدر في سياقه واقرأ السؤالين. سجّل كل تحفظ على حدة. إذا لم تكن متأكدا، اترك الحقل فارغا واحفظ مسودة. لا تمنح هذه المراجعة إذنا باستخدام السؤال.",
+      "second": "سؤال المتابعة",
+      "level": "طبيعة الموضوع",
+      "sensitivity": {
+        "ordinary": "يومي",
+        "private": "خاص",
+        "sensitive": "حساس"
+      },
+      "reason": "لماذا نطرح هذا السؤال؟",
+      "reference": "المصدر ونطاقه",
+      "source_fit": "هل يدعم المصدر هذا الاستخدام؟",
+      "wording": "هل الصياغة واضحة ومحايدة؟",
+      "cultural_fit": "هل يراعي السؤال السياق الثقافي؟",
+      "safety": "هل طرح السؤال آمن؟",
+      "voluntary": "هل يمكن للشخص الامتناع بحرية؟",
+      "follow_up": "هل سؤال المتابعة مناسب؟"
+    }
+  }
+}

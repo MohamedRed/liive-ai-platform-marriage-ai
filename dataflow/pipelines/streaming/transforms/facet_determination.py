@@ -2,7 +2,6 @@
 import apache_beam as beam
 import logging
 import openai # Using openai for now, can be parameterized if needed
-import traceback
 from typing import Dict, Any
 from apache_beam.metrics import Metrics
 
@@ -30,13 +29,13 @@ class DetermineQuestionFacetDoFn(beam.DoFn):
         self.parse_failure_counter = Metrics.counter('DetermineQuestionFacetDoFn', FACET_PARSE_FAILURES)
 
     def setup(self):
-        self.logger.info(f"Setting up OpenAI client for facet determination using model {self.model_name}")
+        self.logger.info("Initializing facet determination")
         try:
             api_key = access_secret(self.project_id, "OPENAI_API_KEY")
             self.client = openai.OpenAI(api_key=api_key)
             self.logger.info("OpenAI client setup complete for facet determination.")
-        except Exception as e:
-            self.logger.error(f"Failed to setup OpenAI client for facet determination: {e}", exc_info=True)
+        except Exception:
+            self.logger.error("Facet determination setup failed")
             raise
 
     def _get_facet_from_llm(self, question_text: str) -> str:
@@ -67,21 +66,21 @@ class DetermineQuestionFacetDoFn(beam.DoFn):
                     self.success_counter.inc()
                     return facet
                 else:
-                    self.logger.warning(f"LLM returned unexpected facet for question '{question_text}': {facet}. Defaulting to 'attribute'.")
+                    self.logger.warning("Unexpected facet in model response")
                     self.parse_failure_counter.inc()
                     return "attribute" # Default fallback
             else:
-                self.logger.warning(f"LLM returned no valid choice for question '{question_text}'. Defaulting to 'attribute'. Response: {response}")
+                self.logger.warning("No valid facet choice in model response")
                 self.parse_failure_counter.inc()
                 return "attribute" # Default fallback
 
-        except Exception as e:
-            self.logger.error(f"LLM call failed for facet determination of question '{question_text}': {str(e)}\nTraceback: {traceback.format_exc()}", exc_info=True)
+        except Exception:
+            self.logger.error("Facet determination request failed")
             self.error_counter.inc()
             # Decide on error handling: re-raise, or return default?
             # Returning default allows pipeline to continue but might use incorrect facet.
             # Re-raising would send to DLQ if configured. For now, let's return a default.
-            self.logger.warning(f"LLM call failed. Defaulting facet to 'attribute' for question '{question_text}'.")
+            self.logger.warning("Applied the default attribute facet after a request failure")
             return "attribute"
 
 
@@ -99,7 +98,7 @@ class DetermineQuestionFacetDoFn(beam.DoFn):
         question_text = selected_question.get('question_text')
 
         if not question_text:
-            self.logger.warning(f"Received selected_question without 'question_text': {selected_question}. Cannot determine facet.")
+            self.logger.warning("Missing question text for facet determination")
             self.error_counter.inc()
             yield selected_question # Yield as is
             return
@@ -107,12 +106,11 @@ class DetermineQuestionFacetDoFn(beam.DoFn):
         try:
             facet = self._get_facet_from_llm(question_text)
             selected_question['facet'] = facet
-            # self.logger.info(f"Determined facet '{facet}' for question: '{question_text[:50]}...'")
             yield selected_question
-        except Exception as e:
+        except Exception:
             # Errors from _get_facet_from_llm should be handled there, 
             # but if an unexpected one bubbles up or if client wasn't init.
-            self.logger.error(f"Unexpected error in process for question '{question_text}': {str(e)}\nTraceback: {traceback.format_exc()}", exc_info=True)
+            self.logger.error("Facet determination failed")
             self.error_counter.inc()
             selected_question['facet'] = 'attribute' # Default in case of unexpected error
             yield selected_question

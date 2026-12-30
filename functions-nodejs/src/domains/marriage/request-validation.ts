@@ -1,66 +1,29 @@
 import { HttpsError } from "firebase-functions/v2/https";
 import { QuestionLayer } from "@livve-1/database-types";
+import { verifiedContact } from "../users/contact";
 
 interface CallableAuthLike {
   uid?: unknown;
-}
-
-export interface UpdateUserAnswersPayload {
-  questionId: string;
-  question?: string;
-  answer: string;
-  layer: QuestionLayer;
-  section?: string;
-}
-
-function trimOptionalString(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed || undefined;
-}
-
-function trimRequiredString(value: unknown, fieldName: string): string {
-  const trimmed = trimOptionalString(value);
-  if (!trimmed) {
-    throw new HttpsError("invalid-argument", `${fieldName} is required.`);
-  }
-  return trimmed;
+  token?: Parameters<typeof verifiedContact>[0];
 }
 
 export function requireAuthenticatedUid(auth: CallableAuthLike | null | undefined): string {
-  if (!auth || typeof auth.uid !== "string" || !auth.uid.trim()) {
+  if (!auth || auth.token?.firebase?.sign_in_provider === "anonymous" || typeof auth.uid !== "string" || !auth.uid.trim()) {
     throw new HttpsError("unauthenticated", "You must be logged in to use Marriage AI.");
   }
   return auth.uid.trim();
+}
+
+export function requireVerifiedUid(auth: CallableAuthLike | null | undefined): string {
+  const uid = requireAuthenticatedUid(auth);
+  if (!verifiedContact(auth?.token)) {
+    throw new HttpsError("permission-denied", "Sign in with a verified account.");
+  }
+  return uid;
 }
 
 export function isQuestionLayer(value: unknown): value is QuestionLayer {
   return Object.values(QuestionLayer)
     .filter((layerValue) => typeof layerValue === "number")
     .includes(value as QuestionLayer);
-}
-
-export function parseUpdateUserAnswersPayload(data: unknown): UpdateUserAnswersPayload {
-  if (!data || typeof data !== "object") {
-    throw new HttpsError("invalid-argument", "Answer update payload is required.");
-  }
-
-  const payload = data as Record<string, unknown>;
-  const questionId = trimRequiredString(payload.questionId, "questionId");
-  const answer = trimRequiredString(payload.answer, "answer");
-  const layer = payload.layer;
-
-  if (!isQuestionLayer(layer)) {
-    throw new HttpsError("invalid-argument", "A valid question layer is required.");
-  }
-
-  return {
-    questionId,
-    question: trimOptionalString(payload.question),
-    answer,
-    layer,
-    section: trimOptionalString(payload.section),
-  };
 }

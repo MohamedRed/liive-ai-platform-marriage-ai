@@ -1,200 +1,103 @@
-// eslint-disable-next-line import/no-extraneous-dependencies
-import {shuffle} from "lodash";
-import {m} from "framer-motion";
-// eslint-disable-next-line import/no-extraneous-dependencies
-import {Sheet} from "react-modal-sheet";
-// eslint-disable-next-line import/no-extraneous-dependencies
-import {useState, useEffect} from "react";
-import { useFirestoreDocData, useFirestore } from 'reactfire';
-import { query, where, limit, orderBy, doc, collection, WithFieldValue } from 'firebase/firestore';
-import Box from "@mui/material/Box";
-import Card from "@mui/material/Card";
-import Stack from "@mui/material/Stack";
-import Skeleton from "@mui/material/Skeleton";
-import {useTheme} from "@mui/material/styles";
-import ListItemText from "@mui/material/ListItemText";
+import type { DialogProps } from './proposals/dialog';
+import type { Action, Proposal, Review } from './proposals/service';
+import type { Language } from 'src/sections/auth/firebase/registration/copy';
 
-import {CONFIG} from "../../config-global";
-import {Iconify} from "../../components/iconify";
-import {SvgColor} from "../../components/svg-color";
-import {Chart, useChart} from "../../components/chart";
-import {Block} from "../../components/settings/drawer/styles";
-import {SheetTweenConfig} from "react-modal-sheet/src/types";
-import { useAuthContext } from "src/auth/hooks";
-import { COLLECTIONS, Matches } from '@livve-1/database-types';
+import { useState } from 'react';
+import { copy } from 'src/sections/auth/firebase/registration/copy';
 
-// ----------------------------------------------------------------------
+import { Conversation } from './proposals/conversation';
+import { proposalCopy } from './proposals/copy';
+import { ProposalDialog } from './proposals/dialog';
+import { decide, percentage, useProposals } from './proposals/service';
 
-type Props = {
-  isOpen: boolean
-  onClose: () => void;
-}
+export type VideoRequest = { wali: boolean; uid: string; revision: string; language: Language };
+type VideoAction = { initialLanguage?: Language; onVideo?: (request: VideoRequest) => void };
 
-const spring = {
-  type: "spring",
-  damping: 100,
-  stiffness: 150
-};
+function Decision({ uid, row, language, multiple, onVideo }: VideoAction & {
+  uid: string; row: Proposal | Review; language: Language; multiple: boolean;
+}) {
+  const [confirming, setConfirming] = useState<'end' | 'block' | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState(false);
+  const text = proposalCopy[language];
+  const review = 'userId' in row;
+  const positive = review ? text.approve : text.accept;
+  const recorded = review ? row.approved : row.accepted;
+  const negative = recorded ? text.withdraw : text.decline;
+  const status = review ? text.approved : row.introduced ? text.introduced : text.accepted;
 
-const matchesConverter = {
-  toFirestore: (matches: WithFieldValue<Matches>) => matches,
-  fromFirestore: (snap: any) => snap.data() as Matches,
-};
-
-export function MatchMaking({isOpen, onClose}: Props) {
-  const theme = useTheme();
-
-  const [randomArray, setRandomArray] = useState([...Array(5)].map((_, index) => index));
-
-  const firestore = useFirestore();
-  const {user} = useAuthContext()
-
-  // Return null if user or uid is not available
-  if (!user?.uid) {
-    return null;
+  async function submit(action: Action) {
+    if (pending) return;
+    setPending(true);
+    try {
+      await decide(uid, row, action);
+    } catch {
+      setPending(false);
+      setError(true);
+    }
   }
 
-  const matchesRef = doc(firestore, COLLECTIONS.MARRIAGE.MATCHES, user.uid).withConverter(matchesConverter)
-
-  const { status, data: matches } = useFirestoreDocData<Matches>(matchesRef, {
-    idField: "id"
-  });
-  
-  // Use topMatchPercentage from the root of the Matches document
-  const topMatchPercentageToShow = matches?.topMatchPercentage ?? 0;
-
-  useEffect(() => {
-    setTimeout(() => {
-      setRandomArray(shuffle(randomArray));
-    }, 3000);
-  }, [randomArray]);
-
   return (
-    <Sheet isOpen={isOpen} onClose={() => onClose()} tweenConfig={{ ease: 'easeOut', duration: 0.4 }}>
-      <Sheet.Backdrop>
-        <Sheet.Container style={{backgroundColor: `${theme.palette.background.default}`}}>
-          <Sheet.Header/>
-          <Sheet.Content>
-            <Sheet.Scroller draggableAt="top">
-              <Stack spacing={6} flexGrow={1} sx={{p: 1, mt: 2}}>
-                <Block title="Best match yet" sx={{p: 2, backgroundColor: theme.palette.primary.main}}>
-                  <ProspectItem isBestMatch bestMatchScore={topMatchPercentageToShow}/>
-                </Block>
-                <Block title="We are searching for a 99% match">
-                  <Box
-                    gap={3}
-                    display="grid"
-                    gridTemplateColumns={{xs: 'repeat(1, 1fr)', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)'}}
-                  >
-                    {randomArray.map((value, index) => (
-                      <m.div key={value} layout transition={spring}>
-                        <ProspectItem isBestMatch={false}/>
-                      </m.div>
-                    ))}
-                  </Box>
-                </Block>
-              </Stack>
-            </Sheet.Scroller>
-          </Sheet.Content>
-        </Sheet.Container>
-      </Sheet.Backdrop>
-    </Sheet>
+    <article>
+      <h2>
+        {review ? text.review : row.compatibility === null ? text.title :
+          <>{text.estimate} <bdi>{percentage(row.compatibility, language)}</bdi></>}
+        {(multiple || review) && <small dir="ltr"> #{row.revision.slice(0, 6).toUpperCase()}</small>}
+      </h2>
+      {recorded && <p>{status}</p>}
+      {row.introduced && recorded && !pending && !confirming && !error &&
+        <Conversation key={uid + row.revision} uid={uid} row={row} language={language} />}
+      {row.introduced && onVideo && !pending && !confirming && !error &&
+        <button onClick={() => onVideo({ uid, wali: review, revision: row.revision, language })}>{text.video}</button>}
+      {error && <p role="alert">{text.error}</p>}
+      {confirming && <p>{confirming === 'block' ? text.blockNote : text.confirm}</p>}
+      <footer className={confirming ? 'jm-end' : ''}>
+        {!confirming && !recorded &&
+          <button disabled={pending} onClick={() => submit('accept')}>{positive}</button>}
+        {confirming !== 'block' &&
+          <button className={recorded && !confirming ? 'jm-withdraw' : undefined}
+            disabled={pending} onClick={() => confirming ? submit('end') : setConfirming('end')}>
+            {negative}
+          </button>}
+        {!review && confirming !== 'end' &&
+          <button disabled={pending} onClick={() => confirming ? submit('block') : setConfirming('block')}>
+            {text.block}
+          </button>}
+        {confirming === 'block' &&
+          <button disabled={pending} onClick={() => submit('report')}>{text.report}</button>}
+        {confirming && <button disabled={pending} onClick={() => setConfirming(null)}>{text.cancel}</button>}
+      </footer>
+    </article>
   );
 }
 
-// ----------------------------------------------------------------------
-
-type ProspectItemProps = {
-  isBestMatch: boolean;
-  bestMatchScore?: number;
-};
-
-function ProspectItem({isBestMatch, bestMatchScore = 0}: ProspectItemProps) {
-  const theme = useTheme();
-
-  const chartColors = [theme.palette.primary.light, theme.palette.primary.main];
-
-  const chartOptions = useChart({
-    chart: {sparkline: {enabled: true}},
-    stroke: {width: 0},
-    fill: {
-      type: 'gradient',
-      gradient: {
-        colorStops: [
-          {offset: 0, color: chartColors[0], opacity: 1},
-          {offset: 100, color: chartColors[1], opacity: 1},
-        ],
-      },
-    },
-    plotOptions: {
-      radialBar: {
-        dataLabels: {
-          name: {show: false},
-          value: {
-            offsetY: 6,
-            color: theme.palette.primary.main,
-            fontSize: theme.typography.subtitle2.fontSize as string,
-          },
-        },
-      },
-    },
-  });
-
+function Proposals({ language, onVideo }: VideoAction & { language: Language }) {
+  const proposals = useProposals('getMatchOverview');
+  const reviews = useProposals('getWaliReviews');
+  const text = proposalCopy[language];
+  if (proposals.failed || reviews.failed) {
+    return <>
+      <p role="alert">{text.error}</p>
+      <button onClick={() => { proposals.reload(); reviews.reload(); }}>{text.retry}</button>
+    </>;
+  }
+  const { uid } = proposals;
+  if (!uid || uid !== reviews.uid || !proposals.data || !reviews.data) return <p role="status">{copy[language].busy}</p>;
+  const rows = [...proposals.data, ...reviews.data];
   return (
-    <Card sx={{display: 'flex', alignItems: 'center', p: (theme) => theme.spacing(3, 2, 3, 3)}}>
-      <Skeleton variant="circular" sx={{width: 48, height: 48, mr: 2}}/>
+    <>
+      {proposals.data.some(row => !row.introduced) && <p>{text.note}</p>}
+      {!rows.length && <p>{text.empty}</p>}
+      {rows.map(row => <Decision key={row.revision} uid={uid} row={row} language={language} onVideo={onVideo} multiple={rows.length > 1} />)}
+    </>
+  );
+}
 
-      <ListItemText
-        primary={<Skeleton sx={{width: 150, height: 12}}/>}
-        secondary={
-          <>
-            <Iconify icon="mingcute:location-fill" width={16} sx={{flexShrink: 0, mr: 0.5}}/>
-            <Skeleton sx={{width: 100, height: 12}}/>
-          </>
-        }
-        primaryTypographyProps={{noWrap: true, typography: 'subtitle2'}}
-        secondaryTypographyProps={{
-          mt: 0.5,
-          noWrap: true,
-          display: 'flex',
-          component: 'span',
-          alignItems: 'center',
-          typography: 'caption',
-          color: 'text.disabled',
-        }}
-      />
-
-      {isBestMatch
-        ? <Box
-          sx={{
-            display: 'flex',
-            position: 'relative',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Chart
-            type="radialBar"
-            series={[bestMatchScore]}
-            options={chartOptions}
-            width={80}
-            height={80}
-            sx={{zIndex: 1}}
-          />
-
-          <SvgColor
-            src={`${CONFIG.site.basePath}/assets/background/shape-circle-3.svg`}
-            sx={{
-              width: 200,
-              height: 200,
-              opacity: 0.08,
-              position: 'absolute',
-              color: 'primary.light',
-            }}
-          />
-        </Box>
-        : <Skeleton variant="circular" sx={{width: 60, height: 60, ml: 1.5}}/>
-      }
-    </Card>
+export function MatchMaking({ isOpen, onClose, onVideo, initialLanguage }: DialogProps & VideoAction) {
+  if (!isOpen) return null;
+  return (
+    <ProposalDialog initialLanguage={initialLanguage} title="title" onClose={onClose}>
+      {language => <Proposals language={language} onVideo={onVideo} />}
+    </ProposalDialog>
   );
 }

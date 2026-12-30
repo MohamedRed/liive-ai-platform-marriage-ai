@@ -55,7 +55,19 @@ jobs:
 
       - name: Build Android debug APK
         working-directory: native/android
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: ./gradlew :app:assembleDebug :app:processReleaseMainManifest :app:generateReleaseBuildConfig --no-daemon --stacktrace
+
+      - name: Check debug and release entry points
+        run: |
+          python3 native/tests/check_android_launch.py
+          cd native/android
+          JM_SANDBOX_PROJECT=demo-just-married JM_REFERRAL_HOST=signup.example.invalid \
+            ./gradlew :app:processDebugMainManifest :app:generateDebugBuildConfig \
+            :app:processReleaseMainManifest :app:generateReleaseBuildConfig --no-daemon
+          python3 ../tests/check_android_launch.py --configured --referral
+
+      - name: Check Kotlin answer review
+        run: bash native/scripts/check-review-android.sh
 
       - name: Check for whitespace errors
         run: git diff --check HEAD
@@ -85,8 +97,23 @@ jobs:
           done
           xcodebuild -version
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Check Swift debug and release entry points
+        run: bash native/scripts/check-visual-launch.sh
+
+      - name: Check Swift answer review
+        working-directory: native
+        run: |
+          swiftc -swift-version 5 ios/JustMarriage/{ReviewCopy,AnswerReview,VoiceAccess,VideoAccess,PhonePolicy,WaliExchange,Conversation,SignupReferral,AccountRemoval,AccountSetup,Participation,Introduction,PartnerPreferences,InterviewClient}.swift tests/ReviewTest.swift tests/PhoneTest.swift tests/VideoTest.swift tests/ReferralTest.swift -o "$RUNNER_TEMP/review"
+          "$RUNNER_TEMP/review"
+
+      - name: Verify XcodeGen 2.49.1
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --max-time 90 \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
 
       - name: Generate Xcode project
         working-directory: native/ios

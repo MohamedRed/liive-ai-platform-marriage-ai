@@ -1,0 +1,29 @@
+.jm-proposals article { margin-block: 30px; }
+.jm-proposals h2 { margin: 0 0 14px; font: 600 1.12rem/1.4 system-ui, sans-serif; }
+.jm-proposals p { margin-bottom: 18px; }
+.jm-proposals .jm-close { text-align: end; margin-top: 16px; }
+.jm-proposals .jm-close button { color: inherit; background: transparent; }
+.jm-proposals article > footer { flex-wrap: wrap; }
+.jm-proposals article > footer button { white-space: normal; overflow-wrap: anywhere; }
+.jm-proposals .jm-end button:first-child { background: #893929; }
+.jm-summary { display: grid; gap: 20px; width: min(100%, 36rem); margin: 24px auto; }
+.jm-summary > div { display: flex; align-items: baseline; gap: 14px; justify-content: space-between; }
+.jm-summary dt { line-height: 1.4; }
+.jm-summary dd { margin: 0; font: 600 1.15rem/1.4 system-ui, sans-serif; white-space: nowrap; }
+.jm-video { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.jm-video:not(:empty) { margin-bottom: 18px; }
+.jm-video video { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #121a15; border-radius: 8px; }
+.jm-video audio { display: none; }
+
+.jm-conversation { display: grid; gap: 12px; min-width: 0; margin-block: 20px; }
+.jm-conversation > p, .jm-conversation textarea { margin-bottom: 0; }
+.jm-conversation > div { display: flex; flex-wrap: wrap; gap: 4px; }
+.jm-conversation ol { display: grid; margin: 0; padding: 0; gap: 16px; list-style: none; }
+.jm-conversation li { min-width: 0; overflow-wrap: anywhere; }
+.jm-conversation li div { white-space: pre-wrap; unicode-bidi: plaintext; }
+.jm-conversation strong { font-size: .9rem; }
+.jm-conversation button { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 510px) {
+  .jm-conversation > div { flex-direction: column; }
+}
+.jm-proposals footer button.jm-withdraw:first-child { flex: none; background: transparent; color: #893929; }

@@ -1,6 +1,6 @@
 import path from 'path';
 import checker from 'vite-plugin-checker';
-import { loadEnv, defineConfig } from 'vite';
+import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react-swc';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -8,10 +8,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const PORT = 8080;
 
-const env = loadEnv('all', process.cwd());
-
 export default defineConfig({
-  // base: env.VITE_BASE_PATH,
   plugins: [
     react(),
     checker({
@@ -21,26 +18,14 @@ export default defineConfig({
       },
     }),
     VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
-      manifest: {
-        name: 'Marriage AI',
-        short_name: 'Marriage AI',
-        description: 'Marriage AI Application',
-        theme_color: '#ffffff',
-        icons: [
-          {
-            src: 'pwa-192x192.png',
-            sizes: '192x192',
-            type: 'image/png'
-          },
-          {
-            src: 'pwa-512x512.png',
-            sizes: '512x512',
-            type: 'image/png'
-          }
-        ]
-      }
+      registerType: 'prompt',
+      includeAssets: ['icons/jm-*.png', 'manifest.json'],
+      manifest: false,
+      workbox: {
+        navigateFallbackDenylist: [/^\/__(?:\/|$)/, /^\/jm-alerts(?:\/|$)/, /^\/\.well-known(?:\/|$)/],
+        globPatterns: ['**/*.{js,wasm,css,html}', 'icons/jm-*.png', 'manifest.json'],
+        globIgnores: ['**/node_modules/**', 'jm-alerts/**'],
+      },
     })
   ],
   resolve: {

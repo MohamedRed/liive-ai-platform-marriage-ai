@@ -2,12 +2,19 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
-      return request.auth != null;
+    function isSignedInAs(uid) {
+      return request.auth != null && request.auth.uid == uid &&
+        request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
 
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+    function validProfile(data, uid) {
+      return data.get('userId', '') == uid &&
+        data.get('userMetadata', {}).get('isDeleted', false) == false;
+    }
+
+    function isOwner(uid) {
+      let profile = /databases/$(database)/documents/USER_INFO/$(uid);
+      return isSignedInAs(uid) && exists(profile) && validProfile(get(profile).data, uid);
     }
 
     // Default deny. Firebase Admin SDK/Cloud Functions bypass rules; clients do not.
@@ -15,61 +22,97 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Aggregate acquisition statistics and replay guards are server-only.
+    match /REGISTRATION_CAMPAIGNS/{document=**} {
+      allow read, write: if false;
+    }
+    match /REGISTRATION_RECEIPTS/{document=**} {
+      allow read, write: if false;
+    }
+
     // Main user profile documents. Clients may read their own profile only;
     // profile writes must go through vetted Cloud Functions.
     match /USER_INFO/{userId} {
-      allow read: if isOwner(userId);
+      // A new phone account can query its own document before registration finishes.
+      allow get: if isSignedInAs(userId) && (resource == null || validProfile(resource.data, userId));
       allow write: if false;
     }
 
-    // Marriage Q&A answers are sensitive. Clients may read their own answers;
-    // all writes go through updateUserAnswers so validation/audit logging runs.
+    match /USER_INFO/{userId}/RETIRED_PREFERENCE_REVISIONS/{revision} {
+      allow read, write: if false;
+    }
+
+    match /VOICE_INTERVIEWS/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Owners request a verified projection. Listeners receive only the change time.
     match /QAS/{userId} {
-      allow read: if isOwner(userId);
+      allow read, write: if false;
+    }
+    match /ANSWER_REVISIONS/{userId} {
+      allow get: if isOwner(userId) && (resource == null ||
+        (resource.data.keys().hasOnly(['updatedAt']) && resource.data.updatedAt is timestamp));
       allow write: if false;
     }
 
-    // Edit logs include IP/device metadata and are server-only.
+    // Confirmation receipts and historical edit logs are server-only.
     match /QA_EDIT_LOGS/{logId} {
       allow read, write: if false;
     }
 
-    // Match output can be read by the owning user. It is written only by the
-    // backend matching pipeline / Admin SDK.
-    match /MATCHES/{userId} {
-      allow read: if isOwner(userId);
-      allow write: if false;
+    // Only a validated projection may leave the service. A cached result
+    // cannot prove either person's consent and identity are still current.
+    match /MATCHES/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCH_DECISIONS/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCH_EXCLUSIONS/{document=**} {
+      allow read, write: if false;
     }
 
-    // Next-question suggestions are personalized profile-building state.
     match /NEXT_QUESTION_SUGGESTIONS/{userId} {
-      allow read: if isOwner(userId);
-      allow write: if false;
+      allow read, write: if false;
     }
 
-    // User settings include notification device tokens. Clients can read their
-    // own effective settings, but device registration and preferences writes go
-    // through vetted Cloud Functions for validation/auditing.
+    // Only the alert settings handler can project the effective preference.
     match /USER_SETTINGS/{userId} {
-      allow read: if isOwner(userId);
-      allow write: if false;
+      allow read, write: if false;
     }
 
-    // Wali relationship records: readable by the user or wali named on the doc.
-    match /WALI_INFO/{waliInfoId} {
-      allow read: if isSignedIn()
-        && (resource.data.userId == request.auth.uid || resource.data.waliId == request.auth.uid);
-      allow write: if false;
+    // Only the server can resolve invitations and project the caller's assignments.
+    match /WALI_INVITATIONS/{document=**} {
+      allow read, write: if false;
+    }
+    match /WALI_INFO/{document=**} {
+      allow read, write: if false;
+    }
+    match /USER_WALI_RELATION_VERIFICATIONS/{document=**} {
+      allow read, write: if false;
     }
 
-    match /USER_WALI_RELATION_VERIFICATIONS/{verificationId} {
-      allow read: if isSignedIn()
-        && (resource.data.userId == request.auth.uid || resource.data.waliId == request.auth.uid);
-      allow write: if false;
+    // Provider identifiers and verified ages are never client-readable.
+    match /ID_VERIFICATIONS/{document=**} {
+      allow read, write: if false;
+    }
+    match /ID_SESSION_OWNERS/{document=**} {
+      allow read, write: if false;
+    }
+    function validIdentityStatus(data) {
+      // A projection predating the expiry field can only prompt re-verification.
+      return data.keys().hasOnly(['status', 'role', 'validUntil']) &&
+        data.role in ['userId', 'waliId'] &&
+        data.status in ['start', 'requires_input', 'processing', 'underage', 'incomplete',
+                        'redacted', 'canceled', 'verified'] &&
+        (!('validUntil' in data) ||
+          (data.status == 'verified' && data.validUntil is int &&
+           data.validUntil > 0 && data.validUntil <= 9007199254740991));
     }
 
-    match /IDENTITY_VERIFICATIONS/{subjectId} {
-      allow read: if isOwner(subjectId);
+    match /IDENTITY_STATUS/{subjectId} {
+      allow get: if isOwner(subjectId) && (resource == null || validIdentityStatus(resource.data));
       allow write: if false;
     }
 
@@ -80,6 +123,28 @@ service cloud.firestore {
     }
 
     match /MATCHING_EVENT_OUTBOX/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /MATCHING_REFRESH_QUEUE/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_REFRESH_ACTIVE/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_REFRESH_CONTROL/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_POLICY_EXPERIMENTS/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_POLICY_USED_HOLDOUTS/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_REFRESH_EVIDENCE/{document=**} {
+      allow read, write: if false;
+    }
+    match /MATCHING_REFRESH_VECTOR_LEDGER/{document=**} {
       allow read, write: if false;
     }
 

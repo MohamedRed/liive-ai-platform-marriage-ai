@@ -1,7 +1,6 @@
 import { HttpsError } from "firebase-functions/v2/https";
-import { QuestionLayer } from "@livve-1/database-types";
+import { parseConfirmation } from "../domains/marriage/confirmed-answers";
 import {
-  parseUpdateUserAnswersPayload,
   requireAuthenticatedUid,
 } from "../domains/marriage/request-validation";
 
@@ -14,34 +13,28 @@ describe("marriage callable request validation", () => {
     expect(() => requireAuthenticatedUid({})).toThrow("You must be logged in");
   });
 
-  it("parses and canonicalizes updateUserAnswers payloads", () => {
-    expect(parseUpdateUserAnswersPayload({
-      questionId: " q-1 ",
-      question: " What matters? ",
-      answer: " Faith and character ",
-      layer: QuestionLayer.LAYER_2_FOUNDATIONAL,
-      section: " values ",
-    })).toEqual({
-      questionId: "q-1",
-      question: "What matters?",
-      answer: "Faith and character",
-      layer: QuestionLayer.LAYER_2_FOUNDATIONAL,
-      section: "values",
+  const proposal = {
+    source: "voice", sessionId: "a93b2e0b-d053-43bc-a488-95d54b117af2",
+    confirmed: true, expectedRevision: null, requestId: "7c39e248-f160-40cf-8956-ab18f3fc8613",
+    questionId: "q-1", answer: " Faith and character ", question: " What matters? ", section: " Values ",
+  };
+
+  it("accepts only explicit confirmation of one complete answer", () => {
+    expect(parseConfirmation(proposal)).toEqual({
+      ...proposal, answer: "Faith and character", question: "What matters?", section: "Values",
     });
+    for (const changed of [
+      { confirmed: false }, { confirmed: undefined }, { confirmed: "true" }, { source: "agent" },
+      { answer: " " }, { answer: "x".repeat(2001) }, { questionId: "a.b" }, { questionId: "__proto__" },
+      { expectedRevision: undefined }, { uid: "someone-else" }, { layer: 42 }, { sessionId: undefined },
+      { requestId: "bad" }, { question: "" }, { section: "" },
+    ]) expect(() => parseConfirmation({ ...proposal, ...changed })).toThrow(HttpsError);
   });
 
-  it("rejects malformed updateUserAnswers payloads with invalid-argument errors", () => {
-    const invalidPayloads = [
-      undefined,
-      null,
-      {},
-      { questionId: "", answer: "answer", layer: QuestionLayer.LAYER_2_FOUNDATIONAL },
-      { questionId: "q-1", answer: "", layer: QuestionLayer.LAYER_2_FOUNDATIONAL },
-      { questionId: "q-1", answer: "answer", layer: "not-a-layer" },
-    ];
-
-    for (const payload of invalidPayloads) {
-      expect(() => parseUpdateUserAnswersPayload(payload)).toThrow(HttpsError);
+  it("rejects the obsolete write and unconfirmed profile edits", () => {
+    for (const payload of [null, undefined, {}, { questionId: "q", answer: "a", layer: 2 },
+      { source: "profile", questionId: "q", answer: "a", expectedRevision: "legacy", requestId: proposal.requestId }]) {
+      expect(() => parseConfirmation(payload)).toThrow(HttpsError);
     }
   });
 });

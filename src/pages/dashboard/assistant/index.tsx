@@ -6,7 +6,7 @@ import {AssistantView} from "../../../sections/assistant/view";
 
 // ----------------------------------------------------------------------
 
-const metadata = { title: `Chat | Dashboard - ${CONFIG.site.name}` };
+const metadata = { title: `${CONFIG.site.name}` };
 
 export default function Page() {
   return (

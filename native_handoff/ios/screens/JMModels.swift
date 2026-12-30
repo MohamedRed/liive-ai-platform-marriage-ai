@@ -8,11 +8,10 @@ struct Prospect: Identifiable {
     let score: Int         // compatibility 0–100
 }
 
-enum AppTab: Hashable { case talk, matches, profile, wali, settings }
-
 /// Lightweight app-wide state for the demo (navigation + sample data).
 final class AppState: ObservableObject {
     @Published var tab: AppTab
+    @Published var language: ReviewLanguage = .english
     @Published var onboarded: Bool
 
     let bestMatch = Prospect(label: "Sister · 27", city: "London, UK", score: 99)

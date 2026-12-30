@@ -1,10 +1,11 @@
 # apps/marriage-ai/dataflow/pipelines/streaming/transforms/scheduling.py
+from __future__ import annotations
+
 import apache_beam as beam
 import logging
 import time
 import base64
 import json
-import traceback
 from datetime import datetime, timedelta
 
 # Import third-party libraries used within DoFns
@@ -42,15 +43,15 @@ class ScheduleDelayedMatchingDoFn(beam.DoFn):
             self.db = firestore.Client(project=self.project_id)
             self.setup_error_message = None
             self.logger.info("ScheduleDelayedMatchingDoFn setup complete (Cloud Tasks & Firestore)")
-        except Exception as e:
-            self.setup_error_message = f"ScheduleDelayedMatchingDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+        except Exception:
+            self.setup_error_message = "ScheduleDelayedMatchingDoFn setup failed"
+            self.logger.error("ScheduleDelayedMatchingDoFn setup failed")
 
     def process(self, element):
         # Expecting element like {'user_id': ..., 'matches': [...], 'query_time': ...} from QueryPinecone
         if not self.tasks_client or not self.db:
             error_message = self.setup_error_message or "ScheduleDelayedMatchingDoFn setup failed"
-            self.logger.error("%s. Skipping delayed matching schedule.", error_message)
+            self.logger.error("Delayed matching unavailable")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
                 "error_message": error_message,
@@ -59,7 +60,7 @@ class ScheduleDelayedMatchingDoFn(beam.DoFn):
             return
 
         if not isinstance(element, dict) or 'user_id' not in element:
-            self.logger.error(f"Invalid input element format for ScheduleDelayedMatchingDoFn: {element}")
+            self.logger.error("Invalid delayed matching input")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
                 "error_message": "Invalid input element format for ScheduleDelayedMatchingDoFn",
@@ -72,12 +73,10 @@ class ScheduleDelayedMatchingDoFn(beam.DoFn):
 
         try:
             if not query_time:
-                self.logger.warning(
-                    f"ScheduleDelayedMatchingDoFn missing query_time for user {user_id}; using current time fallback"
-                )
+                self.logger.warning("Missing query time")
                 self.error_counter.inc()
                 yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
-                    "error_message": f"ScheduleDelayedMatchingDoFn missing query_time for user {user_id}; using current time fallback",
+                    "error_message": "ScheduleDelayedMatchingDoFn missing query_time",
                     "operation": "calculate_schedule_time",
                     "fallback_delay_seconds": self.delay_seconds,
                     "user_id": user_id,
@@ -89,7 +88,7 @@ class ScheduleDelayedMatchingDoFn(beam.DoFn):
                 schedule_timestamp = query_time + self.delay_seconds
 
             schedule_dt = datetime.utcfromtimestamp(schedule_timestamp)
-            self.logger.info(f"Scheduling delayed matching task for user {user_id} at {schedule_dt.isoformat()}Z")
+            self.logger.info("Scheduling delayed matching")
 
             # Construct the Cloud Tasks queue path
             queue_path = self.tasks_client.queue_path(
@@ -148,7 +147,7 @@ class ScheduleDelayedMatchingDoFn(beam.DoFn):
                 request=tasks_v2.CreateTaskRequest(parent=queue_path, task=task)
             )
             self.tasks_created_counter.inc()
-            self.logger.info(f"Successfully scheduled delayed matching task {response.name} for user {user_id}")
+            self.logger.info("Scheduled delayed matching")
 
             # Store task info in Firestore for potential cancellation/tracking
             # Use a dedicated collection, e.g., 'delayed_matching_tasks'
@@ -160,32 +159,27 @@ class ScheduleDelayedMatchingDoFn(beam.DoFn):
                     'status': 'SCHEDULED', # Track status
                     'createdAt': firestore.SERVER_TIMESTAMP
                 }, merge=True) # Use merge=True to update if exists
-            except Exception as tracking_error:
+            except Exception:
                 self.error_counter.inc()
-                self.logger.error(
-                    f"Failed to track delayed matching task for user {user_id}: {tracking_error}",
-                    exc_info=True,
-                )
+                self.logger.error("Could not track delayed matching")
                 yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
-                    "error_message": f"Failed to track delayed matching task for user {user_id}: {tracking_error}",
+                    "error_message": "Failed to track delayed matching task",
                     "operation": "track_delayed_matching_task",
                     "task_name": response.name,
                     "scheduled_timestamp": schedule_timestamp,
                     "user_id": user_id,
                     "element": element,
-                    "traceback": traceback.format_exc(),
                 })
 
             # Yield the original element to allow further processing if needed
             yield element
 
-        except Exception as e:
+        except Exception:
             self.error_counter.inc()
-            self.logger.error(f"Failed to schedule delayed matching task for user {user_id}: {str(e)}\nTraceback: {traceback.format_exc()}", exc_info=True)
+            self.logger.error("Delayed matching schedule failed")
             yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
-                "error_message": f"Failed to schedule delayed matching task for user {user_id}: {str(e)}",
+                "error_message": "Failed to schedule delayed matching task",
                 "element": element,
-                "traceback": traceback.format_exc(),
             })
 
 
@@ -217,9 +211,9 @@ class HandleMatchActionsDoFn(beam.DoFn):
             self.tasks_client = tasks_v2.CloudTasksClient()
             self.setup_error_message = None
             self.logger.info("HandleMatchActionsDoFn setup complete (Firestore & Cloud Tasks)")
-        except Exception as e:
-            self.setup_error_message = f"HandleMatchActionsDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+        except Exception:
+            self.setup_error_message = "HandleMatchActionsDoFn setup failed"
+            self.logger.error("HandleMatchActionsDoFn setup failed")
 
     def _check_notification_availability(self, prefs, user_id: str):
         """Checks notification availability based on user preferences. Matches TypeScript logic."""
@@ -280,15 +274,14 @@ class HandleMatchActionsDoFn(beam.DoFn):
 
             # If none of the checks returned False, assume available
             return True, None
-        except Exception as e:
-             self.logger.error(f"Error checking notification availability for user {user_id}: {e}", exc_info=True)
+        except Exception:
+             self.logger.error("Notification availability check failed")
              self.error_counter.inc()
              return True, {
-                 "error_message": f"Notification availability check failed for user {user_id}: {e}",
+                 "error_message": "Notification availability check failed",
                  "operation": "check_notification_availability",
                  "user_id": user_id,
                  "prefs": prefs,
-                 "traceback": traceback.format_exc(),
              }
 
     def _schedule_task(self, queue_name: str, function_url: str, payload: dict, operation: str):
@@ -311,26 +304,25 @@ class HandleMatchActionsDoFn(beam.DoFn):
             )
 
             response = self.tasks_client.create_task(request={"parent": queue_path, "task": task})
-            self.logger.info(f"Scheduled task {response.name} on queue {queue_name} for user {payload.get('userId')}")
+            self.logger.info("Scheduled match action")
             return True, None
-        except Exception as e:
+        except Exception:
              user_id = payload.get('userId', '[UNKNOWN]')
-             self.logger.error(f"Failed to schedule task on queue {queue_name} for user {user_id}: {e}", exc_info=True)
+             self.logger.error("Match action schedule failed")
              self.error_counter.inc()
              return False, {
-                 "error_message": f"Failed to schedule {operation} task on queue {queue_name} for user {user_id}: {e}",
+                 "error_message": "Failed to schedule match action",
                  "operation": operation,
                  "queue_name": queue_name,
                  "function_url": function_url,
                  "payload": payload,
-                 "traceback": traceback.format_exc(),
              }
 
     def process(self, element):
         # Expecting element like {'user_id': ..., 'matches': [...]} from RerankMatchesDoFn
         if not self.db or not self.tasks_client:
             error_message = self.setup_error_message or "HandleMatchActionsDoFn setup failed"
-            self.logger.error("%s. Skipping match actions.", error_message)
+            self.logger.error("Match actions unavailable")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
                 "error_message": error_message,
@@ -339,7 +331,7 @@ class HandleMatchActionsDoFn(beam.DoFn):
             return
 
         if not isinstance(element, dict) or 'user_id' not in element or 'matches' not in element:
-            self.logger.error(f"Invalid input element format for HandleMatchActionsDoFn: {element}")
+            self.logger.error("Invalid match action input")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
                 "error_message": "Invalid input element format for HandleMatchActionsDoFn",
@@ -350,7 +342,7 @@ class HandleMatchActionsDoFn(beam.DoFn):
         user_id = element['user_id']
         matches = element.get('matches') # Reranked matches
         if not isinstance(matches, list):
-            self.logger.error("Invalid matches shape for HandleMatchActionsDoFn: %r", matches)
+            self.logger.error("Invalid match collection")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
                 "error_message": "Invalid matches shape for HandleMatchActionsDoFn",
@@ -360,7 +352,7 @@ class HandleMatchActionsDoFn(beam.DoFn):
             return
 
         if not all(isinstance(match, dict) for match in matches):
-            self.logger.error("Invalid match item shape for HandleMatchActionsDoFn: %r", matches)
+            self.logger.error("Invalid match item")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
                 "error_message": "Invalid match item shape for HandleMatchActionsDoFn",
@@ -374,10 +366,10 @@ class HandleMatchActionsDoFn(beam.DoFn):
             user_settings_doc = settings_ref.get()
 
             if not user_settings_doc.exists:
-                self.logger.warning(f"No settings found for user {user_id}. Cannot determine match actions.")
+                self.logger.warning("Missing notification settings")
                 self.settings_not_found.inc()
                 yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
-                    "error_message": f"User settings missing for HandleMatchActionsDoFn user {user_id}",
+                    "error_message": "User settings missing for HandleMatchActionsDoFn",
                     "operation": "fetch_user_settings",
                     "user_id": user_id,
                     "element": element,
@@ -424,7 +416,7 @@ class HandleMatchActionsDoFn(beam.DoFn):
                              yield beam.pvalue.TaggedOutput(self.ERROR_TAG, action_error)
                     else:
                         # User is unavailable for notifications, schedule AI voice agent call
-                        self.logger.info(f"User {user_id} unavailable for notification, scheduling voice agent call for match {match_id}.")
+                        self.logger.info("Deferring notification until the availability window")
                         payload = {
                             'userId': user_id,
                             'matchId': match_id,
@@ -447,20 +439,19 @@ class HandleMatchActionsDoFn(beam.DoFn):
             # Yield the original element after processing actions
             yield element
 
-        except Exception as e:
+        except Exception:
             self.error_counter.inc()
-            self.logger.error(f"Error handling match actions for user {user_id}: {str(e)}\nTraceback: {traceback.format_exc()}", exc_info=True)
+            self.logger.error("Match action failed")
             yield beam.pvalue.TaggedOutput(self.ERROR_TAG, {
-                "error_message": f"Error handling match actions for user {user_id}: {str(e)}",
+                "error_message": "Error handling match actions",
                 "element": element,
-                "traceback": traceback.format_exc(),
             })
 
 
 # --- Composite PTransforms --- #
 
 @beam.ptransform_fn
-def ScheduleDelayedMatching(pcoll: beam.PCollection[dict], project_id: str, location: str, queue_name: str, topic_name: str, delay_seconds: int = 300, service_account_email: str | None = None) -> beam.PCollectionTuple:
+def ScheduleDelayedMatching(pcoll: beam.PCollection[dict], project_id: str, location: str, queue_name: str, topic_name: str, delay_seconds: int = 300, service_account_email: str | None = None) -> beam.pvalue.DoOutputsTuple:
     """Composite PTransform to schedule delayed matching tasks.
 
     Args:
@@ -488,7 +479,7 @@ def ScheduleDelayedMatching(pcoll: beam.PCollection[dict], project_id: str, loca
     )
 
 @beam.ptransform_fn
-def HandleMatchActions(pcoll: beam.PCollection[dict], project_id: str, location: str, notification_queue: str, voice_agent_queue: str, notification_function_url: str, voice_agent_function_url: str, service_account_email: str | None = None) -> beam.PCollectionTuple:
+def HandleMatchActions(pcoll: beam.PCollection[dict], project_id: str, location: str, notification_queue: str, voice_agent_queue: str, notification_function_url: str, voice_agent_function_url: str, service_account_email: str | None = None) -> beam.pvalue.DoOutputsTuple:
     """Composite PTransform to handle post-match actions (notifications/voice agent).
 
     Args:

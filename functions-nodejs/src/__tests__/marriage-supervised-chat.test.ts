@@ -11,26 +11,24 @@ import {
 describe("supervised chat authorization", () => {
   const timestamp = { seconds: 123, nanoseconds: 456 };
 
-  function acceptedMatch(candidateId: string, waliId: string) {
-    return {
-      id: candidateId,
-      status: "accepted",
-      acceptance: {
-        status: "accepted",
-        waliId,
-      },
-    };
-  }
+  const revision = "b".repeat(64);
+  const idempotencyKey = "f045442e-c7c0-4a79-8671-c0e35633cb53";
+  const pair = {
+    a: { uid: "user-1", wali: "wali-1", stamp: "a", excluded: [] },
+    b: { uid: "user-2", wali: "wali-2", stamp: "b", excluded: [] },
+    decision: { acceptedBy: ["user-1", "user-2"], approvedBy: ["wali-1", "wali-2"], revision: "current" },
+    ref: {} as never, revision: "current",
+  };
 
   it("parses and canonicalizes send-message payloads", () => {
     expect(parseSendSupervisedChatMessagePayload({
       matchedUserId: " user-2 ",
       message: "  Assalamu alaikum  ",
-      idempotencyKey: " key-1 ",
+      idempotencyKey, revision,
     })).toEqual({
       matchedUserId: "user-2",
       message: "Assalamu alaikum",
-      idempotencyKey: "key-1",
+      idempotencyKey, revision,
     });
   });
 
@@ -40,35 +38,27 @@ describe("supervised chat authorization", () => {
     }
   });
 
-  it("requires reciprocal accepted matches and wali authorization", () => {
-    const requesterMatchDoc = { matches: [acceptedMatch("user-2", "wali-1")] };
+  it("requires the current address, forbids impersonation and limits retry keys", () => {
+    const valid = { matchedUserId: "user-2", message: "Hello", revision, idempotencyKey };
+    for (const change of [{ revision: undefined }, { revision: "old" }, { userId: "user-1" },
+      { idempotencyKey: "private text" }, { idempotencyKey: undefined }, { message: " " },
+      { message: "😀".repeat(1001) }, { matchedUserId: "bad/path" }]) {
+      expect(() => parseSendSupervisedChatMessagePayload({ ...valid, ...change })).toThrow(HttpsError);
+    }
+    for (const change of [{ revision: null }, { userId: [] }, { limit: 0 }, { limit: 101 }, { unexpected: true }]) {
+      expect(() => parseGetSupervisedChatMessagesPayload({ revision, matchedUserId: "u", ...change })).toThrow(HttpsError);
+    }
+  });
 
-    expect(() => buildSupervisedChatMessageWrite({
-      senderUserId: "user-1",
-      matchedUserId: "user-2",
-      message: "hello",
-      requesterMatchDocument: requesterMatchDoc,
-      matchedUserMatchDocument: null,
-      timestamp,
-    })).toThrow(HttpsError);
-
-    expect(() => buildSupervisedChatMessageWrite({
-      senderUserId: "user-1",
-      matchedUserId: "user-2",
-      message: "hello",
-      requesterMatchDocument: requesterMatchDoc,
-      matchedUserMatchDocument: { matches: [{ id: "user-1", status: "pending", acceptance: { waliId: "wali-2" } }] },
-      timestamp,
-    })).toThrow(HttpsError);
-
-    expect(() => buildSupervisedChatMessageWrite({
-      senderUserId: "user-1",
-      matchedUserId: "user-2",
-      message: "hello",
-      requesterMatchDocument: requesterMatchDoc,
-      matchedUserMatchDocument: { matches: [{ id: "user-1", status: "accepted", acceptance: {} }] },
-      timestamp,
-    })).toThrow(HttpsError);
+  it("requires reciprocal acceptance, distinct walis and both current approvals", () => {
+    for (const change of [{ approvedBy: [] }, { approvedBy: ["wali-1"] }, { acceptedBy: ["user-2"] },
+      { revision: "past" }, { approvedBy: "wali-1 wali-2" }, { closed: "blocked" },
+      { acceptedBy: ["user-1", "user-2", "user-3"] }]) {
+      expect(() => authorizeSupervisedChatAccess({ ...pair, decision: { ...pair.decision, ...change } }))
+        .toThrow(HttpsError);
+    }
+    expect(() => authorizeSupervisedChatAccess({ ...pair, b: { ...pair.b, wali: "wali-1" } }))
+      .toThrow(HttpsError);
   });
 
   it("builds deterministic chat, message, and audit records for authorized messages", () => {
@@ -76,14 +66,12 @@ describe("supervised chat authorization", () => {
       senderUserId: " user-1 ",
       matchedUserId: " user-2 ",
       message: " Assalamu alaikum ",
-      requesterMatchDocument: { matches: [acceptedMatch("user-2", "wali-1")] },
-      matchedUserMatchDocument: { matches: [acceptedMatch("user-1", "wali-2")] },
+      pair,
       timestamp,
-      idempotencyKey: "send-1",
     });
 
     expect(SUPERVISED_CHATS_COLLECTION).toBe("SUPERVISED_CHATS");
-    expect(result.chatId).toBe("marriage_chat_user-1_user-2");
+    expect(result.chatId).toBe("marriage_chat_current");
     expect(result.chatRecord).toMatchObject({
       participantIds: ["user-1", "user-2"],
       waliIds: ["wali-1", "wali-2"],
@@ -91,30 +79,31 @@ describe("supervised chat authorization", () => {
       supervision: "wali_supervised",
     });
     expect(result.messageRecord).toMatchObject({
-      chatId: "marriage_chat_user-1_user-2",
+      chatId: "marriage_chat_current",
       senderUserId: "user-1",
       recipientUserId: "user-2",
       body: "Assalamu alaikum",
       waliVisible: true,
-      idempotencyKey: "send-1",
     });
+    expect(result.auditEvent).not.toHaveProperty("idempotencyKey");
+    expect(result.auditEvent).not.toHaveProperty("body");
     expect(result.auditEvent).toMatchObject({
       type: "supervised_chat_message_sent",
       actorUserId: "user-1",
       matchedUserId: "user-2",
-      chatId: "marriage_chat_user-1_user-2",
+      chatId: "marriage_chat_current",
       waliIds: ["wali-1", "wali-2"],
     });
   });
 
   it("parses supervised-chat read payloads with bounded limits", () => {
-    expect(parseGetSupervisedChatMessagesPayload({ matchedUserId: " user-2 ", limit: 75 })).toEqual({
+    expect(parseGetSupervisedChatMessagesPayload({ revision, matchedUserId: " user-2 ", limit: 75 })).toEqual({
       matchedUserId: "user-2",
-      limit: 75,
+      revision, limit: 75,
     });
-    expect(parseGetSupervisedChatMessagesPayload({ matchedUserId: "user-2" })).toEqual({
+    expect(parseGetSupervisedChatMessagesPayload({ revision, matchedUserId: "user-2" })).toEqual({
       matchedUserId: "user-2",
-      limit: 50,
+      revision, limit: 50,
     });
 
     for (const payload of [undefined, {}, { matchedUserId: "" }, { matchedUserId: "user-2", limit: 0 }, { matchedUserId: "user-2", limit: 101 }]) {
@@ -123,45 +112,33 @@ describe("supervised chat authorization", () => {
   });
 
   it("authorizes supervised-chat reads only after reciprocal wali-gated match state", () => {
-    const access = authorizeSupervisedChatAccess({
-      requesterUserId: " user-1 ",
-      matchedUserId: " user-2 ",
-      requesterMatchDocument: { matches: [acceptedMatch("user-2", "wali-1")] },
-      matchedUserMatchDocument: { matches: [acceptedMatch("user-1", "wali-2")] },
-    });
-
+    const access = authorizeSupervisedChatAccess(pair);
     expect(access).toEqual({
-      chatId: "marriage_chat_user-1_user-2",
+      chatId: "marriage_chat_current",
       participantIds: ["user-1", "user-2"],
       waliIds: ["wali-1", "wali-2"],
     });
-    expect(() => authorizeSupervisedChatAccess({
-      requesterUserId: "user-1",
-      matchedUserId: "user-2",
-      requesterMatchDocument: { matches: [acceptedMatch("user-2", "wali-1")] },
-      matchedUserMatchDocument: { matches: [] },
-    })).toThrow(HttpsError);
   });
 
   it("sanitizes supervised-chat message reads without leaking internal fields", () => {
     const messages = sanitizeSupervisedChatMessages([
       {
         id: "message-1",
-        chatId: "marriage_chat_user-1_user-2",
+        chatId: "marriage_chat_current",
         senderUserId: "user-1",
         recipientUserId: "user-2",
         body: "Assalamu alaikum",
         createdAt: timestamp,
-        idempotencyKey: "send-1",
+        waliVisible: true, idempotencyKey: "send-1",
         waliIds: ["wali-1", "wali-2"],
       },
       {
         id: "message-2",
-        chatId: "marriage_chat_user-1_user-2",
+        chatId: "marriage_chat_current",
         senderUserId: "user-2",
         recipientUserId: "user-1",
         body: "Wa alaikum assalam",
-        createdAt: timestamp,
+        createdAt: timestamp, waliVisible: true,
       },
       { id: "bad-message", body: 123 },
     ]);
@@ -169,7 +146,7 @@ describe("supervised chat authorization", () => {
     expect(messages).toEqual([
       {
         id: "message-1",
-        chatId: "marriage_chat_user-1_user-2",
+        chatId: "marriage_chat_current",
         senderUserId: "user-1",
         recipientUserId: "user-2",
         body: "Assalamu alaikum",
@@ -177,7 +154,7 @@ describe("supervised chat authorization", () => {
       },
       {
         id: "message-2",
-        chatId: "marriage_chat_user-1_user-2",
+        chatId: "marriage_chat_current",
         senderUserId: "user-2",
         recipientUserId: "user-1",
         body: "Wa alaikum assalam",

@@ -1,96 +1,35 @@
-import {useRef} from 'react';
+import type { Language } from 'src/sections/auth/firebase/registration/copy';
+import type { Review } from '../assistant/interview/review-channel';
+import type { Answer } from './hooks/use-profile';
 
-import Stack from '@mui/material/Stack';
-import Grid from '@mui/material/Unstable_Grid2';
-import { UserInfo, QuestionsAnswers } from '@livve-1/database-types';
+import { useState } from 'react';
 
-import {QAVerticalStepper} from "./qa-vertical-stepper";
+import { AnswerReview } from '../assistant/interview/answer-review';
+import { confirmAnswer } from '../assistant/interview/api';
 
-// ----------------------------------------------------------------------
+import { QAVerticalStepper } from './qa-vertical-stepper';
 
-export interface QuestionAnswer {
-  question: string,
-  answer: string,
-  createdAt: number
-}
+type Props = { uid: string; questionId?: string; questions: Record<string, Answer>; language: Language };
 
-// Define Props interface
-interface ProfileHomeProps {
-  userInfo: UserInfo | null;
-  qasData: QuestionsAnswers | null;
-  isLoading: boolean;
-}
-
-export function ProfileHome({ userInfo, qasData, isLoading }: ProfileHomeProps) {
-
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  const handleAttach = () => {
-    if (fileRef.current) {
-      fileRef.current.click();
-    }
-  };
-
-  const renderAbout = (
-    <>
-      {/* <CardHeader title="About" />
-
-      <Stack spacing={2} sx={{ p: 3 }}>
-        <Box sx={{ typography: 'body2' }}>{info.quote}</Box>
-
-        <Stack direction="row" spacing={2}>
-          <Iconify icon="mingcute:location-fill" width={24} />
-
-          <Box sx={{ typography: 'body2' }}>
-            {`Live at `}
-            <Link variant="subtitle2" color="inherit">
-              {info.country}
-            </Link>
-          </Box>
-        </Stack>
-
-        <Stack direction="row" sx={{ typography: 'body2' }}>
-          <Iconify icon="fluent:mail-24-filled" width={24} sx={{ mr: 2 }} />
-          {info.email}
-        </Stack>
-
-        <Stack direction="row" spacing={2}>
-          <Iconify icon="ic:round-business-center" width={24} />
-
-          <Box sx={{ typography: 'body2' }}>
-            {info.role} {`at `}
-            <Link variant="subtitle2" color="inherit">
-              {info.company}
-            </Link>
-          </Box>
-        </Stack>
-
-        <Stack direction="row" spacing={2}>
-          <Iconify icon="ic:round-business-center" width={24} />
-
-          <Box sx={{ typography: 'body2' }}>
-            {`Studied at `}
-            <Link variant="subtitle2" color="inherit">
-              {info.school}
-            </Link>
-          </Box>
-        </Stack>
-
-
-      </Stack> */}
-      <QAVerticalStepper 
-        qasData={qasData} 
-        isLoading={isLoading} 
-        userId={userInfo?.id} 
-      />
-    </>
-  );
-
+export function ProfileHome({ uid, questionId, questions, language }: Props) {
+  const [editing, setEditing] = useState<Review | null>(null);
+  function edit(id: string, row: Answer) {
+    const requestId = crypto.randomUUID();
+    setEditing({
+      requestId, question: row.question, answer: row.answer,
+      discard: () => setEditing(null),
+      async confirm(answer) {
+        await confirmAnswer(uid, {
+          source: 'profile', requestId, questionId: id, answer, expectedRevision: row.revision ?? 'legacy',
+        });
+        setEditing(null);
+      },
+    });
+  }
   return (
-        <Stack spacing={0} sx={{ mx: { xs: -2, md: 0 } }}>
-
-          {renderAbout}
-
-        </Stack>
+    <>
+      {editing && <AnswerReview key={editing.requestId} review={editing} initialLanguage={language} editing />}
+      <QAVerticalStepper targetId={questionId} questions={questions} language={language} edit={edit} />
+    </>
   );
 }

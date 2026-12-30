@@ -1,192 +1,115 @@
-import { m, AnimatePresence } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
-import { useState, useCallback, useEffect, lazy, Suspense } from 'react';
-import { onSnapshot } from 'firebase/firestore';
+import type { Language } from 'src/sections/auth/firebase/registration/copy';
 
-import Box from '@mui/material/Box';
-import Stack from '@mui/material/Stack';
-import Button from '@mui/material/Button';
-import Typography from '@mui/material/Typography';
+import { useState } from 'react';
 
-import { useSettingsContext } from 'src/components/settings';
-import { useCarousel, Carousel } from 'src/components/carousel';
-import { CarouselDotButtons } from 'src/components/carousel';
-import { _mock } from 'src/_mock';
-import { useAuthContext } from 'src/auth/hooks';
-import { doc } from 'firebase/firestore';
-import { useFirestore } from 'reactfire';
+import { AUTH } from 'src/lib/firebase';
+import { entryLanguage, localLink } from 'src/sections/auth/firebase/registration/access';
+import { CONFIG } from 'src/config-global';
+import { copy } from 'src/sections/auth/firebase/registration/copy';
+import { RegistrationHeader } from 'src/sections/auth/firebase/registration/header';
 
-const slides = [
-  {
-    id: '1',
-    title: 'Islamic Marriage Made Simple',
-    description: 'Find your almost perfect marriage partner following strict Islamic principles.',
-    coverUrl: _mock.image.cover(1),
-  },
-  {
-    id: '2',
-    title: 'Intelligent Matching Process',
-    description: 'Simply answer questions from our AI assistant about your preferences and values.',
-    coverUrl: _mock.image.cover(2),
-  },
-  {
-    id: '3',
-    title: 'Safety First',
-    description: "Your security is our priority. We verify all users' identities.",
-    coverUrl: _mock.image.cover(3),
-  },
-];
+import { UserSettings } from 'src/sections/assistant/user-settings';
+import { alertCopy } from 'src/notifications/copy';
+import { WaliCreateView } from 'src/sections/assistant/wali-create-view';
+import { waliCopy } from 'src/sections/assistant/wali/copy';
+import { MatchMaking, type VideoRequest } from 'src/sections/assistant/match-making';
+import { ChatVideo } from 'src/sections/assistant/chat-video';
+import { proposalCopy } from 'src/sections/assistant/proposals/copy';
 
-// Lazy load the VerificationIdentity component
-const VerificationIdentity = lazy(() => 
-  import('src/sections/assistant/verification-identity').then(module => ({
-    default: module.VerificationIdentity
-  }))
-);
+import { AccountRemoval } from '../account-removal';
+import { identityCopy } from '../identity-copy';
+import { openVerification, useIdentityStatus } from '../identity-status';
+
+import 'src/sections/auth/firebase/registration/registration.css';
 
 export function OnboardingView() {
-  const settings = useSettingsContext();
-  const navigate = useNavigate();
-  const { user } = useAuthContext();
-  const firestore = useFirestore();
-  
-  const carousel = useCarousel({
-    slidesToShow: 1,
-    align: 'start',
-    skipSnaps: false,
-    dragFree: false,
-  });
+  const uid = AUTH.currentUser?.uid;
+  const { state, role } = useIdentityStatus(uid);
+  const [language, setLanguage] = useState<Language>(entryLanguage);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [showWali, setShowWali] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const [reviews, setReviews] = useState(false);
+  const [video, setVideo] = useState<VideoRequest>();
+  const isWali = role === 'waliId';
+  const canReview = isWali && state === 'verified';
+  const text = identityCopy[language];
+  const actionable = ['expired', 'start', 'requires_input', 'canceled', 'redacted', 'incomplete', 'underage'].includes(state);
 
-  const [openVerification, setOpenVerification] = useState(false);
-  const [showButton, setShowButton] = useState(false);
-  const [showVerification, setShowVerification] = useState(false);
-
-  const handleOpenVerification = useCallback(() => {
-    setShowVerification(true);
-    setOpenVerification(true);
-  }, []);
-
-  const handleCloseVerification = useCallback(() => {
-    setOpenVerification(false);
-    setShowVerification(false);
-  }, []);
-
-  useEffect(() => {
-    if (!user?.id) return;
-
-    const unsubscribe = onSnapshot(
-      doc(firestore, 'PROFILES', user.id),
-      async (doc) => {
-        const profile = doc.data();
-        if (profile?.identityVerification && profile?.identityVerification?.status !== 'verified') {
-          carousel.mainApi?.scrollTo(slides.length - 1);
-          await new Promise(resolve => setTimeout(resolve, 1250));
-          setShowButton(true);
-          await new Promise(resolve => setTimeout(resolve, 1250));  
-          setShowVerification(true);
-          setOpenVerification(true);
-        }
-      }
-    );
-
-    return () => unsubscribe();
-  }, [carousel, firestore, user?.id]);
-
-  useEffect(() => {
-    let timer: NodeJS.Timeout;
-    
-    if (carousel.dots.selectedIndex === slides.length - 1) {
-      timer = setTimeout(() => {
-        setShowButton(true);
-      }, 2000); // 2 seconds delay
-    } else {
-      setShowButton(false);
+  async function verify() {
+    if (!uid || pending || !actionable) return;
+    setPending(true);
+    setFailed(false);
+    try {
+      await openVerification(uid);
+    } catch {
+      setFailed(true);
+    } finally {
+      setPending(false);
     }
-
-    return () => clearTimeout(timer);
-  }, [carousel.dots.selectedIndex]);
+  }
 
   return (
-    <Box sx={{ height: '100vh', overflow: 'hidden' }}>
-      <Carousel carousel={carousel}>
-        {slides.map((slide) => (
-          <Box
-            key={slide.id}
-            sx={{
-              height: '100vh',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              px: 3,
-              pt: { xs: 12, md: 15 },
-              bgcolor: 'background.paper',
-            }}
-          >
-            <Box 
-              component="img" 
-              src={slide.coverUrl} 
-              sx={{ 
-                height: '28vh',
-                width: 'auto',
-                borderRadius: 4,
-                boxShadow: (theme) => theme.customShadows.z24,
-              }} 
-            />
-
-            <Stack 
-              spacing={3} 
-              sx={{ 
-                maxWidth: 480, 
-                textAlign: 'center',
-                mt: 4,
-              }}
-            >
-              <Typography variant="h3">{slide.title}</Typography>
-              <Typography sx={{ color: 'text.secondary' }}>{slide.description}</Typography>
-            </Stack>
-          </Box>
-        ))}
-      </Carousel>
-
-      <Box sx={{ position: 'fixed', bottom: 40, width: '100%', zIndex: 9 }}>
-        <AnimatePresence mode="wait">
-          {showButton && carousel.dots.selectedIndex === slides.length - 1 && (
-            <m.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 20 }}
-              transition={{ duration: 0.2 }}
-              style={{ textAlign: 'center' }}
-            >
-              <Button
-                size="large"
-                variant="contained"
-                onClick={handleOpenVerification}
-                sx={{ mb: 5 }}
-              >
-                Get Started
-              </Button>
-            </m.div>
+    <>
+    <main className="jm-join" lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'}>
+      <RegistrationHeader signedIn language={language} onChange={setLanguage} />
+      <div className="jm-grid">
+        <section>
+          <h1>{text.heading}</h1>
+          <p>{text.intro}</p>
+          <p>{text.privacy}</p>
+        </section>
+        <section className="jm-form" aria-live="polite">
+          {state === 'loading' ? <p>{copy[language].busy}</p> : <h2>{text[state]}</h2>}
+          {state === 'processing' && <p>{text.wait}</p>}
+          {state === 'underage' && <p>{text.later}</p>}
+          {actionable && (
+            <button className="jm-action jm-participate" type="button" onClick={verify} disabled={pending}>
+              {pending ? copy[language].busy : state === 'start' ? text.action :
+                state === 'requires_input' ? text.resume : text.retry}
+            </button>
           )}
-        </AnimatePresence>
-
-        <CarouselDotButtons
-          variant="number"
-          scrollSnaps={carousel.dots.scrollSnaps}
-          selectedIndex={carousel.dots.selectedIndex}
-          onClickDot={carousel.dots.onClickDot}
-          sx={{ width: 1, justifyContent: 'center' }}
-        />
-      </Box>
-
-      {showVerification && (
-        <Suspense fallback={null}>
-          <VerificationIdentity 
-            isOpen={openVerification} 
-            onClose={handleCloseVerification}
-          />
-        </Suspense>
-      )}
-    </Box>
+          {actionable && failed && <p role="alert">{text.failed}</p>}
+          {state === 'verified' && role === 'userId' && (
+            <a className="jm-action jm-participate jm-continue" href={localLink(CONFIG.site.basePath + CONFIG.auth.redirectPath, language)}>
+              {text.next}
+            </a>
+          )}
+          {canReview && (
+            <button className="jm-action jm-participate" onClick={() => setReviews(true)}>
+              {proposalCopy[language].title}
+            </button>
+          )}
+          {state !== 'loading' && state !== 'error' && (
+            <div className="jm-sign-in">
+              <button type="button" disabled={pending} onClick={() => setShowWali(true)}>
+                {state === 'start' && !isWali ? waliCopy[language].join : waliCopy[language].title}
+              </button>
+            </div>
+          )}
+          {canReview && (
+            <div className="jm-sign-in">
+              <button type="button" onClick={() => setSettings(true)}>{alertCopy[language].alerts}</button>
+            </div>
+          )}
+          {!isWali && (
+            <div className="jm-sign-in">
+              <a href={localLink(CONFIG.site.basePath + '/auth/firebase/participation', language)}>{text.settings}</a>
+            </div>
+          )}
+          {uid && !pending && <AccountRemoval key={uid} uid={uid} language={language} />}
+        </section>
+      </div>
+    </main>
+    {canReview && <UserSettings wali initialLanguage={language} isOpen={settings} onClose={() => setSettings(false)} />}
+    <WaliCreateView isOpen={showWali} onClose={() => setShowWali(false)} language={language} />
+    {canReview && <MatchMaking isOpen={reviews} initialLanguage={language} onClose={() => setReviews(false)}
+      onVideo={import.meta.env.VITE_JM_SUPERVISED_VIDEO !== 'sandbox' ? undefined : request => {
+        setReviews(false);
+        setVideo(request);
+      }} />}
+    {canReview && video && <ChatVideo request={video} onClose={() => setVideo(undefined)} />}
+    </>
   );
-} 
+}

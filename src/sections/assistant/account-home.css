@@ -1,0 +1,28 @@
+.jm-account h1 { overflow-wrap: anywhere; }
+.jm-account nav { margin-top: 20px; display: flex; flex-wrap: wrap; column-gap: 24px; }
+.jm-account nav :is(a, button) {
+  color: #214c39;
+  font-weight: 600;
+  text-decoration: none;
+  text-align: start;
+  padding-block: 10px;
+}
+.jm-account nav :is(a, button):hover { text-decoration: underline; }
+.jm-account .jm-summary { margin: 36px 0 0; gap: 15px; }
+.jm-account .jm-summary dt { color: var(--muted); }
+.jm-account .jm-interview { margin-top: 28px; max-width: 25rem; }
+.jm-account .jm-live { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.jm-account .jm-live button { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; }
+.jm-account .jm-live button:last-of-type { color: #893929; }
+.jm-profile details { margin-block: 24px; }
+.jm-profile summary { font-weight: 600; cursor: pointer; padding-block: 8px; }
+.jm-profile article p { white-space: pre-wrap; margin-bottom: 6px; }
+.jm-profile article button { color: #214c39; padding-inline: 0; }
+@media (max-width: 480px) {
+  .jm-account h1 { font-size: 42px; }
+  .jm-account nav { column-gap: 18px; }
+  .jm-account .jm-summary { margin-top: 24px; }
+}
+.jm-review .jm-live { margin-bottom: 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+.jm-review .jm-live button { color: #214c39; background: none; padding-inline: 0; flex: auto; }
+.jm-review .jm-live button:last-child { color: #893929; }

@@ -1,8 +1,9 @@
 # apps/marriage-ai/dataflow/pipelines/streaming/transforms/answer_parsing.py
+from __future__ import annotations
+
 import apache_beam as beam
 import logging
 import openai
-import traceback
 import json # For parsing LLM JSON output
 from typing import Dict, Any, List, Tuple, Optional
 from apache_beam.metrics import Metrics
@@ -39,17 +40,17 @@ class ParseAnswerStatementsDoFn(beam.DoFn):
         self.setup_error_message = None
 
     def setup(self):
-        self.logger.info(f"Setting up OpenAI client for answer parsing using model {self.model_name}")
+        self.logger.info("Preparing statement extraction")
         try:
             api_key = access_secret(self.project_id, "OPENAI_API_KEY")
             self.client = openai.OpenAI(api_key=api_key)
             self.setup_error_message = None
             self.logger.info("OpenAI client setup complete for answer parsing.")
-        except Exception as e:
-            self.setup_error_message = f"ParseAnswerStatementsDoFn setup failed: {e}"
-            self.logger.error(self.setup_error_message, exc_info=True)
+        except Exception:
+            self.setup_error_message = "ParseAnswerStatementsDoFn setup failed"
+            self.logger.error("ParseAnswerStatementsDoFn setup failed")
 
-    def _parse_llm_response_for_statements(self, llm_response_content: str, question_text: str, original_answer: str) -> Tuple[List[Dict[str, str]], Optional[str]]:
+    def _parse_llm_response_for_statements(self, llm_response_content: str) -> Tuple[List[Dict[str, str]], Optional[str]]:
         """Parses the LLM's JSON response to extract statement objects."""
         try:
             # The LLM is prompted to return a JSON object because the OpenAI
@@ -57,17 +58,17 @@ class ParseAnswerStatementsDoFn(beam.DoFn):
             # Expected: {"statements": [{"statement": "...", "facet": "attribute"}]}
             parsed_payload = json.loads(llm_response_content)
             if isinstance(parsed_payload, dict):
-                parsed_statements = parsed_payload.get("statements", [])
+                parsed_statements = parsed_payload.get("statements")
             else:
                 parsed_statements = parsed_payload
             if not isinstance(parsed_statements, list):
-                error_message = f"ParseAnswerStatementsDoFn response parse failed: expected statements list for Q: '{question_text}'. Response: {llm_response_content}"
-                self.logger.warning(error_message)
+                error_message = "ParseAnswerStatementsDoFn response parse failed: expected statements list"
+                self.logger.warning("Expected a list of statements")
                 self.llm_parse_failure_counter.inc()
                 return [], error_message
 
             valid_statements = []
-            parse_errors = []
+            invalid = False
             for stmt_obj in parsed_statements:
                 if isinstance(stmt_obj, dict) and 'statement' in stmt_obj and 'facet' in stmt_obj:
                     if stmt_obj['facet'] in ['attribute', 'preference']:
@@ -76,26 +77,26 @@ class ParseAnswerStatementsDoFn(beam.DoFn):
                             'facet': stmt_obj['facet']
                         })
                     else:
-                        parse_errors.append(f"Invalid facet '{stmt_obj['facet']}' in statement '{stmt_obj['statement']}'")
-                        self.logger.warning(f"Invalid facet '{stmt_obj['facet']}' in LLM response for Q: '{question_text}'. Statement: '{stmt_obj['statement']}'")
+                        invalid = True
+                        self.logger.warning("Rejected an invalid statement facet")
                         self.llm_parse_failure_counter.inc()
                 else:
-                    parse_errors.append(f"Malformed statement object: {stmt_obj}")
-                    self.logger.warning(f"Malformed statement object in LLM response for Q: '{question_text}'. Object: {stmt_obj}")
+                    invalid = True
+                    self.logger.warning("Rejected a malformed statement")
                     self.llm_parse_failure_counter.inc()
             
             self.statements_extracted_counter.inc(len(valid_statements))
-            if parse_errors:
-                return valid_statements, f"ParseAnswerStatementsDoFn response parse failed for Q: '{question_text}': {'; '.join(parse_errors)}"
+            if invalid:
+                return valid_statements, "ParseAnswerStatementsDoFn response parse failed"
             return valid_statements, None
-        except json.JSONDecodeError as e:
-            error_message = f"ParseAnswerStatementsDoFn response parse failed: JSON decode error for Q: '{question_text}': {e}"
-            self.logger.error(f"{error_message}. Response content: {llm_response_content}", exc_info=True)
+        except json.JSONDecodeError:
+            error_message = "ParseAnswerStatementsDoFn response parse failed: JSON decode error"
+            self.logger.error("Invalid JSON in statement response")
             self.llm_parse_failure_counter.inc()
             return [], error_message
-        except Exception as e:
-            error_message = f"ParseAnswerStatementsDoFn response parse failed: unexpected parse error for Q: '{question_text}': {e}"
-            self.logger.error(f"{error_message}. Response: {llm_response_content}", exc_info=True)
+        except Exception:
+            error_message = "ParseAnswerStatementsDoFn response parse failed: unexpected parse error"
+            self.logger.error("Could not parse the statement response")
             self.llm_parse_failure_counter.inc()
             return [], error_message
 
@@ -126,26 +127,31 @@ class ParseAnswerStatementsDoFn(beam.DoFn):
             response = self.client.chat.completions.create(
                 model=self.model_name,
                 messages=[{"role": "user", "content": prompt}],
-                temperature=0.2, # Moderately low for consistency but allowing some nuance
+                reasoning_effort=config.ANSWER_PARSING_REASONING_EFFORT,
+                temperature=config.ANSWER_PARSING_TEMPERATURE,
+                max_completion_tokens=config.ANSWER_PARSING_MAX_COMPLETION_TOKENS,
                 response_format={"type": "json_object"} # Request JSON output if model supports
             )
             if response and response.choices and len(response.choices) > 0:
-                content = response.choices[0].message.content
+                choice = response.choices[0]
+                if choice.finish_reason != "stop" or getattr(choice.message, "refusal", None):
+                    raise RuntimeError("Answer parsing response incomplete or refused")
+                content = choice.message.content
                 if not content:
-                    raise RuntimeError(f"ParseAnswerStatementsDoFn response parse failed: empty response content for Q: '{question_text}'")
-                statements, parse_error_message = self._parse_llm_response_for_statements(content, question_text, answer_text)
+                    raise RuntimeError("ParseAnswerStatementsDoFn response parse failed: empty response content")
+                statements, parse_error_message = self._parse_llm_response_for_statements(content)
                 if parse_error_message:
                     raise RuntimeError(parse_error_message)
                 return statements
             else:
-                error_message = f"LLM returned no valid choice for answer parsing. Q: '{question_text}'. Response: {response}"
-                self.logger.warning(error_message)
+                error_message = "LLM returned no valid choice for answer parsing"
+                self.logger.warning("Statement model returned no valid choice")
                 self.error_counter.inc()
                 raise RuntimeError(error_message)
-        except Exception as e:
-            self.logger.error(f"LLM call failed for answer parsing. Q: '{question_text}', A: '{answer_text}': {str(e)}\nTraceback: {traceback.format_exc()}", exc_info=True)
+        except Exception:
+            self.logger.error("Statement extraction request failed")
             self.error_counter.inc()
-            raise RuntimeError(f"LLM call failed for answer parsing: {str(e)}") from e
+            raise RuntimeError("LLM call failed for answer parsing") from None
 
     def process(self, element: Dict[str, Any]):
         """
@@ -171,13 +177,13 @@ class ParseAnswerStatementsDoFn(beam.DoFn):
         """
         if not self.client:
             error_message = self.setup_error_message or "ParseAnswerStatementsDoFn setup failed"
-            self.logger.error("%s. Skipping answer parsing.", error_message)
+            self.logger.error("Statement parser unavailable")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": error_message, "element": element})
             return
 
         if not isinstance(element, dict):
-            self.logger.warning("Invalid answer parsing input shape: %r", element)
+            self.logger.warning("Invalid statement parser input")
             self.error_counter.inc()
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {
                 "error_message": "Invalid answer parsing input shape",
@@ -191,14 +197,14 @@ class ParseAnswerStatementsDoFn(beam.DoFn):
         answer_text = element.get('answer_text')
 
         if not all([user_id, question_id, question_text, answer_text]):
-            self.logger.warning(f"Missing one or more required fields (user_id, question_id, question_text, answer_text) in element: {element}. Skipping parsing.")
+            self.logger.warning("Required fields missing from statement parser input")
             self.error_counter.inc()
             # Missing essential data, yield to error tag
             yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": "Missing required fields", "element": element})
             return
         
         if not answer_text.strip():
-            self.logger.info(f"Empty answer_text for user '{user_id}', QID '{question_id}'. Skipping parsing.")
+            self.logger.info("Skipped an empty answer")
             self.empty_answer_counter.inc()
             element['parsed_statements'] = []
             yield element # Yield to main output for empty answers
@@ -221,15 +227,15 @@ class ParseAnswerStatementsDoFn(beam.DoFn):
             element['parsed_statements'] = parsed_statements_for_output
             yield element
 
-        except Exception as e:
-            self.logger.error(f"Unexpected error in answer parsing process for user '{user_id}', QID '{question_id}': {str(e)}\nTraceback: {traceback.format_exc()}", exc_info=True)
+        except Exception:
+            self.logger.error("Statement extraction failed")
             self.error_counter.inc()
             element['parsed_statements'] = [] # Ensure key exists even on error
-            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": f"Unexpected error in answer parsing process: {str(e)}", "element": element, "traceback": traceback.format_exc()})
+            yield beam.pvalue.TaggedOutput(self.OUTPUT_ERROR_TAG, {"error_message": "Unexpected error in answer parsing process", "element": element})
 
 
 @beam.ptransform_fn
-def ParseAnswerIntoStatements(pcoll: beam.PCollection[Dict[str, Any]], project_id: str) -> beam.PCollectionTuple:
+def ParseAnswerIntoStatements(pcoll: beam.PCollection[Dict[str, Any]], project_id: str) -> beam.pvalue.DoOutputsTuple:
     """
     PTransform to parse a user's answer into distinct statements with facets.
     Input PCollection elements should be dictionaries containing:

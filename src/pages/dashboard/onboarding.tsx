@@ -5,7 +5,7 @@ export default function OnboardingPage() {
   return (
     <>
       <Helmet>
-        <title>Onboarding | Marriage AI</title>
+        <title>Identity verification | Just Married</title>
       </Helmet>
 
       <OnboardingView />

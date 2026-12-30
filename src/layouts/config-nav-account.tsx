@@ -62,6 +62,11 @@ export const _account = [
     icon: <Iconify icon="solar:shield-keyhole-bold-duotone" />,
   },
   {
+    label: 'Matching preferences',
+    href: '/auth/firebase/participation',
+    icon: <Iconify icon="solar:heart-bold-duotone" />,
+  },
+  {
     label: 'Account settings',
     href: '#',
     icon: <Iconify icon="solar:settings-bold-duotone" />,

@@ -6,9 +6,9 @@ import {DashboardLayout} from 'src/layouts/dashboard';
 
 import {LoadingScreen} from 'src/components/loading-screen';
 
+import { participantRoutes } from './participants';
 import {AuthGuard} from 'src/auth/guard';
 import { OnboardingGuard } from 'src/auth/guard/onboarding-guard';
-import { ReverseOnboardingGuard } from 'src/auth/guard/reverse-onboarding-guard';
 
 // ----------------------------------------------------------------------
 
@@ -67,7 +67,6 @@ const ChatPage = lazy(() => import('src/pages/dashboard/chat'));
 const MailPage = lazy(() => import('src/pages/dashboard/mail'));
 const CalendarPage = lazy(() => import('src/pages/dashboard/calendar'));
 const KanbanPage = lazy(() => import('src/pages/dashboard/kanban'));
-const AssistantPage = lazy(() => import('src/pages/dashboard/assistant'));
 const BuilderPage = lazy(() => import('src/pages/builder/index'));
 // Test render page by role
 const PermissionDeniedPage = lazy(() => import('src/pages/dashboard/permission'));
@@ -78,8 +77,6 @@ const BlankPage = lazy(() => import('src/pages/dashboard/blank'));
 const TestNewsRoutePage = lazy(() => import('src/routes/test-news-route'));
 // Profile
 const ProfilePage = lazy(() => import('src/pages/dashboard/profile/profile'));
-// Onboarding
-const OnboardingPage = lazy(() => import('src/pages/dashboard/onboarding'));
 // Health
 const HealthPage = lazy(() => import('src/pages/dashboard/health'));
 // Meal Planning
@@ -115,22 +112,13 @@ const layoutContent = (
 );
 
 export const dashboardRoutes = [
+  ...participantRoutes,
   {
     path: 'dashboard',
     element: CONFIG.auth.skip 
       ? <>{layoutContent}</> 
       : <AuthGuard>{layoutContent}</AuthGuard>,
     children: [
-      // Onboarding route with reverse guard
-      { 
-        path: 'onboarding', 
-        element: (
-          <ReverseOnboardingGuard>
-            <OnboardingPage />
-          </ReverseOnboardingGuard>
-        ) 
-      },
-
       // Direct access to meal planning routes (bypassing OnboardingGuard for testing)
       { path: 'meal-planning', element: <MealPlanningPage /> },
       { path: 'meal-planning/history', element: <MealPlanningHistoryPage /> },
@@ -145,12 +133,11 @@ export const dashboardRoutes = [
       // All other routes protected by OnboardingGuard
       {
         element: (
-          <OnboardingGuard>
+          <OnboardingGuard pending={<LoadingScreen />}>
             <Outlet />
           </OnboardingGuard>
         ),
         children: [
-          { path: 'assistant', element: <AssistantPage /> },
           { path: 'profile', element: <ProfilePage /> },
           { path: 'ecommerce', element: <OverviewEcommercePage /> },
           { path: 'analytics', element: <OverviewAnalyticsPage /> },

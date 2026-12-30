@@ -1,170 +1,170 @@
+"""Check the same two participant and two wali revisions as the decision service."""
+import json
+import re
 from dataclasses import dataclass
-from typing import Any, Mapping
+from datetime import datetime, timezone
+from hashlib import sha256
 
 
 class MatchVideoAuthorizationError(ValueError):
-    """Raised when a supervised video token request is not authorized."""
+    def __init__(self):
+        super().__init__("Supervised introduction unavailable.")
 
 
-@dataclass(frozen=True)
-class SupervisedVideoCounterpart:
-    match_id: str
-    matched_user_id: str
-    wali_id: str
+def require(condition):
+    if not condition:
+        raise MatchVideoAuthorizationError()
 
 
-@dataclass(frozen=True)
-class AuthorizedSupervisedVideoRoom:
-    room: str
-    match_id: str
-    matched_user_id: str
-    wali_id: str
-    matched_user_wali_id: str
-
-
-def _trimmed_string(value: Any) -> str | None:
-    if not isinstance(value, str):
-        return None
-    trimmed = value.strip()
-    return trimmed or None
-
-
-def _require_string(value: Any, field_name: str) -> str:
-    trimmed = _trimmed_string(value)
-    if trimmed is None:
-        raise MatchVideoAuthorizationError(f"{field_name} is required")
-    return trimmed
-
-
-def parse_supervised_video_request(data: Any) -> str:
-    if not isinstance(data, Mapping):
-        raise MatchVideoAuthorizationError("matchId is required")
-
-    raw_match_id = data.get("matchId", data.get("matchedUserId"))
-    return _require_string(raw_match_id, "matchId")
-
-
-def _candidate_ids(candidate: Mapping[str, Any]) -> set[str]:
-    ids: set[str] = set()
-    for key in ("id", "matchId", "matchedUserId", "matched_user_id", "userId", "user_id"):
-        value = _trimmed_string(candidate.get(key))
-        if value is not None:
-            ids.add(value)
-    return ids
-
-
-def _matched_user_id_from_candidate(candidate: Mapping[str, Any], fallback_match_id: str) -> str:
-    for key in ("matchedUserId", "matched_user_id", "userId", "user_id", "id"):
-        value = _trimmed_string(candidate.get(key))
-        if value is not None:
-            return value
-    return fallback_match_id
-
-
-def _wali_id_from_candidate(candidate: Mapping[str, Any]) -> str | None:
-    acceptance = candidate.get("acceptance")
-    if isinstance(acceptance, Mapping):
-        wali_id = _trimmed_string(acceptance.get("waliId"))
-        if wali_id is not None:
-            return wali_id
-    return _trimmed_string(candidate.get("waliId"))
-
-
-def _is_accepted(candidate: Mapping[str, Any]) -> bool:
-    if candidate.get("status") == "accepted":
-        return True
-    acceptance = candidate.get("acceptance")
-    return isinstance(acceptance, Mapping) and acceptance.get("status") == "accepted"
-
-
-def _room_safe(value: str) -> str:
-    return "".join(char if char.isalnum() or char in {"-", "_"} else "_" for char in value)
-
-
-def supervised_room_name(user_id: str, matched_user_id: str) -> str:
-    first, second = sorted((_room_safe(user_id), _room_safe(matched_user_id)))
-    return f"marriage_match_{first}_{second}"
-
-
-def _matches_list(match_document: Mapping[str, Any] | None) -> list[Any]:
-    if not isinstance(match_document, Mapping):
-        raise MatchVideoAuthorizationError("Match document is unavailable")
-
-    matches = match_document.get("matches")
-    if not isinstance(matches, list):
-        raise MatchVideoAuthorizationError("Match list is unavailable")
-    return matches
-
-
-def _find_candidate(matches: list[Any], candidate_id: str) -> Mapping[str, Any] | None:
-    for candidate in matches:
-        if not isinstance(candidate, Mapping):
-            continue
-        if candidate_id in _candidate_ids(candidate):
-            return candidate
-    return None
-
-
-def resolve_supervised_video_counterpart(
-    user_id: str,
-    match_id: str,
-    match_document: Mapping[str, Any] | None,
-) -> SupervisedVideoCounterpart:
-    _require_string(user_id, "userId")
-    canonical_match_id = _require_string(match_id, "matchId")
-    candidate = _find_candidate(_matches_list(match_document), canonical_match_id)
-
-    if candidate is None:
-        raise MatchVideoAuthorizationError("Match is not available for supervised video")
-    if not _is_accepted(candidate):
-        raise MatchVideoAuthorizationError("Match must be accepted before supervised video starts")
-
-    wali_id = _wali_id_from_candidate(candidate)
-    if wali_id is None:
-        raise MatchVideoAuthorizationError("Accepted match is missing wali authorization")
-
-    return SupervisedVideoCounterpart(
-        match_id=canonical_match_id,
-        matched_user_id=_matched_user_id_from_candidate(candidate, canonical_match_id),
-        wali_id=wali_id,
+def verified_contact(claims):
+    """Match the email and phone session claims used by the introduction handlers."""
+    if not isinstance(claims, dict) or not isinstance(claims.get("firebase", {}), dict):
+        return False
+    provider = claims.get("firebase", {}).get("sign_in_provider")
+    if provider == "anonymous":
+        return False
+    phone = claims.get("phone_number")
+    return claims.get("email_verified") is True or (
+        provider == "phone" and isinstance(phone, str) and re.fullmatch(r"\+[1-9][0-9]{7,14}", phone) is not None
     )
 
 
-def _authorize_reciprocal_match(
-    user_id: str,
-    matched_user_document: Mapping[str, Any] | None,
-) -> str:
-    if not isinstance(matched_user_document, Mapping):
-        raise MatchVideoAuthorizationError("Reciprocal match document is unavailable")
-
-    matches = matched_user_document.get("matches")
-    if not isinstance(matches, list):
-        raise MatchVideoAuthorizationError("Reciprocal match list is unavailable")
-
-    reciprocal_candidate = _find_candidate(matches, user_id)
-    if reciprocal_candidate is None or not _is_accepted(reciprocal_candidate):
-        raise MatchVideoAuthorizationError("Missing reciprocal accepted match")
-
-    wali_id = _wali_id_from_candidate(reciprocal_candidate)
-    if wali_id is None:
-        raise MatchVideoAuthorizationError("Missing reciprocal wali authorization")
-    return wali_id
+def parse_supervised_video_request(data):
+    require(isinstance(data, dict) and set(data) == {"revision"})
+    revision = data["revision"]
+    require(isinstance(revision, str) and re.fullmatch(r"[a-f0-9]{64}", revision))
+    return revision
 
 
-def authorize_supervised_video_room(
-    user_id: str,
-    match_id: str,
-    match_document: Mapping[str, Any] | None,
-    matched_user_document: Mapping[str, Any] | None,
-) -> AuthorizedSupervisedVideoRoom:
-    canonical_user_id = _require_string(user_id, "userId")
-    counterpart = resolve_supervised_video_counterpart(canonical_user_id, match_id, match_document)
-    matched_user_wali_id = _authorize_reciprocal_match(canonical_user_id, matched_user_document)
+def digest(value):
+    encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return sha256(encoded.encode()).hexdigest()
 
-    return AuthorizedSupervisedVideoRoom(
-        room=supervised_room_name(canonical_user_id, counterpart.matched_user_id),
-        match_id=counterpart.match_id,
-        matched_user_id=counterpart.matched_user_id,
-        wali_id=counterpart.wali_id,
-        matched_user_wali_id=matched_user_wali_id,
-    )
+
+def identifier(value):
+    return (isinstance(value, str) and 0 < len(value) <= 128 and "/" not in value
+            and value not in (".", "..") and value == value.strip())
+
+
+def approval_roles(record, revision):
+    require(isinstance(record, dict) and record.get("revision") == revision and not record.get("closed"))
+    members, walis = record.get("members"), record.get("walis")
+    for roles, consent in ((members, record.get("acceptedBy")), (walis, record.get("approvedBy"))):
+        require(isinstance(roles, list) and len(roles) == 2 and all(map(identifier, roles)))
+        require(isinstance(consent, list) and len(consent) == 2 and all(map(identifier, consent)))
+        require(roles == sorted(consent))
+    notify = record.get("notify")
+    require(isinstance(notify, list) and all(map(identifier, notify)))
+    require(len(set(notify)) == len(notify) and set(notify) <= set(members))
+    require(len(set(members + walis)) == 4)
+    return tuple(members + walis)
+
+
+def current_day(proof, now):
+    require(isinstance(proof, dict) and isinstance(proof.get("ageProof"), dict))
+    checked = proof["ageProof"].get("checkedAt")
+    require(isinstance(checked, datetime) and checked.tzinfo and checked <= now)
+    days = (now.date() - checked.astimezone(timezone.utc).date()).days
+    require(days < 365)
+    return int(days > 0)
+
+
+def member_stamp(user, other, relation, documents, now):
+    """All other eligibility inputs must have exactly the versions the worker saw."""
+    wali = relation.to_dict()["waliId"]
+    require(relation.id == user + "_" + wali)
+
+    def doc(collection, uid):
+        return documents.get((collection, uid))
+
+    def version(collection, uid):
+        snapshot = doc(collection, uid)
+        return snapshot.update_time.isoformat() if snapshot is not None else None
+
+    def owned(collection, uid, field="userId"):
+        snapshot = doc(collection, uid)
+        require(snapshot is not None)
+        data = snapshot.to_dict()
+        require(isinstance(data, dict) and data.get(field) == uid)
+        return data
+
+    def proof(uid, role):
+        data = owned("ID_VERIFICATIONS", uid, role)
+        require(not ("userId" in data and "waliId" in data))
+        return current_day(data, now)
+
+    require(doc("WALI_INFO", user) is None)
+    exclusions = doc("MATCH_EXCLUSIONS", user)
+    if exclusions is not None:
+        blocked = exclusions.to_dict().get("excluded")
+        require(isinstance(blocked, list) and all(map(identifier, blocked)) and other not in blocked)
+    owned("QAS", user)
+    owned("USER_INFO", user)
+    owned("USER_INFO", wali)
+    owned("WALI_INFO", wali, "waliId")
+    day = proof(user, "userId")
+    proof(wali, "waliId")
+    versions = [
+        version("QAS", user), version("USER_INFO", user), version("ID_VERIFICATIONS", user),
+        sha256(relation.id.encode()).hexdigest(), relation.update_time.isoformat(),
+        version("ID_VERIFICATIONS", wali), f"age-v1:1:{day}:1", version("WALI_INFO", wali),
+        version("USER_INFO", wali), "confirmed-v1",
+    ]
+    require(all(versions))
+    return digest([user, versions])
+
+
+@dataclass(frozen=True)
+class Access:
+    slot: int
+    revision: str
+
+    @property
+    def room(self):
+        return room_name(self.revision, self.slot)
+
+
+def room_name(revision, slot):
+    require(slot in range(4))
+    return "jm-supervised-" + digest([revision, slot])
+
+
+def authorize_supervised_video_room(db, revision, caller):
+    from google.cloud import firestore
+    from google.cloud.firestore_v1.base_query import FieldFilter
+
+    parse_supervised_video_request({"revision": revision})
+
+    @firestore.transactional
+    def check(tx):
+        records = db.collection("MATCH_DECISIONS").where(
+            filter=FieldFilter("revision", "==", revision)).limit(2).get(transaction=tx)
+        require(len(records) == 1)
+        roles = approval_roles(records[0].to_dict(), revision)
+        require(records[0].id == digest(roles[:2]))
+        if caller is not None:
+            require(identifier(caller) and caller in roles)
+
+        relationships = []
+        keys = set()
+        for uid in roles[:2]:
+            links = (db.collection("USER_WALI_RELATION_VERIFICATIONS")
+                     .where(filter=FieldFilter("userId", "==", uid))
+                     .where(filter=FieldFilter("status", "==", "verified")).limit(2).get(transaction=tx))
+            require(len(links) == 1 and links[0].to_dict().get("waliId") in roles[2:])
+            relationships.append(links[0])
+            keys.update((name, uid) for name in ("QAS", "MATCH_EXCLUSIONS"))
+        require({link.to_dict()["waliId"] for link in relationships} == set(roles[2:]))
+        keys.update((name, uid) for uid in roles for name in ("WALI_INFO", "USER_INFO", "ID_VERIFICATIONS"))
+        refs = [db.collection(name).document(uid) for name, uid in keys]
+        # Check ownership without reading interview content or contact details.
+        fields = ["userId", "waliId", "ageProof.checkedAt", "excluded"]
+        docs = db.get_all(refs, field_paths=fields, transaction=tx)
+        snapshots = {(doc.reference.parent.id, doc.id): doc for doc in docs if doc is not None and doc.exists}
+        now = datetime.now(timezone.utc)
+        stamps = [member_stamp(roles[i], roles[1-i], link, snapshots, now)
+                  for i, link in enumerate(relationships)]
+        require(digest(sorted(stamps)) == revision)
+        return Access(roles.index(caller) if caller is not None else -1, revision)
+
+    return check(db.transaction(read_only=True))

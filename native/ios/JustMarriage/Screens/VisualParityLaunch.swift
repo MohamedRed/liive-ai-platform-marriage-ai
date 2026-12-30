@@ -1,5 +1,7 @@
 import Foundation
 
+enum AppTab: Hashable { case talk, matches, profile, wali, settings }
+
 enum VisualParityScreen: String {
     case onboarding
     case talkActive = "talk-active"
@@ -34,7 +36,13 @@ enum VisualParityScreen: String {
 }
 
 enum VisualParityLaunch {
-    static func processScreen() -> VisualParityScreen? {
+    static func processScreen(setting: (String) -> String? = {
+        Bundle.main.object(forInfoDictionaryKey: $0) as? String
+    }) -> VisualParityScreen? {
+        #if DEBUG
+        let settings = ["JMSandboxProject", "JMSandboxWebKey", "JMReferralHost",
+                        "JMPhoneSandboxProject", "JMVoiceSandboxHost", "JMVideoSandboxHost"]
+        guard settings.allSatisfy({ (setting($0) ?? "").isEmpty }) else { return nil }
         let args = ProcessInfo.processInfo.arguments
         if let index = args.firstIndex(of: "-visual-screen"), args.indices.contains(index + 1) {
             return parse(args[index + 1])
@@ -42,6 +50,7 @@ enum VisualParityLaunch {
         if let raw = ProcessInfo.processInfo.environment["VISUAL_SCREEN"] {
             return parse(raw)
         }
+        #endif
         return nil
     }
 

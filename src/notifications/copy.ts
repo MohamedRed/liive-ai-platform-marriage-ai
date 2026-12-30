@@ -1,0 +1,38 @@
+export const alertCopy = {
+  en: {
+    title: 'Settings', privacy: 'Matching and privacy', network: 'Manage participation and partner preferences',
+    alerts: 'Wali review alerts', intro: 'A generic alert can appear on the lock screen. Enabling alerts here replaces the previous device for this account.',
+    off: 'Alerts are off.', on: 'Alerts are on for one device.', enable: 'Enable on this browser', disable: 'Turn off alerts',
+    verify: 'Verify your sign-in method to enable alerts.', unavailable: 'Alerts are unavailable in this build.',
+    failure: 'We could not confirm your settings. Reload before trying again.', reload: 'Reload settings',
+    hours: 'Delivery hours', zone: 'Stockholm time. Without a schedule, alerts can arrive at any time. Alerts outside these hours are skipped.',
+    start: 'From', end: 'Until', add: 'Add hours', remove: 'Remove', days: 'Days', saving: 'Checking settings…',
+  },
+  sv: {
+    title: 'Inställningar', privacy: 'Matchning och integritet', network: 'Hantera deltagande och partnerönskemål',
+    alerts: 'Aviseringar för wali', intro: 'En allmän avisering kan visas på låsskärmen. Om du aktiverar aviseringar här ersätts kontots tidigare enhet.',
+    off: 'Aviseringar är avstängda.', on: 'Aviseringar är aktiva på en enhet.', enable: 'Aktivera i webbläsaren', disable: 'Stäng av aviseringar',
+    verify: 'Verifiera inloggningsmetoden för att aktivera aviseringar.', unavailable: 'Aviseringar är inte tillgängliga i den här versionen.',
+    failure: 'Inställningarna kunde inte bekräftas. Läs in dem igen innan du försöker på nytt.', reload: 'Läs in igen',
+    hours: 'Tider för aviseringar', zone: 'Svensk tid. Utan schema kan aviseringar komma när som helst. Utanför valda tider skickas inga aviseringar.',
+    start: 'Från', end: 'Till', add: 'Lägg till tider', remove: 'Ta bort', days: 'Dagar', saving: 'Kontrollerar inställningar…',
+  },
+  fr: {
+    title: 'Paramètres', privacy: 'Recherche et confidentialité', network: 'Gérer ma participation et mes préférences',
+    alerts: 'Alertes pour le wali', intro: 'Une alerte générale peut apparaître sur l’écran verrouillé. Ce navigateur remplacera l’appareil précédent pour ce compte.',
+    off: 'Les alertes sont désactivées.', on: 'Les alertes sont actives sur un appareil.', enable: 'Activer sur ce navigateur', disable: 'Désactiver les alertes',
+    verify: 'Vérifiez votre moyen de connexion pour activer les alertes.', unavailable: 'Les alertes sont indisponibles dans cette version.',
+    failure: 'Impossible de confirmer vos paramètres. Rechargez-les avant de réessayer.', reload: 'Recharger',
+    hours: 'Heures de réception', zone: 'Heure de Stockholm. Sans plage horaire, les alertes peuvent arriver à tout moment. Les alertes hors plage sont ignorées.',
+    start: 'De', end: 'À', add: 'Ajouter une plage', remove: 'Supprimer', days: 'Jours', saving: 'Vérification des paramètres…',
+  },
+  ar: {
+    title: 'الإعدادات', privacy: 'التوفيق والخصوصية', network: 'إدارة المشاركة وتفضيلات شريك الحياة',
+    alerts: 'تنبيهات المراجعة للولي', intro: 'قد يظهر تنبيه عام على شاشة القفل. تفعيل التنبيهات هنا يستبدل الجهاز السابق لهذا الحساب.',
+    off: 'التنبيهات متوقفة.', on: 'التنبيهات مفعلة على جهاز واحد.', enable: 'تفعيل على هذا المتصفح', disable: 'إيقاف التنبيهات',
+    verify: 'يرجى التحقق من طريقة تسجيل الدخول لتفعيل التنبيهات.', unavailable: 'التنبيهات غير متاحة في هذا الإصدار.',
+    failure: 'تعذر تأكيد الإعدادات. يرجى إعادة تحميلها قبل المحاولة مرة أخرى.', reload: 'إعادة التحميل',
+    hours: 'أوقات التنبيهات', zone: 'بتوقيت ستوكهولم. دون جدول قد تصلك التنبيهات في أي وقت. لن تُرسل التنبيهات خارج الأوقات المحددة.',
+    start: 'من', end: 'إلى', add: 'إضافة فترة', remove: 'إزالة', days: 'الأيام', saving: 'جارٍ التحقق من الإعدادات…',
+  },
+};

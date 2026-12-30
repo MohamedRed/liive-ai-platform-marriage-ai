@@ -18,31 +18,9 @@ export default axiosInstance;
 // ----------------------------------------------------------------------
 
 export const fetcher = async (args: string | [string, AxiosRequestConfig]) => {
-  try {
-    const [url, config] = Array.isArray(args) ? args : [args];
-
-    const res = await axiosInstance.get(url, {...config});
-
-    return res.data;
-  } catch (error) {
-    console.error('Failed to fetch:', error);
-    throw error;
-  }
-};
-
-// ----------------------------------------------------------------------
-
-export const postGetConversation = async (args: string | [string, AxiosRequestConfig]) => {
-  try {
-    const [url, config] = Array.isArray(args) ? args : [args];
-
-    const res = await axiosInstance.post(url, {...config});
-
-    return res.data;
-  } catch (error) {
-    console.error('Failed to fetch conversation:', error);
-    throw error;
-  }
+  const [url, config] = Array.isArray(args) ? args : [args];
+  const res = await axiosInstance.get(url, {...config});
+  return res.data;
 };
 
 // ----------------------------------------------------------------------
