@@ -94,6 +94,8 @@ class OfflineBridgeTests(IsolatedAsyncioTestCase):
                 yield frame()
                 self.assertEqual(sink.capture_frame.call_count, 0)
                 self.bridge.delivered.update(self.bridge.required)
+                for key in self.bridge.required - {(0, kind)}:
+                    self.assertFalse(self.bridge.media_ready(key))
                 yield frame()
                 room.remote_participants.clear()
                 yield frame()
@@ -110,6 +112,82 @@ class OfflineBridgeTests(IsolatedAsyncioTestCase):
                 await self.bridge.forward(0, object(), publication)
             self.assertEqual(sink.capture_frame.call_count, 1)
             self.assertTrue(self.bridge.gate.closed)
+
+    async def test_waits_for_fresh_input_after_all_subscriptions(self):
+        # Signaling is still connected and unmuted, but the other seven streams never deliver again.
+        sink = MagicMock()
+        sink.aclose = AsyncMock()
+
+        async def frames():
+            event = SimpleNamespace(frame=SimpleNamespace(width=32, height=32), rotation=0)
+            yield event
+            self.bridge.delivered.update(self.bridge.required)
+            yield event
+            yield event
+
+        publication = SimpleNamespace(source=CAMERA, muted=False)
+        with patch("video_bridge.rtc.VideoStream", return_value=frames()), \
+                patch("video_bridge.rtc.VideoSource", return_value=sink), \
+                patch.object(self.bridge, "publish", new=AsyncMock(return_value=[])):
+            await self.bridge.forward(0, object(), publication)
+        sink.capture_frame.assert_not_called()
+
+    def test_any_stalled_input_ends_forwarding_even_when_access_is_renewed(self):
+        for stalled in self.bridge.required:
+            with self.subTest(stalled=stalled):
+                bridge = Bridge(self.rooms)
+                now = [100.0]
+                bridge.gate.clock = lambda: now[0]
+                bridge.gate.renew(now[0])
+                sink = MagicMock()
+                bridge.audio.add(sink)
+                self.assertTrue(bridge.permitted())
+                for key in bridge.required:
+                    self.assertFalse(bridge.media_ready(key))
+                bridge.delivered.update(bridge.required)
+                self.assertFalse(bridge.media_ready())
+                for key in bridge.required - {stalled}:
+                    self.assertFalse(bridge.media_ready(key))
+                self.assertTrue(bridge.media_ready(stalled))
+                now[0] += 4.99
+                bridge.gate.renew(now[0])
+                for key in bridge.required - {stalled}:
+                    self.assertTrue(bridge.media_ready(key))
+                now[0] = 105.0
+                self.assertTrue(bridge.permitted())
+                self.assertFalse(bridge.media_ready(stalled))
+                self.assertTrue(bridge.gate.closed)
+                sink.clear_queue.assert_called_once()
+                self.assertFalse(bridge.media_ready())
+
+    def test_healthy_frames_keep_the_session_open_across_renewals(self):
+        now = [self.bridge.gate.clock()]
+        self.bridge.gate.clock = lambda: now[0]
+        self.bridge.delivered.update(self.bridge.required)
+        for _ in range(10):
+            self.bridge.gate.renew(now[0])
+            self.assertTrue(self.bridge.permitted())
+            for key in self.bridge.required:
+                self.bridge.media_ready(key)
+            self.assertTrue(self.bridge.media_ready())
+            now[0] += 4
+
+    async def test_stalled_subscriptions_close_without_another_input(self):
+        self.bridge.delivered.update(self.bridge.required)
+        now = [self.bridge.gate.clock()]
+        self.bridge.gate.clock = lambda: now[0]
+        self.assertFalse(self.bridge.media_ready())
+        now[0] += 3
+        self.bridge.gate.renew(now[0])
+        now[0] += 2
+        self.assertTrue(self.bridge.permitted())
+
+        async def monitor(_):
+            await asyncio.Event().wait()
+
+        with patch.object(self.bridge, "monitor", monitor):
+            await asyncio.wait_for(self.bridge.run(lambda: None), timeout=1)
+        self.assertTrue(self.bridge.gate.closed)
 
     async def test_publish_never_echoes_to_origin(self):
         ready = [asyncio.Event() for _ in self.rooms]

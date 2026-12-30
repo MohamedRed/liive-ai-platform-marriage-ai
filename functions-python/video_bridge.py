@@ -16,6 +16,7 @@ from video_token import BRIDGE
 CAMERA = rtc.TrackSource.SOURCE_CAMERA
 MIC = rtc.TrackSource.SOURCE_MICROPHONE
 ACTIVE = rtc.ParticipantState.PARTICIPANT_STATE_ACTIVE
+MAX_FRAME_GAP_SECONDS = 5
 
 
 def bridge_token(revision, slot):
@@ -33,6 +34,8 @@ class Bridge:
         self.started = set()
         self.audio = set()
         self.delivered = set()
+        self.subscribed_at = None
+        self.last_frame = {}
         self.required = {(slot, kind) for slot in range(4) for kind in (CAMERA, MIC)}
 
     def stop(self, *_):
@@ -58,6 +61,25 @@ class Bridge:
                         and all(pub.track is not None and not pub.muted for pub in publications)):
                     active.append(slot)
         return self.gate.allow(active)
+
+    def media_ready(self, received=None):
+        """Require fresh inputs even if signaling still shows every track as active."""
+        if self.gate.closed or self.delivered != self.required:
+            return False
+        now = self.gate.clock()
+        if self.subscribed_at is None:
+            self.subscribed_at = now
+        # A late frame must never revive a stalled seat.
+        if any(now - self.last_frame.get(key, self.subscribed_at) >= MAX_FRAME_GAP_SECONDS
+               for key in self.required):
+            self.stop()
+            return False
+        if received is not None:
+            if received not in self.required:
+                self.stop()
+                return False
+            self.last_frame[received] = now
+        return self.last_frame.keys() == self.required
 
     def attach(self, room, slot):
         def subscribed(track, publication, participant):
@@ -131,9 +153,10 @@ class Bridge:
                         source = rtc.VideoSource(frame.width, frame.height)
                     outputs = await self.publish(slot, publication.source, source)
                     self.delivered.add((slot, publication.source))
+                    self.media_ready()
                     # Drop the frame captured before publication completed.
                     continue
-                if self.delivered != self.required or not self.permitted():
+                if not self.media_ready((slot, publication.source)) or not self.permitted():
                     continue
                 if audio:
                     await source.capture_frame(frame)
@@ -165,7 +188,8 @@ class Bridge:
         check = asyncio.create_task(self.monitor(validate))
         try:
             while not check.done() and not self.gate.closed:
-                self.permitted()
+                if self.permitted():
+                    self.media_ready()
                 await asyncio.sleep(0.1)
         finally:
             await self.close(check)
