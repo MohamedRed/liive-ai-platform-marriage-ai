@@ -93,9 +93,9 @@ class CallableAuthorizationChecks:
         self.assertIn("LEGACY_COLLECTIONS.USER_SETTINGS", source)
         self.assertIn("transaction.set(settingsRef", source)
         self.assertIn("transaction.set(auditRef", source)
-        self.assertIn("match /USER_SETTINGS/{userId}", rules)
-        self.assertIn("allow read: if isOwner(userId)", rules)
-        self.assertIn("allow write: if false", rules)
+        for name in ("USER_SETTINGS", "QAS", "NEXT_QUESTION_SUGGESTIONS"):
+            block = rules.split("match /" + name + "/{userId} {", 1)[1].split("}", 1)[0]
+            self.assertEqual(block.strip(), "allow read, write: if false;")
 
     def test_marriage_safety_block_and_report_are_server_validated_and_server_only(self):
         source = read("functions-nodejs/src/domains/marriage/safety-handlers.ts")

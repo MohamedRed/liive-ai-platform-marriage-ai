@@ -111,6 +111,7 @@ async function checkDeletion(fixture, browser) {
       ledger.set({ state: 'active', userId: vectorOwner, vectorIds: ['synthetic'] }),
       evidence.set({ activeGenerationId: generation }), nested.set({ score: 0.5 }),
     ]);
+    await db.doc('ANSWER_REVISIONS/' + uid).set({ updatedAt: new Date() });
     const answer = db.collection('QA_EDIT_LOGS').doc();
     const outbox = db.collection('MATCHING_EVENT_OUTBOX').doc();
     const receipt = receiptFor(db, uid);
@@ -167,10 +168,10 @@ async function checkDeletion(fixture, browser) {
     assert.deepEqual(Object.keys(tombstone).sort(), ['revokedAt', 'userMetadata']);
     assert.equal(tombstone.userMetadata.isDeleted, true);
     for (const path of [receipt.path, answer.path, outbox.path, 'ID_SESSION_OWNERS/' + oldSession.id,
-      ...['QAS', 'ID_VERIFICATIONS', 'USER_SETTINGS', 'IDENTITY_STATUS', 'WALI_INFO', 'MATCHES'].map(name => name + '/' + uid)]) {
+      ...['QAS', 'ANSWER_REVISIONS', 'ID_VERIFICATIONS', 'USER_SETTINGS', 'IDENTITY_STATUS', 'WALI_INFO', 'MATCHES'].map(name => name + '/' + uid)]) {
       assert.equal((await db.doc(path).get()).exists, false);
     }
-    for (const name of ['USER_INFO', 'QAS', 'USER_SETTINGS', 'IDENTITY_STATUS', 'NEXT_QUESTION_SUGGESTIONS']) {
+    for (const name of ['USER_INFO', 'QAS', 'ANSWER_REVISIONS', 'USER_SETTINGS', 'IDENTITY_STATUS', 'NEXT_QUESTION_SUGGESTIONS']) {
       assert.equal((await read(name + '/' + uid)).status, 403);
     }
     const stale = { uid, token: {} };

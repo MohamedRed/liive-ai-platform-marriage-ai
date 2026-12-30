@@ -10,6 +10,12 @@ An authenticated adult participant starts a private interview from the web assis
 4. The callable `marriageFunctions-updateUserAnswers` requires a verified account and an explicit confirmation. It checks the current identity proof, voice session, question and expected revision in one transaction. Only the authenticated owner can edit an existing profile answer. Retries for the same confirmed revision return the original receipt. An intervening edit requires fresh review.
 5. The transaction updates `QAS`, creates a metadata-only receipt and queues matching work. Both event modes carry identifiers and layer without question or answer text. Workers load confirmed content from the authoritative Q&A snapshot. Existing answers without confirmation metadata are excluded from the worker’s profile read until confirmed through an edit. The worker never imports historical transcripts.
 
+## Reading a saved profile
+
+The web profile calls `marriageFunctions-getUserQA` with an empty object. The server verifies contact, current adult evidence, role and document ownership in the same way as native answer review. It returns validated questions, answers, revisions and display metadata. No client can read the raw `QAS` document, notification settings document or internal next-question suggestions. Review alerts use their own settings handler.
+
+The confirmation transaction also writes just the server time to `ANSWER_REVISIONS/{uid}`. The owner's browser listens to this document and requests a fresh projection after an edit, including edits from another device. A retry that reuses a receipt leaves the timestamp unchanged. The listener ignores cached or superseded results. Account deletion removes the timestamp. Release the callable, rules and clients together and retire any clients using direct reads.
+
 ## Runtime configuration
 
 - Bind the functions secrets `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and `LIVEKIT_WEBSOCKET_URL` (a secure WebSocket URL). Keep supervised video authorization separate.

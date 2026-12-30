@@ -101,6 +101,7 @@ async function verify() {
     await denied(ref.path, "GET");
     await denied(ref.path, "PATCH");
   }
+  await require("./rules-emulator.cjs").checkRules(db);
   console.log("Registration race, retries, no profile mutation, expiry, revocation and rules passed.");
 }
 

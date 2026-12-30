@@ -2,14 +2,19 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
-      return request.auth != null;
+    function isSignedInAs(uid) {
+      return request.auth != null && request.auth.uid == uid &&
+        request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
 
-    function isOwner(userId) {
-      let profile = /databases/$(database)/documents/USER_INFO/$(userId);
-      return isSignedIn() && request.auth.uid == userId &&
-        (!exists(profile) || get(profile).data.get('userMetadata', {}).get('isDeleted', false) != true);
+    function validProfile(data, uid) {
+      return data.get('userId', '') == uid &&
+        data.get('userMetadata', {}).get('isDeleted', false) == false;
+    }
+
+    function isOwner(uid) {
+      let profile = /databases/$(database)/documents/USER_INFO/$(uid);
+      return isSignedInAs(uid) && exists(profile) && validProfile(get(profile).data, uid);
     }
 
     // Default deny. Firebase Admin SDK/Cloud Functions bypass rules; clients do not.
@@ -28,7 +33,8 @@ service cloud.firestore {
     // Main user profile documents. Clients may read their own profile only;
     // profile writes must go through vetted Cloud Functions.
     match /USER_INFO/{userId} {
-      allow read: if isOwner(userId);
+      // A new phone account can query its own document before registration finishes.
+      allow get: if isSignedInAs(userId) && (resource == null || validProfile(resource.data, userId));
       allow write: if false;
     }
 
@@ -36,10 +42,13 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Marriage Q&A answers are sensitive. Clients may read their own answers;
-    // all writes go through updateUserAnswers so validation/audit logging runs.
+    // Owners request a verified projection. Listeners receive only the change time.
     match /QAS/{userId} {
-      allow read: if isOwner(userId);
+      allow read, write: if false;
+    }
+    match /ANSWER_REVISIONS/{userId} {
+      allow get: if isOwner(userId) && (resource == null ||
+        (resource.data.keys().hasOnly(['updatedAt']) && resource.data.updatedAt is timestamp));
       allow write: if false;
     }
 
@@ -61,16 +70,12 @@ service cloud.firestore {
     }
 
     match /NEXT_QUESTION_SUGGESTIONS/{userId} {
-      allow read: if isOwner(userId);
-      allow write: if false;
+      allow read, write: if false;
     }
 
-    // User settings include notification device tokens. Clients can read their
-    // own effective settings, but device registration and preferences writes go
-    // through vetted Cloud Functions for validation/auditing.
+    // Only the alert settings handler can project the effective preference.
     match /USER_SETTINGS/{userId} {
-      allow read: if isOwner(userId);
-      allow write: if false;
+      allow read, write: if false;
     }
 
     // Only the server can resolve invitations and project the caller's assignments.

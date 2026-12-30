@@ -3,7 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { join } = require('node:path');
 const { TokenVerifier } = require('../../functions-nodejs/node_modules/livekit-server-sdk');
-const { checkInterviewIdentity, startVoiceInterview, updateUserAnswers, getReviewableAnswers } = require('../../functions-nodejs/lib/domains/marriage');
+const { checkInterviewIdentity, startVoiceInterview, updateUserAnswers, getUserQA, getReviewableAnswers } = require('../../functions-nodejs/lib/domains/marriage');
 
 async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   const auth = { uid, token: { email_verified: true } };
@@ -149,6 +149,33 @@ async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   const read = (data = {}, caller = auth) => getReviewableAnswers.run({ auth: caller, data });
   assert.deepEqual(await read(), { answers: [{ questionId: fixture.questionId, question: stored.question,
     answer, revision: stored.revision }] });
+  const webProfile = (data = {}, caller = auth) => getUserQA.run({ auth: caller, data });
+  await assert.rejects(webProfile({ uid }), { code: 'invalid-argument' });
+  await assert.rejects(webProfile({}, { uid, token: {} }), { code: 'permission-denied' });
+  await assert.rejects(webProfile({}, { uid, token: { firebase: { sign_in_provider: 'anonymous' } } }),
+    { code: 'unauthenticated' });
+  assert.equal((await fetch(endpoint + profile.path, { headers })).status, 403);
+  const marker = db.doc('ANSWER_REVISIONS/' + uid);
+  assert.deepEqual(Object.keys((await marker.get()).data()), ['updatedAt']);
+  const projected = await webProfile();
+  assert.deepEqual(projected, { userId: uid, questions: { [fixture.questionId]: {
+    question: stored.question, section: stored.section, answer, revision: stored.revision,
+    createdAt: { seconds: stored.createdAt.seconds },
+  } } });
+  const evidence = db.doc('ID_VERIFICATIONS/' + uid);
+  const originalProof = (await evidence.get()).data();
+  try {
+    await evidence.update({ 'ageProof.checkedAt': new Date(0) });
+    await assert.rejects(webProfile(), { code: 'permission-denied' });
+    await assert.rejects(read(), { code: 'permission-denied' });
+    await evidence.set(originalProof);
+    await profile.update({ userId: randomUUID() });
+    await assert.rejects(webProfile(), { code: 'failed-precondition' });
+    await assert.rejects(read(), { code: 'failed-precondition' });
+  } finally {
+    await profile.update({ userId: uid });
+    await evidence.set(originalProof);
+  }
   const voiceRead = () => read({ sessionId: payload.sessionId });
   const context = await voiceRead();
   assert.equal(context.answers[0].section, fixture.section);
@@ -190,7 +217,9 @@ async function checkInterview(page, { db, calls }, uid, endpoint, headers) {
   const update = { source: 'profile', requestId: randomUUID(), questionId: fixture.questionId,
     answer: 'Weekends with family.', expectedRevision: stored.revision, confirmed: true };
   const receipt = await save(update);
+  const changedAt = (await marker.get()).updateTime;
   assert.deepEqual(await save(update), receipt);
+  assert.ok(changedAt.isEqual((await marker.get()).updateTime));
   await assert.rejects(save({ ...update, requestId: randomUUID() }), { code: 'aborted' });
   assert.equal((await read()).answers[0].revision, update.requestId);
   await assert.rejects(save({ ...retry, requestId: randomUUID(), expectedRevision: stored.revision }));

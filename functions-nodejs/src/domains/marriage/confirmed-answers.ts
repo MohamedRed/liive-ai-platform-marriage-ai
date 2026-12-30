@@ -1,6 +1,6 @@
 import { verifiedContact } from "../users/contact";
 import { createHash } from "node:crypto";
-import { getFirestore, Timestamp, Firestore } from "firebase-admin/firestore";
+import { FieldValue, getFirestore, Timestamp, Firestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { LEGACY_COLLECTIONS as collections, QuestionLayer } from "@livve-1/database-types";
 import { z } from "zod";
@@ -90,6 +90,7 @@ export async function saveConfirmedAnswer(db: Firestore, uid: string, data: unkn
       },
       updatedAt: now,
     });
+    transaction.set(db.collection("ANSWER_REVISIONS").doc(uid), { updatedAt: FieldValue.serverTimestamp() });
     transaction.create(receipt, {
       userId: uid, questionId: id, source: input.source, createdAt: now,
       previousRevision: revision, matchingEventId: matchingEventRef.id,

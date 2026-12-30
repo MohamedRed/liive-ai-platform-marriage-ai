@@ -1,4 +1,4 @@
-export * from "./account-handlers";
+export { getUserQA } from "./account-handlers";
 export * from "./wali-handlers";
 export * from "./device-handlers";
 export { getReviewAlerts, setReviewAlerts } from "./review-alerts";

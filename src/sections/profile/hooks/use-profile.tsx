@@ -1,7 +1,8 @@
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { useState, useEffect } from 'react';
 
-import { AUTH, FIRESTORE } from 'src/lib/firebase';
+import { AUTH, FIRESTORE, firebaseApp } from 'src/lib/firebase';
 import { useAuthContext } from 'src/auth/hooks/use-auth-context';
 
 export type Answer = {
@@ -26,8 +27,16 @@ export function useProfile() {
   const [profile, setProfile] = useState<Profile>();
   useEffect(() => {
     setProfile(undefined);
-    if (!uid) return undefined;
-    const failed = () => setProfile({ owner: uid, failed: true });
+    const owner = AUTH.currentUser;
+    if (!uid || owner?.uid !== uid) return undefined;
+    let generation = 0;
+    const read = httpsCallable<Record<string, never>, { userId: string; questions: Record<string, Answer> }>(
+      getFunctions(firebaseApp), 'marriageFunctions-getUserQA'
+    );
+    const failed = () => {
+      generation += 1;
+      setProfile({ owner: uid, failed: true });
+    };
     const options = { includeMetadataChanges: true };
     const stopInfo = onSnapshot(doc(FIRESTORE, 'USER_INFO', uid), options, snap => {
       if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) {
@@ -41,20 +50,26 @@ export function useProfile() {
       }
       setProfile(previous => ({ ...previous, owner: uid, name: typeof name === 'string' ? name : '' }));
     }, failed);
-    const stopAnswers = onSnapshot(doc(FIRESTORE, 'QAS', uid), options, snap => {
+    const stopAnswers = onSnapshot(doc(FIRESTORE, 'ANSWER_REVISIONS', uid), options, snap => {
+      const current = ++generation;
       if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) {
         setProfile(previous => ({ ...previous, owner: uid, questions: undefined }));
         return;
       }
-      const rows = snap.get('questions');
-      if (snap.get('userId') !== uid || !rows || typeof rows !== 'object' || Array.isArray(rows) ||
-          !Object.values(rows).every(validRow)) {
-        failed();
-        return;
-      }
-      setProfile(previous => ({ ...previous, owner: uid, questions: rows }));
+      read({}).then(({ data }) => {
+        if (generation !== current || owner !== AUTH.currentUser) return;
+        const rows = data.questions;
+        if (data.userId !== uid || !rows || typeof rows !== 'object' || Array.isArray(rows) ||
+            !Object.values(rows).every(validRow)) {
+          failed();
+          return;
+        }
+        setProfile(previous => ({ ...previous, owner: uid, questions: rows }));
+      }).catch(() => {
+        if (generation === current && owner === AUTH.currentUser) failed();
+      });
     }, failed);
-    return () => { stopInfo(); stopAnswers(); };
+    return () => { generation += 1; stopInfo(); stopAnswers(); };
   }, [uid]);
   return uid && profile?.owner === uid && AUTH.currentUser?.uid === uid ? profile : undefined;
 }

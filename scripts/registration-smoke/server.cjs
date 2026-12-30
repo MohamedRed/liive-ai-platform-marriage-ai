@@ -65,7 +65,7 @@ async function start({ applicationHtml } = {}) {
         const name = request.url.split('/').at(-1);
         const handlers = {
           livekitToken: { run: () => ({ room: 'invalid-admission' }) },
-          ...Object.fromEntries(['getReviewAlerts', 'setReviewAlerts', 'getSupervisedChatMessages', 'sendSupervisedChatMessage', 'manageWali', 'checkInterviewIdentity', 'getReviewableAnswers', 'getMatchOverview', 'getMatchSummary', 'getWaliReviews', 'acceptMatch',
+          ...Object.fromEntries(['getUserQA', 'getReviewAlerts', 'setReviewAlerts', 'getSupervisedChatMessages', 'sendSupervisedChatMessage', 'manageWali', 'checkInterviewIdentity', 'getReviewableAnswers', 'getMatchOverview', 'getMatchSummary', 'getWaliReviews', 'acceptMatch',
             'declineMatch', 'unmatch', 'reviewIntroduction', 'blockMarriageUser', 'blockAndReportMarriageUser'].map(key => ['marriageFunctions-' + key, marriage[key]])),
           'marriageFunctions-startVoiceInterview': marriage.startVoiceInterview,
           'marriageFunctions-updateUserAnswers': marriage.updateUserAnswers,

@@ -52,7 +52,7 @@ export async function closeDeletedAccount(db: Firestore, uid: string) {
     for (const name of [
       tables.QUESTIONS_ANSWERS, tables.USER_SETTINGS, tables.MATCHES, tables.IDENTITY_VERIFICATIONS,
       tables.WALI_INFO, "IDENTITY_STATUS", "WALI_INVITATIONS", "VOICE_INTERVIEWS",
-      "NEXT_QUESTION_SUGGESTIONS", "MARRIAGE_PROFILE_SUMMARIES",
+      "NEXT_QUESTION_SUGGESTIONS", "MARRIAGE_PROFILE_SUMMARIES", "ANSWER_REVISIONS",
     ]) tx.delete(db.collection(name).doc(uid));
     tx.delete(receipt);
   });

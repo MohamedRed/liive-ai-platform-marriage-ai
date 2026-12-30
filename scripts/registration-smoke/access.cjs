@@ -1,7 +1,11 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 
-async function checkAccess({ url, auth }, browser) {
+const { initializeRegistration } = require('../../functions-nodejs/lib/domains/users/registration');
+
+async function checkAccess({ url, auth, db }, browser) {
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8876');
+  assert.equal(db.projectId, 'demo-just-married');
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9198');
   const page = await browser.newPage();
   const signIn = url.replace('/sign-up', '/sign-in');
@@ -44,7 +48,10 @@ async function checkAccess({ url, auth }, browser) {
       await page.locator('.jm-sign-in a').click();
       await page.locator('main[lang=' + lang + '] input[type=password]').waitFor();
     }
-    const { uid } = await auth.createUser({ email, password });
+    const user = await auth.createUser({ email, password });
+    const { uid } = user;
+    // The local Auth emulator has no Functions trigger for account creation.
+    await initializeRegistration(db, user);
     await page.goto(signIn);
     await fill(email);
     await page.getByRole('alert').waitFor();
