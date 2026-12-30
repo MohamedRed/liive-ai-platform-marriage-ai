@@ -52,6 +52,29 @@ The statement-priority arm was added after examining the public holdout. Its res
 
 None of these methods can authorize relocation, fill in a preference or relax a hard requirement. Only confirmed structured choices enter the reciprocal eligibility gate. The labels and translations still need independent review. There is no production import or provider call.
 
+## Blind relocation review
+
+The [review tool](../dataflow/pipelines/streaming/evaluation/relocation_review.py) prepares eight fictional interviews per language. Each copy shows all current answers in order. It omits superseded answers, author decisions, selected evidence, split names and model predictions. A code derived from the visible question and answer text determines presentation order. The public fixtures remain accessible, so use reviewers who have not seen the labels. Some answers switch languages. Verify fluency in both languages and reviewer independence separately.
+
+Set `REVIEW_DIR` to a controlled directory outside Git. Issue each reviewer a separate copy. Use `en`, `sv`, `fr` or `ar`.
+
+```sh
+python3 -m dataflow.pipelines.streaming.evaluation.relocation_review sv > "${REVIEW_DIR:?}/sv-move-1.json"
+python3 -m dataflow.pipelines.streaming.evaluation.relocation_review sv > "${REVIEW_DIR:?}/sv-move-2.json"
+```
+
+Enter the actual review date in `reviewed_on` as `YYYY-MM-DD`. For each interview assess the speaker’s own willingness to move from Uppsala to Stockholm.
+
+- Use `yes` for a clear affirmative, `no` for a clear refusal or inability, and `ask` for unresolved, conditional or contradictory evidence. A quotation about another person does not establish willingness.
+- Cite the current answers necessary for that judgment by their printed numbers. Enter `evidence` as a JSON list of distinct strings such as `["3", "12"]`. Include both sides of a conflict.
+- Set `wording_clear` to `false` for a wording or translation problem, otherwise `true`. An intentionally undecided speaker can still be clearly written. Keep explanations in the controlled review record.
+
+```sh
+python3 -m dataflow.pipelines.streaming.evaluation.relocation_review sv "${REVIEW_DIR:?}/sv-move-1.json" "${REVIEW_DIR:?}/sv-move-2.json"
+```
+
+The comparison rejects changed, incomplete and repeated copies. It identifies cases where anyone disagrees with the author. A disagreement between reviewers about a decision or citation, or any wording concern, withholds scores for that whole language and split. Otherwise it recomputes all six methods with the reviewers’ decisions and evidence. No label, eligibility rule or model configuration is changed. Copy identifiers do not authenticate people. Unit tests use fictional responses. Independent reviews are still outstanding.
+
 ## Evidence and disagreement
 
 Run `python3 -m dataflow.pipelines.streaming.evaluation.uncertainty` to mask optional replies in the same authored cases. Each split has 56 eligible pairs or 112 directions. Eligibility and declared requirements are fixed before any text is decoded. Compare each person's declared optional preferences with the other person's self descriptions. Masking a topic hides all its replies, including conflicting ones.

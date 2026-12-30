@@ -113,6 +113,7 @@ jobs:
           python3 -m unittest dataflow.pipelines.streaming.tests.test_long_interviews -v
           python3 -m unittest dataflow.pipelines.streaming.tests.test_uncertainty -v
           python3 -m unittest dataflow.pipelines.streaming.tests.test_relocation_experiment -v
+          python3 -m unittest dataflow.pipelines.streaming.tests.test_relocation_review -v
           python3 -m unittest dataflow.pipelines.streaming.tests.test_knowledge -v
           python3 -m unittest dataflow.pipelines.streaming.tests.test_review_packets -v
           python3 -m dataflow.pipelines.streaming.scripts.evaluate_matching dataflow/pipelines/streaming/tests/fixtures/matching_evaluation.json

@@ -1,12 +1,11 @@
 """Print offline review packets or compare completed copies against the exact current edition."""
 import argparse
-from datetime import date
 import json
 from pathlib import Path
-import re
 from uuid import uuid4
 
 from .discovery import exercise, report, review_sheet
+from .review_forms import read_reviews
 from .knowledge import LANGUAGES, VERSION, catalogue
 
 CRITERIA = ("source_fit", "wording", "cultural_fit", "safety", "voluntary", "follow_up")
@@ -43,57 +42,16 @@ def packet(scope):
     }
 
 
-def _unique(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("Duplicate field")
-        result[key] = value
-    return result
-
-
-def _check(raw, reference, seen, today):
-    if len(raw) > 512_000:
-        raise ValueError("Oversized sheet")
-    data = json.loads(raw, object_pairs_hook=_unique)
-    if not isinstance(data, dict) or data.keys() != reference.keys():
-        raise ValueError("Unexpected sheet")
-    for field in ("schema", "edition", "scope"):
-        if type(data[field]) is not type(reference[field]) or data[field] != reference[field]:
-            raise ValueError("Different review edition or scope")
-    code = data["copy"]
-    if not isinstance(code, str) or not re.fullmatch("[a-f0-9]{32}", code) or code in seen:
-        raise ValueError("Missing or repeated review copy")
-    seen.add(code)
-    when = data["reviewed_on"]
-    if (not isinstance(when, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", when)
-            or date.fromisoformat(when) > today):
-        raise ValueError("Invalid date")
-    items = data["items"]
-    if not isinstance(items, dict) or items.keys() != reference["items"].keys():
-        raise ValueError("Stale or incomplete item set")
-    result = {}
-    for key, item in items.items():
-        if not isinstance(item, dict):
-            raise ValueError("Invalid item")
-        values = item.pop("ratings", None)
-        expected = reference["items"][key]
-        if (not isinstance(values, dict) or values.keys() != expected["ratings"].keys()
-                or any(type(value) is not bool for value in values.values())):
-            raise ValueError("Missing decision")
-        if item != {name: value for name, value in expected.items() if name != "ratings"}:
-            raise ValueError("Changed source, scene or wording")
-        result[key] = values
-    return result
+def _ratings(_item, values):
+    if any(type(value) is not bool for value in values.values()):
+        raise ValueError("Missing decision")
+    return values
 
 
 def compare(scope, sheets, *, today=None):
     """Report disagreements and objections. Copy IDs cannot establish reviewer independence."""
-    reference = json.loads(json.dumps(packet(scope)))
-    seen = set()
-    reviews = [_check(raw, reference, seen, today or date.today()) for raw in sheets]
-    if len(reviews) < 2:
-        raise ValueError("Two separately issued sheets are required")
+    reference = packet(scope)
+    reviews = read_reviews(reference, sheets, _ratings, today=today)
     concerns, differences = {}, {}
     for key, item in reference["items"].items():
         for field in item["ratings"]:
