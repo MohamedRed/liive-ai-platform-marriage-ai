@@ -55,12 +55,54 @@ async function publish() {
     assert.equal((await db.collection('QA_EDIT_LOGS').where('userId', '==', uid).get()).size, 1);
     assert.equal(JSON.stringify(failed).includes(data.answer), false);
     // Exercise migration of a legacy pending payload on the adaptive wire.
-    await outbox.update({ 'payload.triggering_qa.answer': data.answer, 'payload.triggering_qa.question': question });
+    const legacy = {
+      ...failed, lastError: data.answer, transcript: question,
+      payload: { ...failed.payload, draft: data.answer, triggering_qa: {
+        ...failed.payload.triggering_qa, answer: data.answer, question, section: data.section, history: [data.answer],
+      } },
+    };
+    const clean = row => {
+      for (const text of [question, data.answer, data.section]) assert.ok(!JSON.stringify(row).includes(text));
+      assert.ok(row.createdAt.isEqual(failed.createdAt));
+    };
+    await outbox.set(legacy);
+    const stale = await outbox.get();
+    assert.equal(await events.publishQueuedMatchingEvent(db, stale), 'failed');
+    const retried = (await outbox.get()).data();
+    clean(retried);
+    assert.deepEqual(retried.payload, failed.payload);
+    assert.equal(retried.attempts, 2);
+    assert.equal(retried.lastError, 'publish_failed');
+    assert.equal(await events.publishQueuedMatchingEvent(db, stale), 'skipped');
+    assert.equal((await outbox.get()).get('attempts'), 2);
+
+    // Exhausted or corrupt legacy rows must also lose private fields.
+    for (const patch of [{ attempts: 5 }, { userId: 'other' }, { payload: { draft: data.answer } }]) {
+      const bad = await outbox.parent.add({ ...legacy, ...patch });
+      assert.equal(await events.publishQueuedMatchingEvent(db, await bad.get()), 'dead_letter');
+      const stopped = (await bad.get()).data();
+      assert.equal(stopped.status, 'dead_letter');
+      clean(stopped);
+      assert.equal(stopped.lastError, patch.attempts ? 'publish_attempts_exhausted' : 'invalid_event');
+      if (patch.attempts) assert.deepEqual(stopped.payload, failed.payload);
+      else assert.equal(stopped.payload, undefined);
+    }
+    await outbox.set(legacy);
     const [topic] = await bus.createTopic(topicId);
     await topic.createSubscription(subscription);
     await events.republishPendingMatchingEventsHandler();
     const delivered = (await outbox.get()).data();
     assert.equal(delivered.status, 'published');
+    clean(delivered);
+    assert.deepEqual(delivered.payload, failed.payload);
+    assert.equal(await events.publishQueuedMatchingEvent(db, stale), 'skipped');
+    const removed = await outbox.parent.add(legacy);
+    const pending = await removed.get();
+    await removed.delete();
+    assert.equal(await events.publishQueuedMatchingEvent(db, pending), 'skipped');
+    await events.markMatchingEventPublished(db, removed.id);
+    await events.markMatchingEventPublishFailed(db, removed.id);
+    assert.equal((await removed.get()).exists, false);
     assert.equal(delivered.lastError, undefined);
     assert.deepEqual(delivered.payload.triggering_qa, { qa_id: questionId, layer: 3 });
     await events.markMatchingEventPublishFailed(db, eventId);

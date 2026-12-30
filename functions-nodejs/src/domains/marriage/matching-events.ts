@@ -119,64 +119,76 @@ export async function publishMatchingEvent(payload: MatchingEventPayload, eventI
   });
 }
 
-export async function markMatchingEventPublished(db: firestore.Firestore, id: string): Promise<void> {
-  await db.collection(MATCHING_EVENT_OUTBOX_COLLECTION).doc(id).update({
-    status: "published",
-    "payload.triggering_qa.answer": firestore.FieldValue.delete(),
-    "payload.triggering_qa.question": firestore.FieldValue.delete(),
-    "payload.triggering_qa.section": firestore.FieldValue.delete(),
-    lastError: firestore.FieldValue.delete(),
-    deadLetteredAt: firestore.FieldValue.delete(),
-    publishedAt: firestore.FieldValue.serverTimestamp(),
-    updatedAt: firestore.FieldValue.serverTimestamp(),
+function queuedPayload(data: firestore.DocumentData) {
+  try {
+    const payload = routingPayload(data.payload);
+    if (payload.user_id === data.userId && payload.triggering_qa.qa_id === data.questionId) return payload;
+  } catch {
+    // Invalid legacy bodies may contain interview text. Never retain the exception.
+  }
+  return undefined;
+}
+
+type Delivery = "published" | "failed" | "dead_letter" | "skipped";
+
+// Rewrite from an allowlist before retrying and on every delivery outcome.
+// Never publish a stale sweep snapshot or replace an acknowledged or deleted row.
+async function updateOutbox(
+  db: firestore.Firestore, id: string, action: "published" | "failed" | "dead_letter" | "retry",
+  version?: firestore.Timestamp,
+): Promise<Delivery | MatchingEventPayload> {
+  const ref = db.collection(MATCHING_EVENT_OUTBOX_COLLECTION).doc(id);
+  return db.runTransaction(async tx => {
+    const row = await tx.get(ref);
+    const data = row.data();
+    if (!data || !["pending", "publish_failed"].includes(data.status) ||
+        (version && !row.updateTime?.isEqual(version))) return "skipped";
+    const payload = queuedPayload(data);
+    const updatedAt = firestore.FieldValue.serverTimestamp();
+    const validAttempts = Number.isSafeInteger(data.attempts) && data.attempts >= 0;
+    const validTime = data.createdAt instanceof firestore.Timestamp;
+    const base = {
+      updatedAt,
+      ...(validTime && { createdAt: data.createdAt }),
+      ...(validAttempts && { attempts: data.attempts }),
+      ...(payload && { userId: payload.user_id, questionId: payload.triggering_qa.qa_id, payload }),
+    };
+    const invalid = !payload || !validAttempts || !validTime;
+    if (invalid || action === "dead_letter" || (action === "retry" && data.attempts >= MAX_REPUBLISH_ATTEMPTS)) {
+      tx.set(ref, { ...base, status: "dead_letter", deadLetteredAt: updatedAt,
+        lastError: invalid ? "invalid_event" : "publish_attempts_exhausted" });
+      return "dead_letter";
+    }
+    if (action === "published") {
+      tx.set(ref, { ...base, status: "published", publishedAt: updatedAt });
+      return "published";
+    }
+    if (action === "failed") {
+      tx.set(ref, { ...base, status: "publish_failed", attempts: data.attempts + 1, lastError: "publish_failed" });
+      return "failed";
+    }
+    tx.set(ref, { ...base, status: data.status });
+    return payload;
   });
 }
 
-// The initial publish and the scheduled sweep can overlap. A late failure must
-// never resurrect an acknowledged event, or persist a provider response body.
-async function recordFailure(db: firestore.Firestore, id: string, fields: firestore.UpdateData<firestore.DocumentData>) {
-  const ref = db.collection(MATCHING_EVENT_OUTBOX_COLLECTION).doc(id);
-  await db.runTransaction(async tx => {
-    const current = await tx.get(ref);
-    if (!["pending", "publish_failed"].includes(current.get("status"))) return;
-    tx.update(ref, { ...fields, updatedAt: firestore.FieldValue.serverTimestamp() });
-  });
+export function markMatchingEventPublished(db: firestore.Firestore, id: string) {
+  return updateOutbox(db, id, "published");
 }
 
 export function markMatchingEventPublishFailed(db: firestore.Firestore, id: string) {
-  return recordFailure(db, id, {
-    status: "publish_failed",
-    attempts: firestore.FieldValue.increment(1),
-    lastError: "publish_failed",
-  });
+  return updateOutbox(db, id, "failed");
 }
 
 export function markMatchingEventDeadLetter(db: firestore.Firestore, id: string) {
-  return recordFailure(db, id, {
-    status: "dead_letter",
-    lastError: "publish_attempts_exhausted",
-    deadLetteredAt: firestore.FieldValue.serverTimestamp(),
-  });
+  return updateOutbox(db, id, "dead_letter");
 }
 
 export async function publishQueuedMatchingEvent(
-  db: firestore.Firestore,
-  doc: firestore.QueryDocumentSnapshot,
-): Promise<"published" | "failed" | "dead_letter"> {
-  const data = doc.data();
-  const payload = data.payload as MatchingEventPayload | undefined;
-
-  if (data.attempts >= MAX_REPUBLISH_ATTEMPTS) {
-    await markMatchingEventDeadLetter(db, doc.id);
-    return "dead_letter";
-  }
-
-  if (!payload || payload.event_type !== "qa_answer_updated" || !payload.triggering_qa?.qa_id ||
-      !payload.user_id || payload.user_id !== data.userId || payload.triggering_qa.qa_id !== data.questionId) {
-    await markMatchingEventPublishFailed(db, doc.id);
-    return "failed";
-  }
-
+  db: firestore.Firestore, doc: firestore.QueryDocumentSnapshot,
+): Promise<Delivery> {
+  const payload = await updateOutbox(db, doc.id, "retry", doc.updateTime);
+  if (typeof payload === "string") return payload;
   try {
     await publishMatchingEvent(payload, doc.id);
     await markMatchingEventPublished(db, doc.id);
@@ -235,6 +247,7 @@ export async function republishPendingMatchingEventsHandler(): Promise<void> {
   let published = 0;
   let failed = 0;
   let deadLettered = 0;
+  let skipped = 0;
 
   for (const doc of snapshot.docs) {
     const result = await publishQueuedMatchingEvent(db, doc);
@@ -242,6 +255,8 @@ export async function republishPendingMatchingEventsHandler(): Promise<void> {
       published += 1;
     } else if (result === "dead_letter") {
       deadLettered += 1;
+    } else if (result === "skipped") {
+      skipped += 1;
     } else {
       failed += 1;
     }
@@ -254,5 +269,6 @@ export async function republishPendingMatchingEventsHandler(): Promise<void> {
     published,
     failed,
     deadLettered,
+    skipped,
   });
 }
